@@ -34,9 +34,13 @@ cargo run --locked -- src/main.rs
 ```
 
 When started without a path, Noria reopens the last project folder from local
-user state. An explicit path takes priority. Opening an individual file at
-startup leaves the remembered project unchanged. If the last folder is
-unavailable, you can open another from the File menu.
+user state. After upgrading from a version that did not remember projects,
+open the folder once with **File > Open Folder**. Noria saves its path as soon
+as the folder opens, even if you later close the terminal directly.
+
+An explicit path takes priority. Opening an individual file at startup leaves
+the remembered project unchanged. If the last folder is unavailable, you can
+open another from the File menu.
 
 ## Editor controls
 
