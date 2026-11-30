@@ -13,6 +13,18 @@ number, such as `docs: add repository guidelines (#42)`.
   first publication, opening a pull request, or merging changes.
 - Authorization for one action does not authorize the others.
 
+## Secrets and private data
+
+Keep passwords, access tokens, private keys, and personal or customer data
+out of source code, test fixtures, documentation, and logs committed to Git.
+Use a local credential store or environment variables for secrets. Tracked
+configuration examples, such as `.env.example`, must use placeholders only.
+
+Review the staged changes with `git diff --cached` before committing.
+`.gitignore` matches paths; it cannot detect secrets inside tracked files or
+remove them from Git history. Revoke or rotate any credential that has been
+committed.
+
 ## Rust and the terminal
 
 - Use Rust 2024 and the toolchain in `rust-toolchain.toml`. Windows Terminal
