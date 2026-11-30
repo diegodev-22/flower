@@ -6,7 +6,9 @@
 [![Windows Terminal](https://img.shields.io/badge/Windows%20Terminal-1D4ED8?style=flat-square)](https://learn.microsoft.com/windows/terminal/)
 
 Noria is an early-stage code editor written in Rust for Windows Terminal.
-The repository currently contains a runnable scaffold.
+The workbench has a File menu, a project explorer, and a tabbed editor.
+
+See the [changelog](CHANGELOG.md) for notable changes.
 
 ## Getting started
 
@@ -24,6 +26,36 @@ cargo run --locked
 ```
 
 The Cargo package is `noria-editor`, and the executable is `noria.exe` on Windows.
+Pass a folder or file after `--` to open it at startup:
+
+```powershell
+cargo run --locked -- .
+cargo run --locked -- src/main.rs
+```
+
+## Editor controls
+
+| Shortcut | Action |
+| --- | --- |
+| `F10` | Open the File menu. Use the arrow keys and `Enter` to choose an action, or `Esc` to close it. |
+| `Ctrl+O` / `Ctrl+Shift+O` | Open a file / folder. Enter an absolute path or a path relative to the workspace (or launch directory). |
+| `Ctrl+S` / `Ctrl+Shift+S` | Save the active file / all modified files. |
+| `F6` | Switch focus between the editor and explorer. |
+| `F7` / `F8` | Switch to the previous / next tab. |
+| `F5` | Refresh the explorer and the active file. |
+| `Ctrl+Q` | Quit; confirm first if there are unsaved changes. |
+
+In the explorer, use `Up` and `Down` to select, `Right` and `Left` to expand or
+collapse folders, and `Enter` to open the highlighted item. In the editor, use
+the arrow keys, `Home`, `End`, `Page Up`, and `Page Down` to move the cursor.
+You can also click menu commands, files, folders, and tabs, click the editor
+to position the cursor, and scroll either pane with the mouse wheel.
+
+The editor currently opens UTF-8 text files up to 8 MiB. The explorer and
+active file check for external changes while Noria is open. Clean buffers
+reload automatically. A tab marked `!` has an external change or an unavailable
+file. Noria keeps unsaved edits in memory and refuses to overwrite the changed
+file.
 
 ## Contributing
 

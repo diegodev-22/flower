@@ -14,3 +14,9 @@ path = "src/main.rs"
 [dependencies]
 crossterm = "0.29.0"
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
+tempfile = "3.27.0"
+unicode-segmentation = "1.13.3"
+unicode-width = "0.2.3"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem"] }

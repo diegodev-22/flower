@@ -23,15 +23,21 @@ git pull --ff-only
 git switch -c feature/open-file
 ```
 
-Squash feature pull requests into `develop` using a Conventional Commit as the
-squash message. Preserve ancestry with merge commits for release and hotfix
-branches. Tag the resulting release commit on `main` as `vX.Y.Z`.
+Squash a feature pull request into `develop` when it represents a single
+logical change. Use a merge commit for larger pull requests with a series of
+focused commits so the individual changes remain visible in `develop`.
+Preserve ancestry with merge commits for release and hotfix branches. Tag the
+resulting release commit on `main` as `vX.Y.Z`.
 
 ## Commit messages
 
 Follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
 `<type>[optional scope]: <summary>`. Put the scope in parentheses when you
 include one, and use an imperative summary.
+
+Split substantial work into focused commits grouped by responsibility. Each
+commit should be reviewable on its own, with code and tests for the same
+behavior grouped together where practical.
 
 ```text
 feat(editor): open a file from the command line
@@ -43,6 +49,17 @@ When merging a pull request, end the resulting commit title with the actual
 pull request number in parentheses, for example
 `feat(editor): open a file from the command line (#42)`.
 This applies to both squash commits and merge commits.
+
+## Changelog
+
+Record notable changes in [`CHANGELOG.md`](CHANGELOG.md) under `Unreleased`.
+Write for users and group entries under `Added`, `Changed`, `Deprecated`,
+`Removed`, `Fixed`, or `Security` as applicable. Omit empty categories.
+
+When preparing a release, move the entries to a new version section below
+`Unreleased`, use the release date in `YYYY-MM-DD` format, and update the
+links to compare release tags. Link the first release to its tag or release
+page.
 
 ## Local checks
 
