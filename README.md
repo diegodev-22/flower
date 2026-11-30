@@ -6,7 +6,7 @@
 [![Windows Terminal](https://img.shields.io/badge/Windows%20Terminal-1D4ED8?style=flat-square)](https://learn.microsoft.com/windows/terminal/)
 
 Noria is an early-stage code editor written in Rust for Windows Terminal.
-The workbench has a File menu, a project explorer, and a tabbed editor.
+The workbench has File and Settings menus, a project explorer, and a tabbed editor.
 
 See the [changelog](CHANGELOG.md) for notable changes.
 
@@ -37,7 +37,7 @@ cargo run --locked -- src/main.rs
 
 | Shortcut | Action |
 | --- | --- |
-| `F10` | Open the File menu. Use the arrow keys and `Enter` to choose an action, or `Esc` to close it. |
+| `F10` | Open the menu bar. Use `Left` / `Right` to switch between File and Settings, `Up` / `Down` to select an item, and `Enter` to open it. |
 | `Ctrl+O` / `Ctrl+Shift+O` | Open a file / folder. Enter an absolute path or a path relative to the workspace (or launch directory). |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save the active file / all modified files. |
 | `F6` | Switch focus between the editor and explorer. |
@@ -85,6 +85,14 @@ The explorer and active file check for external changes while Noria is open.
 Clean buffers reload automatically. A tab marked `!` has an external change
 or an unavailable file. Noria keeps unsaved edits in memory and refuses to
 overwrite the changed file.
+
+## Settings
+
+- **General** switches the interface between English and Spanish. Choose a
+  language with the arrow keys or mouse, then press `Enter` or select **Apply**.
+  It takes effect immediately and is saved in the user's configuration folder.
+- **Keyboard Shortcuts** lists the available commands. Scroll with the arrow
+  keys, `Page Up` / `Page Down`, or the mouse wheel, and press `Esc` to close.
 
 ## Contributing
 

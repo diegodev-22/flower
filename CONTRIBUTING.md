@@ -61,6 +61,14 @@ When preparing a release, move the entries to a new version section below
 links to compare release tags. Link the first release to its tag or release
 page.
 
+## Interface translations
+
+Follow the [Project Fluent syntax guide](https://projectfluent.org/fluent/guide/).
+Use stable English message IDs in the Fluent catalogs under `locales/`, and add
+or update the corresponding messages in both `en-US` and `es-ES`. Format
+runtime values through Fluent variables rather than joining translated
+sentence fragments. English is the fallback locale.
+
 ## Local checks
 
 Run these checks before opening a pull request. GitHub Actions runs them on
