@@ -4,7 +4,7 @@
 //! a later setup step, input read, or render fails.
 
 use std::{
-    io::{self, IsTerminal, Stdout},
+    io::{self, Stdout},
     time::{Duration, Instant},
 };
 
@@ -31,12 +31,6 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 /// Runs the editor in a real terminal and restores the shell before returning.
 pub(crate) fn run(app: &mut App) -> io::Result<()> {
     let mut stdout = io::stdout();
-    if !io::stdin().is_terminal() || !stdout.is_terminal() {
-        return Err(io::Error::other(
-            app.language().text("cli-interactive").into_owned(),
-        ));
-    }
-
     let mut session = Session::default();
     session.enter(&mut stdout)?;
     let result = drive(app, stdout);

@@ -7,7 +7,12 @@ mod settings;
 mod terminal;
 mod ui;
 
-use std::{env, io, path::PathBuf, process::ExitCode};
+use std::{
+    env,
+    io::{self, IsTerminal},
+    path::PathBuf,
+    process::ExitCode,
+};
 
 fn main() -> ExitCode {
     let settings = settings::Settings::load();
@@ -41,10 +46,11 @@ fn main() -> ExitCode {
 
 /// Prepares the workspace before taking control of the terminal.
 fn run(path: Option<PathBuf>, settings: settings::Settings) -> io::Result<()> {
-    let mut app = app::App::new(env::current_dir()?);
-    app.settings = settings;
-    if let Some(path) = path {
-        app.open_startup_path(&path);
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return Err(io::Error::other(
+            settings.language.text("cli-interactive").into_owned(),
+        ));
     }
+    let mut app = app::App::start(env::current_dir()?, settings, path.as_deref());
     terminal::run(&mut app)
 }

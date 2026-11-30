@@ -29,5 +29,6 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - A Settings menu with a scrollable keyboard shortcut reference and a General
   section for switching the interface between English and Spanish. The language
   preference is remembered across sessions.
+- Automatically reopen the last project folder when starting without a path.
 
 [Unreleased]: https://github.com/diegodev-22/noria/compare/main...develop

@@ -120,7 +120,7 @@ pub(crate) struct App {
 }
 
 impl App {
-    pub(crate) fn new(cwd: PathBuf) -> Self {
+    fn new(cwd: PathBuf) -> Self {
         Self {
             cwd,
             clipboard: Clipboard::default(),
@@ -133,6 +133,18 @@ impl App {
             status: Message::new("status-start"),
             should_exit: false,
         }
+    }
+
+    /// Opens the explicit startup path or restores the last project if omitted.
+    pub(crate) fn start(cwd: PathBuf, settings: Settings, path: Option<&Path>) -> Self {
+        let mut app = Self::new(cwd);
+        app.settings = settings;
+        if let Some(path) = path {
+            app.open_startup_path(path);
+        } else {
+            app.restore_project();
+        }
+        app
     }
 
     pub(crate) fn language(&self) -> Language {
@@ -161,7 +173,7 @@ impl App {
     }
 
     /// Accepts the same paths as the File menu, including non-Unicode paths.
-    pub(crate) fn open_startup_path(&mut self, path: &Path) {
+    fn open_startup_path(&mut self, path: &Path) {
         let result = self.resolve(path).and_then(|path| {
             if path.is_dir() {
                 self.open_folder(path)
@@ -172,6 +184,20 @@ impl App {
         if let Err(error) = result {
             self.status = Message::error("status-open-startup-error", error)
                 .with("path", path.display().to_string());
+        }
+    }
+
+    /// Attempts to reopen the saved folder without rewriting the saved state.
+    fn restore_project(&mut self) {
+        let Some(path) = self.settings.last_project() else {
+            return;
+        };
+        match path.canonicalize().and_then(Explorer::open) {
+            Ok(explorer) => {
+                self.show_workspace(explorer);
+                self.status = Message::new("status-project-restored");
+            }
+            Err(error) => self.status = Message::error("status-project-restore-error", error),
         }
     }
 
@@ -276,10 +302,18 @@ impl App {
 
     /// Replaces the explorer root without closing any open documents.
     fn open_folder(&mut self, path: PathBuf) -> io::Result<()> {
-        self.explorer = Some(Explorer::open(path)?);
-        self.focus = Focus::Explorer;
-        self.status = Message::new("status-folder-opened");
+        let explorer = Explorer::open(path)?;
+        self.status = match self.settings.remember_project(&explorer.root) {
+            Ok(()) => Message::new("status-folder-opened"),
+            Err(error) => Message::error("status-project-not-saved", error),
+        };
+        self.show_workspace(explorer);
         Ok(())
+    }
+
+    fn show_workspace(&mut self, explorer: Explorer) {
+        self.explorer = Some(explorer);
+        self.focus = Focus::Explorer;
     }
 
     /// Reuses a tab for an already open canonical path to keep edits together.

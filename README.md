@@ -33,6 +33,11 @@ cargo run --locked -- .
 cargo run --locked -- src/main.rs
 ```
 
+When started without a path, Noria reopens the last project folder from local
+user state. An explicit path takes priority. Opening an individual file at
+startup leaves the remembered project unchanged. If the last folder is
+unavailable, you can open another from the File menu.
+
 ## Editor controls
 
 | Shortcut | Action |

@@ -1,5 +1,8 @@
 //! Exercises commands through the same input and layout used by the terminal.
 
+#[path = "app/workspace.rs"]
+mod workspace;
+
 use std::{fs, io};
 
 use crossterm::event::{
@@ -174,9 +177,12 @@ fn extends_the_editor_selection_with_all_four_control_shift_arrows() -> io::Resu
 #[test]
 fn settings_change_and_save_the_language_and_show_localized_shortcuts() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
-    let language_file = folder.path().join("config").join("language");
+    let config_dir = folder.path().join("config");
+    let state_dir = folder.path().join("state");
+    let language_file = config_dir.join("language");
+    let settings = || Settings::at(config_dir.clone(), state_dir.clone());
     let mut app = App::new(folder.path().to_path_buf());
-    app.settings = Settings::at(language_file.clone());
+    app.settings = settings();
     let mut terminal = Terminal::new(TestBackend::new(100, 14)).expect("test backend initializes");
     let screen = render(&mut terminal, &mut app);
     for code in [KeyCode::F(10), KeyCode::Right, KeyCode::Enter] {
@@ -202,10 +208,7 @@ fn settings_change_and_save_the_language_and_show_localized_shortcuts() -> io::R
     click(&mut app, &screen, screen.language_rows[1].1);
     click(&mut app, &screen, screen.accept);
     assert_eq!(app.language(), Language::Spanish);
-    assert_eq!(
-        Settings::at(language_file.clone()).language,
-        Language::Spanish
-    );
+    assert_eq!(settings().language, Language::Spanish);
     let screen = render(&mut terminal, &mut app);
     assert!(screen_contains(&terminal, "Archivo  Configuración"));
     assert!(screen_contains(&terminal, "Se guardó el idioma"));
@@ -241,8 +244,8 @@ fn settings_change_and_save_the_language_and_show_localized_shortcuts() -> io::R
     assert_eq!(app.language(), Language::English);
     assert_eq!(fs::read_to_string(&language_file)?.trim(), "en-US");
 
-    fs::write(language_file.clone(), "unsupported")?;
-    assert_eq!(Settings::at(language_file).language, Language::English);
+    fs::write(&language_file, "unsupported")?;
+    assert_eq!(settings().language, Language::English);
     Ok(())
 }
 
