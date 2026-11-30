@@ -8,6 +8,7 @@ mod explorer;
 mod input;
 mod menu;
 #[cfg(test)]
+#[path = "../../tests/unit/app.rs"]
 mod tests;
 
 use std::{

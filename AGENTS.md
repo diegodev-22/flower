@@ -59,18 +59,27 @@ committed.
 
 Follow the [Cargo package layout](https://doc.rust-lang.org/cargo/guide/project-layout.html).
 Keep one application crate until there is a concrete reason to split it.
-Introduce modules and directories as their responsibilities appear.
+Group production code by responsibility in `src/`, with `mod.rs` as the
+entry point for each top-level module directory. Introduce submodules as
+their responsibilities appear.
 
 | Location | Responsibility |
 | --- | --- |
 | `src/main.rs` | Application entry point, startup, and top-level error reporting. |
-| `src/app.rs` and `src/app/` | Event loop and coordination between the editor, terminal, and UI. |
-| `src/editor.rs` and `src/editor/` | Document state and editing operations, independent of terminal types. |
-| `src/terminal.rs` and `src/terminal/` | Terminal lifecycle and translation of raw input into application events. |
-| `src/ui.rs` and `src/ui/` | Layout, rendering, and widgets. Editor commands own document mutations. |
-| `tests/` | Integration tests that exercise behavior through normal entry points. |
+| `src/app/` | Application state, commands, and input routing. |
+| `src/editor/` | Document state, text editing, and syntax highlighting. |
+| `src/i18n/` | Fluent catalog loading and message formatting. |
+| `src/settings/` | User preferences and their persistence. |
+| `src/terminal/` | Terminal lifecycle and the input/render loop. |
+| `src/ui/` | Layout, rendering, and widgets. Editor commands own document mutations. |
+| `locales/` | Fluent catalogs organized by locale. |
+| `tests/` | Cargo integration tests that exercise behavior through normal entry points. |
+| `tests/unit/` | Unit tests grouped by the module they cover. |
 | `docs/` | Project documentation that warrants its own page. |
 
+- Keep test bodies in `tests/`. Link unit tests from their owning modules
+  with `#[cfg(test)]` and `#[path = "..."]` so they can test private behavior
+  without widening production visibility.
 - Use `snake_case` for Rust modules, module files and directories, functions,
   variables, and fields; `UpperCamelCase` for types, traits, and enum variants;
   and `UPPER_SNAKE_CASE` for constants and statics. Use `kebab-case` for new
