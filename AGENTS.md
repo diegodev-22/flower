@@ -1,0 +1,104 @@
+# Noria repository guidelines
+
+These guidelines apply throughout the repository. Write identifiers, comments,
+documentation, file and directory names, commit messages, and pull requests in
+English. Follow [CONTRIBUTING.md](CONTRIBUTING.md) for Gitflow and Conventional
+Commits. End the commit title created by merging a pull request with its actual
+number, such as `docs: add repository guidelines (#42)`.
+
+## Rust and the terminal
+
+- Use Rust 2024 and the toolchain in `rust-toolchain.toml`. Windows Terminal
+  is the first supported terminal.
+- Use [Ratatui](https://ratatui.rs/) for terminal rendering and widgets, and
+  [Crossterm](https://docs.rs/crossterm/latest/crossterm/) as its backend for
+  terminal input and session control. These are libraries. Noria owns its
+  event loop, editor state, and command handling; no application framework is
+  planned.
+- Add dependencies when a feature needs them. Check maintenance, Windows
+  support, and license compatibility. When adding Ratatui and Crossterm, check
+  [version compatibility](https://ratatui.rs/concepts/backends/#crossterm-version-compatibility)
+  so rendering and event handling share the same Crossterm version.
+- Isolate terminal APIs from the editor core. Keep terminal setup and
+  restoration together so raw mode, the alternate screen, and cursor state
+  are restored on exit and after errors, including partial setup failures.
+
+## Organization and naming
+
+Follow the [Cargo package layout](https://doc.rust-lang.org/cargo/guide/project-layout.html).
+Keep one application crate until there is a concrete reason to split it.
+Introduce modules and directories as their responsibilities appear.
+
+| Location | Responsibility |
+| --- | --- |
+| `src/main.rs` | Application entry point, startup, and top-level error reporting. |
+| `src/app.rs` and `src/app/` | Event loop and coordination between the editor, terminal, and UI. |
+| `src/editor.rs` and `src/editor/` | Document state and editing operations, independent of terminal types. |
+| `src/terminal.rs` and `src/terminal/` | Terminal lifecycle and translation of raw input into application events. |
+| `src/ui.rs` and `src/ui/` | Layout, rendering, and widgets. Editor commands own document mutations. |
+| `tests/` | Integration tests that exercise behavior through normal entry points. |
+| `docs/` | Project documentation that warrants its own page. |
+
+- Use `snake_case` for Rust modules, module files and directories, functions,
+  variables, and fields; `UpperCamelCase` for types, traits, and enum variants;
+  and `UPPER_SNAKE_CASE` for constants and statics. Use `kebab-case` for new
+  package names, binary names, and documentation filenames where no standard
+  name applies.
+- Name files and items by their responsibility, such as `text_buffer.rs` or
+  `cursor_position`. Place shared logic in the module that owns the behavior
+  and keep it as private as callers allow.
+
+## Clean Rust code
+
+- Read the related code before adding new logic. Reuse existing functions,
+  types, and standard library APIs when they already express the same behavior.
+  Consolidate repeated rules so fixes apply to every caller. Extract a helper
+  or trait when it makes the calling code and ownership clearer.
+- Keep functions focused and control flow easy to follow. Prefer clear names,
+  explicit types for meaningful distinctions, and idiomatic Rust over dense
+  expressions. Prefer borrowing over cloning when ownership can stay with the
+  caller.
+- Return `Result` for recoverable failures and add context where it helps the
+  caller or user act on the error. Use safe Rust by default. Do not panic or
+  blindly unwrap errors from file I/O, terminal I/O, or user input.
+- Use `Path` and `PathBuf` for filesystem paths. For text and cursor logic,
+  distinguish byte offsets, grapheme boundaries, and terminal display columns.
+  Make the unit clear in names and document assumptions at conversions.
+
+## Required comments and Rust documentation
+
+Every new Rust source file must be documented in English. Start it with `//!`
+module documentation explaining its purpose, responsibilities, and any
+assumptions readers need before working in it. Keep that documentation current
+when the file changes.
+
+- Use `///` to document the contract of exposed APIs and private items with
+  non-obvious behavior. Explain what callers can rely on, including inputs,
+  outcomes, side effects, and invariants where relevant. Follow the
+  [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/documentation.html)
+  for `# Errors`, `# Panics`, and `# Safety` sections where applicable. Add
+  examples when they clarify usage.
+- Put `//` comments next to the code they explain. Explain why the code takes
+  that approach, why operation order matters, how an edge case is handled, or
+  what must remain true. For example:
+
+  ```rust
+  // Measure cursor placement in terminal cells because some graphemes
+  // occupy two cells.
+  ```
+
+- Include as much detail as a maintainer needs, even when that takes several
+  paragraphs. Use headings, lists, or examples in longer documentation.
+  Skip comments that only repeat a clear statement or name.
+- Document the caller's obligations for unsafe APIs in `# Safety`. If an
+  `unsafe` block is necessary, add a nearby `// SAFETY:` comment explaining
+  why its preconditions hold at that point.
+- Update or remove stale comments in the same change as the code they describe.
+
+## Verification
+
+Run the local checks in [CONTRIBUTING.md](CONTRIBUTING.md#local-checks) for Rust
+changes. Verify behavior through its normal entry point, and add or update tests
+when existing coverage does not protect the changed behavior. For terminal
+behavior, also verify the affected interaction in Windows Terminal, including
+restoration on exit when the change affects the terminal session.
