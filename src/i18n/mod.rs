@@ -7,8 +7,8 @@ use std::{borrow::Cow, sync::LazyLock};
 
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue, concurrent::FluentBundle};
 
-const ENGLISH: &str = include_str!("../locales/en-US/main.ftl");
-const SPANISH: &str = include_str!("../locales/es-ES/main.ftl");
+const ENGLISH: &str = include_str!("../../locales/en-US/main.ftl");
+const SPANISH: &str = include_str!("../../locales/es-ES/main.ftl");
 
 type Catalog = FluentBundle<FluentResource>;
 
