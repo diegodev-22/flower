@@ -6,22 +6,30 @@ English. Follow [CONTRIBUTING.md](CONTRIBUTING.md) for Gitflow and Conventional
 Commits. End the commit title created by merging a pull request with its actual
 number, such as `docs: add repository guidelines (#42)`.
 
+## Git permissions for agents
+
+- Agents may create local branches and commits without asking.
+- Get explicit user authorization before pushing any branch, including its
+  first publication, opening a pull request, or merging changes.
+- Authorization for one action does not authorize the others.
+
 ## Rust and the terminal
 
 - Use Rust 2024 and the toolchain in `rust-toolchain.toml`. Windows Terminal
   is the first supported terminal.
 - Use [Ratatui](https://ratatui.rs/) for terminal rendering and widgets, and
   [Crossterm](https://docs.rs/crossterm/latest/crossterm/) as its backend for
-  terminal input and session control. These are libraries. Noria owns its
-  event loop, editor state, and command handling; no application framework is
-  planned.
+  terminal input and session control. An application framework is unnecessary
+  for the initial editor: Noria owns its event loop, editor state, and command
+  handling.
 - Add dependencies when a feature needs them. Check maintenance, Windows
   support, and license compatibility. When adding Ratatui and Crossterm, check
   [version compatibility](https://ratatui.rs/concepts/backends/#crossterm-version-compatibility)
   so rendering and event handling share the same Crossterm version.
-- Isolate terminal APIs from the editor core. Keep terminal setup and
-  restoration together so raw mode, the alternate screen, and cursor state
-  are restored on exit and after errors, including partial setup failures.
+- Isolate terminal APIs from the editor core so editing behavior can be
+  tested without opening a terminal. Keep terminal setup and restoration
+  together so raw mode, the alternate screen, and cursor state are restored
+  on exit and after errors, including partial setup failures.
 
 ## Organization and naming
 
@@ -70,14 +78,22 @@ Introduce modules and directories as their responsibilities appear.
 Every new Rust source file must be documented in English. Start it with `//!`
 module documentation explaining its purpose, responsibilities, and any
 assumptions readers need before working in it. Keep that documentation current
-when the file changes.
+when the file changes. Follow the
+[Rustdoc Book](https://doc.rust-lang.org/rustdoc/how-to-write-documentation.html)
+and the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/documentation.html).
 
 - Use `///` to document the contract of exposed APIs and private items with
-  non-obvious behavior. Explain what callers can rely on, including inputs,
-  outcomes, side effects, and invariants where relevant. Follow the
-  [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/documentation.html)
-  for `# Errors`, `# Panics`, and `# Safety` sections where applicable. Add
-  examples when they clarify usage.
+  non-obvious behavior. Begin with a one-sentence summary, then add separate
+  paragraphs for relevant inputs, units, return values, side effects, and
+  invariants. Use intra-doc links such as `` [`Result`] `` for related types
+  and functions.
+- Add a `# Examples` section when a realistic example clarifies usage. Use
+  runnable snippets and verify them as doctests where supported. In fallible
+  examples, prefer `?` to `unwrap` or `expect` when propagating the error is
+  the normal behavior.
+- In `# Errors`, describe the conditions that cause each documented error.
+  Use `# Panics` for conditions that can panic and `# Safety` for requirements
+  the caller of an unsafe API must uphold. Include only applicable sections.
 - Put `//` comments next to the code they explain. Explain why the code takes
   that approach, why operation order matters, how an edge case is handled, or
   what must remain true. For example:
@@ -90,9 +106,8 @@ when the file changes.
 - Include as much detail as a maintainer needs, even when that takes several
   paragraphs. Use headings, lists, or examples in longer documentation.
   Skip comments that only repeat a clear statement or name.
-- Document the caller's obligations for unsafe APIs in `# Safety`. If an
-  `unsafe` block is necessary, add a nearby `// SAFETY:` comment explaining
-  why its preconditions hold at that point.
+- If an `unsafe` block is necessary, add a nearby `// SAFETY:` comment
+  explaining why its preconditions hold at that point.
 - Update or remove stale comments in the same change as the code they describe.
 
 ## Verification
