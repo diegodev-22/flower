@@ -23,5 +23,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   and selection by character, word, or paragraph where applicable.
 - System clipboard shortcuts to copy, cut, and paste text in the editor and
   path dialogs. Copying in the explorer copies the selected item's path.
+- Syntax highlighting for recognized source files, with color for code tokens
+  and light-gray comments on the existing black theme.
 
 [Unreleased]: https://github.com/diegodev-22/noria/compare/main...develop

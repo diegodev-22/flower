@@ -14,7 +14,10 @@ use ratatui::{
     widgets::Paragraph,
 };
 
-use crate::editor::text::{display_width, visible_graphemes};
+use crate::editor::{
+    syntax::SyntaxRun,
+    text::{display_width, visible_graphemes},
+};
 
 use super::{TEXT, style};
 
@@ -26,6 +29,7 @@ pub(super) struct TextLine<'a> {
     pub(super) start: usize,
     pub(super) has_ending: bool,
     pub(super) selection: Option<&'a Range<usize>>,
+    pub(super) syntax: &'a [SyntaxRun],
     pub(super) left: usize,
     pub(super) background: Color,
 }
@@ -41,13 +45,19 @@ impl TextLine<'_> {
                 .is_some_and(|range| range.contains(&(self.start + offset)))
         };
         let mut spans: Vec<Span<'static>> = Vec::new();
+        let mut syntax = self.syntax.iter().peekable();
         for (offset, symbol) in visible_graphemes(self.text, self.left, width) {
+            while syntax.next_if(|run| run.end <= offset).is_some() {}
+            let foreground = syntax.peek().map_or(TEXT, |run| {
+                let [r, g, b] = run.foreground;
+                Color::Rgb(r, g, b)
+            });
             let background = if is_selected(offset) {
                 SELECTION_BG
             } else {
                 self.background
             };
-            append(&mut spans, &symbol, TEXT, background);
+            append(&mut spans, &symbol, foreground, background);
         }
         if self.has_ending && is_selected(self.text.len()) {
             // A line ending occupies no cells; paint one cell to make selected

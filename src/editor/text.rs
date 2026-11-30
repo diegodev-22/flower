@@ -34,6 +34,7 @@ pub(crate) struct TextBuffer {
     preferred_column: Option<usize>,
     newline: &'static str,
     edited: bool,
+    changed_from: Option<usize>,
 }
 
 impl TextBuffer {
@@ -52,6 +53,7 @@ impl TextBuffer {
             preferred_column: None,
             newline,
             edited: false,
+            changed_from: Some(0),
         }
     }
 
@@ -87,6 +89,11 @@ impl TextBuffer {
 
     pub(crate) fn mark_saved(&mut self) {
         self.edited = false;
+    }
+
+    /// Takes the earliest byte that might have changed since the last render.
+    pub(crate) fn take_change(&mut self) -> Option<usize> {
+        self.changed_from.take()
     }
 
     /// Yields each line's starting byte and text without its line ending.
@@ -326,6 +333,12 @@ impl TextBuffer {
 
     /// Repairs the insertion point if the edit fused neighboring graphemes.
     fn replace(&mut self, range: Range<usize>, replacement: &str) {
+        // An edit at a line boundary can join a neighboring CR and LF.
+        let affected = range.start.saturating_sub(1);
+        self.changed_from = Some(
+            self.changed_from
+                .map_or(affected, |previous| previous.min(affected)),
+        );
         self.cursor_byte = range.start + replacement.len();
         self.text.replace_range(range, replacement);
         let mut cursor = GraphemeCursor::new(self.cursor_byte, self.text.len(), true);

@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::editor::{DiskChange, Document, text::TextBuffer};
+use crate::editor::{DiskChange, Document, syntax::SyntaxHighlight, text::TextBuffer};
 use clipboard::Clipboard;
 use explorer::Explorer;
 
@@ -62,6 +62,7 @@ pub(crate) enum Overlay {
 /// Stores independent scroll and cursor state for each open document.
 pub(crate) struct Tab {
     pub(crate) document: Document,
+    pub(crate) syntax: Option<SyntaxHighlight>,
     pub(crate) top: usize,
     pub(crate) left: usize,
     pub(crate) reveal_cursor: bool,
@@ -243,8 +244,10 @@ impl App {
         if let Some(index) = self.tabs.iter().position(|tab| tab.document.path == path) {
             self.activate(index);
         } else {
+            let document = Document::open(path)?;
             self.tabs.push(Tab {
-                document: Document::open(path)?,
+                syntax: SyntaxHighlight::for_path(&document.path),
+                document,
                 top: 0,
                 left: 0,
                 reveal_cursor: true,

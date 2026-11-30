@@ -125,6 +125,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
                     start: 0,
                     has_ending: false,
                     selection: input.selection().as_ref(),
+                    syntax: &[],
                     left: *left,
                     background: BAR,
                 }
@@ -260,6 +261,12 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let height = usize::from(text_area.height);
     let width = usize::from(text_area.width);
     tab.prepare_view(height, width);
+    let syntax = tab.syntax.as_mut().filter(|_| height > 0 && width > 0);
+    let syntax = syntax.and_then(|syntax| {
+        syntax
+            .prepare(&mut tab.document.buffer, tab.top + height)
+            .then_some(&*syntax)
+    });
     let (cursor_row, cursor_column) = tab.document.buffer.position();
     let buffer = &tab.document.buffer;
     let selection = buffer.selection();
@@ -280,6 +287,7 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
             start,
             has_ending: row_index + 1 < total,
             selection: selection.as_ref(),
+            syntax: syntax.map_or(&[], |syntax| syntax.line(row_index)),
             left: tab.left,
             background,
         }
