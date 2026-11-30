@@ -15,14 +15,16 @@ use crate::{
     editor::text::{clip_line, display_width},
 };
 
-const BACKGROUND: Color = Color::Rgb(19, 23, 32);
-const PANE: Color = Color::Rgb(24, 30, 42);
-const BAR: Color = Color::Rgb(35, 43, 59);
-const TEXT: Color = Color::Rgb(226, 233, 244);
-const MUTED: Color = Color::Rgb(157, 174, 199);
-const BORDER: Color = Color::Rgb(78, 96, 126);
-const ACCENT: Color = Color::Rgb(123, 196, 255);
-const WARNING: Color = Color::Rgb(255, 191, 115);
+// Use neutral grays to distinguish surfaces while keeping the editor black.
+// Reserve color for warnings; focus and selection use contrast.
+const BACKGROUND: Color = Color::Rgb(0, 0, 0);
+const PANE: Color = Color::Rgb(14, 14, 14);
+const BAR: Color = Color::Rgb(28, 28, 28);
+const TEXT: Color = Color::Rgb(232, 232, 232);
+const MUTED: Color = Color::Rgb(170, 170, 170);
+const BORDER: Color = Color::Rgb(100, 100, 100);
+const ACCENT: Color = Color::Rgb(218, 218, 218);
+const WARNING: Color = Color::Rgb(245, 192, 101);
 
 /// The visible targets for mouse input; hidden targets have empty rectangles.
 #[derive(Default)]
