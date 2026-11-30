@@ -15,6 +15,7 @@ use ratatui::{
 use crate::{
     app::{App, Command, Focus, Overlay, file_name, reveal},
     editor::text::{clip_line, display_width},
+    i18n::{Language, Message},
 };
 use text::TextLine;
 
@@ -47,6 +48,7 @@ pub(crate) struct Screen {
 /// Draws the workbench, then layers the current menu or dialog above it.
 pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
     let bounds = frame.area();
+    let language = app.language();
     frame.render_widget(Block::default().style(style(TEXT, BACKGROUND)), bounds);
     let [header, workbench, footer] = Layout::vertical([
         Constraint::Length(1),
@@ -69,7 +71,9 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
     };
 
     frame.render_widget(Block::default().style(style(TEXT, BAR)), header);
-    screen.file_button = Rect::new(header.x, header.y, header.width.min(7), header.height);
+    let file_label = format!(" {} ", language.text("menu-file"));
+    let file_width = (display_width(&file_label) as u16 + 1).min(header.width);
+    screen.file_button = Rect::new(header.x, header.y, file_width, header.height);
     let file_style = if matches!(app.overlay, Overlay::Menu { .. }) {
         style(BACKGROUND, ACCENT)
     } else {
@@ -78,19 +82,19 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
     label(
         frame,
         screen.file_button,
-        " File ",
+        &file_label,
         file_style.add_modifier(Modifier::BOLD),
     );
     let branding = Rect::new(
         screen.file_button.right(),
         header.y,
-        header.width.saturating_sub(7),
+        header.width.saturating_sub(file_width),
         header.height,
     );
     label(
         frame,
         branding,
-        " Noria  /  Terminal Editor",
+        &format!(" {}", language.text("brand")),
         style(MUTED, BAR),
     );
     draw_explorer(frame, app, &mut screen);
@@ -98,22 +102,22 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
     draw_status(frame, app, footer);
 
     match &mut app.overlay {
-        Overlay::Menu { selected } => draw_menu(frame, *selected, &mut screen),
+        Overlay::Menu { selected } => draw_menu(frame, *selected, language, &mut screen),
         Overlay::OpenPath {
             command,
             input,
             left,
         } => {
             let title = if *command == Command::OpenFolder {
-                "Open Folder"
+                "command-open-folder"
             } else {
-                "Open File"
+                "command-open-file"
             };
-            let inner = dialog(frame, bounds, title);
+            let inner = dialog(frame, bounds, &language.text(title));
             label(
                 frame,
                 row(inner, 0),
-                "Absolute path or relative to workspace:",
+                &language.text("path-hint"),
                 style(MUTED, PANE),
             );
             screen.path_input = row(inner, 1);
@@ -135,23 +139,35 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
                     screen.path_input.y,
                 ));
             }
-            buttons(frame, row(inner, 3), " Open ", " Cancel ", &mut screen);
+            buttons(
+                frame,
+                row(inner, 3),
+                &language.text("button-open"),
+                &language.text("button-cancel"),
+                &mut screen,
+            );
         }
         Overlay::ConfirmQuit => {
-            let inner = dialog(frame, bounds, "Unsaved Changes");
+            let inner = dialog(frame, bounds, &language.text("quit-title"));
             label(
                 frame,
                 row(inner, 0),
-                "Quit and discard unsaved changes?",
+                &language.text("quit-question"),
                 style(WARNING, PANE),
             );
             label(
                 frame,
                 row(inner, 1),
-                "Y to discard; N or Esc to keep editing.",
+                &language.text("quit-hint"),
                 style(MUTED, PANE),
             );
-            buttons(frame, row(inner, 3), " Discard ", " Cancel ", &mut screen);
+            buttons(
+                frame,
+                row(inner, 3),
+                &language.text("button-discard"),
+                &language.text("button-cancel"),
+                &mut screen,
+            );
         }
         Overlay::None => {}
     }
@@ -160,7 +176,9 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
 
 fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let focused = app.focus == Focus::Explorer;
-    let block = pane(" Explorer ", focused, PANE);
+    let language = app.language();
+    let title = format!(" {} ", language.text("explorer-title"));
+    let block = pane(&title, focused, PANE);
     let inner = block.inner(screen.explorer);
     frame.render_widget(block, screen.explorer);
     screen.explorer_rows = Rect::new(
@@ -170,11 +188,16 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         inner.height.saturating_sub(1),
     );
     let Some(explorer) = &mut app.explorer else {
-        label(frame, row(inner, 0), " No folder", style(MUTED, PANE));
+        label(
+            frame,
+            row(inner, 0),
+            &language.text("explorer-no-folder"),
+            style(MUTED, PANE),
+        );
         label(
             frame,
             row(inner, 1),
-            " File > Open Folder",
+            &language.text("explorer-open-hint"),
             style(MUTED, PANE),
         );
         return;
@@ -191,7 +214,12 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let height = usize::from(area.height);
     explorer.prepare_view(height);
     if explorer.rows.is_empty() {
-        label(frame, row(area, 0), " Empty folder", style(MUTED, PANE));
+        label(
+            frame,
+            row(area, 0),
+            &language.text("explorer-empty"),
+            style(MUTED, PANE),
+        );
         return;
     }
     for (line, entry) in explorer
@@ -226,7 +254,9 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
 
 fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let focused = app.focus == Focus::Editor;
-    let block = pane(" Editor ", focused, BACKGROUND);
+    let language = app.language();
+    let title = format!(" {} ", language.text("editor-title"));
+    let block = pane(&title, focused, BACKGROUND);
     let inner = block.inner(screen.editor);
     frame.render_widget(block, screen.editor);
     draw_tabs(frame, app, row(inner, 0), screen);
@@ -236,13 +266,13 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         label(
             frame,
             row(inner, 2),
-            "  Open a file to start editing.",
+            &language.text("editor-empty"),
             style(TEXT, BACKGROUND),
         );
         label(
             frame,
             row(inner, 3),
-            "  Ctrl+O: Open File  |  F10: File menu",
+            &language.text("editor-open-hint"),
             style(MUTED, BACKGROUND),
         );
         return;
@@ -360,20 +390,20 @@ fn draw_tabs(frame: &mut Frame<'_>, app: &App, area: Rect, screen: &mut Screen) 
 
 fn draw_status(frame: &mut Frame<'_>, app: &App, area: Rect) {
     frame.render_widget(Block::default().style(style(TEXT, BAR)), area);
+    let language = app.language();
     let detail = app.active_tab().map_or_else(
-        || String::from("F10 File  |  F6 Focus"),
+        || language.text("status-idle-hint").into_owned(),
         |tab| {
             let (row, column) = tab.document.buffer.position();
-            format!(
-                "{}Ln {}, Col {}  |  UTF-8",
-                if tab.document.disk_conflict {
-                    "Disk changed  |  "
-                } else {
-                    ""
-                },
-                row + 1,
-                column + 1
-            )
+            let position = Message::new("status-position")
+                .with("row", row + 1)
+                .with("column", column + 1)
+                .render(language);
+            if tab.document.disk_conflict {
+                format!("{}  |  {position}", language.text("status-disk-changed"))
+            } else {
+                position.into_owned()
+            }
         },
     );
     let width = (display_width(&detail) + 2).min(usize::from(area.width / 2)) as u16;
@@ -382,7 +412,7 @@ fn draw_status(frame: &mut Frame<'_>, app: &App, area: Rect) {
     label(
         frame,
         message,
-        &format!(" {}", app.status),
+        &format!(" {}", app.status.render(language)),
         style(TEXT, BAR),
     );
     label(
@@ -403,19 +433,20 @@ fn draw_status(frame: &mut Frame<'_>, app: &App, area: Rect) {
     );
 }
 
-fn draw_menu(frame: &mut Frame<'_>, selected: usize, screen: &mut Screen) {
+fn draw_menu(frame: &mut Frame<'_>, selected: usize, language: Language, screen: &mut Screen) {
     let bounds = frame.area();
     let menu = Rect::new(
         bounds.x,
         bounds.y.saturating_add(1),
-        bounds.width.min(34),
+        bounds.width.min(42),
         bounds
             .height
             .saturating_sub(1)
             .min(Command::MENU.len() as u16 + 2),
     );
     frame.render_widget(Clear, menu);
-    let block = pane(" File ", true, PANE);
+    let title = format!(" {} ", language.text("menu-file"));
+    let block = pane(&title, true, PANE);
     let inner = block.inner(menu);
     frame.render_widget(block, menu);
     let height = usize::from(inner.height);
@@ -429,10 +460,18 @@ fn draw_menu(frame: &mut Frame<'_>, selected: usize, screen: &mut Screen) {
         } else {
             style(TEXT, PANE)
         };
+        let title = language.text(title);
+        let suffix = if matches!(command, Command::OpenFolder | Command::OpenFile) {
+            "..."
+        } else {
+            ""
+        };
+        let label_text = format!(" {title}{suffix}");
+        let padding = 23_usize.saturating_sub(display_width(&label_text)).max(1);
         label(
             frame,
             menu_row,
-            &format!(" {title:<17} {shortcut}"),
+            &format!("{label_text}{:padding$}{shortcut}", ""),
             menu_style,
         );
         screen.menu_rows.push((*command, menu_row));
@@ -449,23 +488,26 @@ fn dialog(frame: &mut Frame<'_>, bounds: Rect, title: &str) -> Rect {
         height,
     );
     frame.render_widget(Clear, area);
-    let block = pane(title, true, PANE);
+    let title = format!(" {title} ");
+    let block = pane(&title, true, PANE);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     inner
 }
 
 fn buttons(frame: &mut Frame<'_>, area: Rect, accept: &str, cancel: &str, screen: &mut Screen) {
+    let accept = format!(" {accept} ");
+    let cancel = format!(" {cancel} ");
     let [accept_area, cancel_area, _] = Layout::horizontal([
-        Constraint::Length(accept.len() as u16),
-        Constraint::Length(cancel.len() as u16),
+        Constraint::Length(display_width(&accept) as u16),
+        Constraint::Length(display_width(&cancel) as u16),
         Constraint::Min(0),
     ])
     .areas(area);
     screen.accept = accept_area;
     screen.cancel = cancel_area;
-    label(frame, accept_area, accept, style(BACKGROUND, ACCENT));
-    label(frame, cancel_area, cancel, style(TEXT, BAR));
+    label(frame, accept_area, &accept, style(BACKGROUND, ACCENT));
+    label(frame, cancel_area, &cancel, style(TEXT, BAR));
 }
 
 fn pane(title: &str, focused: bool, background: Color) -> Block<'_> {

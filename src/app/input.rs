@@ -11,6 +11,7 @@ use ratatui::layout::Position;
 use super::{App, Command, Focus, Overlay, clipboard::ClipboardAction};
 use crate::{
     editor::text::{Movement, TextBuffer},
+    i18n::Message,
     ui::Screen,
 };
 
@@ -71,6 +72,7 @@ impl App {
             self.overlay = Overlay::None;
             return;
         }
+        let yes = self.language().yes_key();
         match &mut self.overlay {
             Overlay::Menu { selected } if key.modifiers.is_empty() => match key.code {
                 KeyCode::Down => *selected = (*selected + 1) % Command::MENU.len(),
@@ -89,7 +91,12 @@ impl App {
                 _ => edit_text(input, key, None),
             },
             Overlay::ConfirmQuit if is_text_input(key.modifiers) => match key.code {
-                KeyCode::Char('y' | 'Y') => self.should_exit = true,
+                KeyCode::Char(character)
+                    if character.eq_ignore_ascii_case(&yes)
+                        || character.eq_ignore_ascii_case(&'y') =>
+                {
+                    self.should_exit = true;
+                }
                 KeyCode::Char('n' | 'N') | KeyCode::Enter => self.overlay = Overlay::None,
                 _ => {}
             },
@@ -132,7 +139,7 @@ impl App {
                         && !entry.expanded
                         && let Err(error) = explorer.set_expanded(true)
                     {
-                        self.status = format!("Cannot expand folder: {error}");
+                        self.status = Message::error("status-expand-error", error);
                     }
                 }
             }
@@ -142,7 +149,7 @@ impl App {
                     .is_some_and(|entry| entry.expanded)
                 {
                     if let Err(error) = explorer.set_expanded(false) {
-                        self.status = format!("Cannot collapse folder: {error}");
+                        self.status = Message::error("status-collapse-error", error);
                     }
                 } else {
                     explorer.select_parent();
@@ -161,7 +168,7 @@ impl App {
         };
         if entry.directory {
             if let Err(error) = explorer.set_expanded(!entry.expanded) {
-                self.status = format!("Cannot read folder: {error}");
+                self.status = Message::error("status-folder-error", error);
             }
         } else {
             let result = entry
@@ -169,7 +176,7 @@ impl App {
                 .canonicalize()
                 .and_then(|path| self.open_file(path));
             if let Err(error) = result {
-                self.status = format!("Cannot open file: {error}");
+                self.status = Message::error("status-file-error", error);
             }
         }
     }
@@ -244,7 +251,7 @@ impl App {
             _ => return,
         };
         if let Err(error) = result {
-            self.status = format!("Clipboard: {error}");
+            self.status = Message::error("status-clipboard-error", error);
         }
     }
 

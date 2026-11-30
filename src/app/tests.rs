@@ -50,7 +50,11 @@ fn opens_from_the_file_menu_and_saves_other_tabs_after_a_conflict() -> io::Resul
     );
     assert_eq!(fs::read_to_string(second)?, "local second");
     assert_eq!(fs::read_to_string(first)?, "external");
-    assert!(app.status.starts_with("Saved: 1 | Failed: 1"));
+    assert!(
+        app.status
+            .render(app.language())
+            .starts_with("Saved: 1 | Failed: 1")
+    );
 
     key(&mut app, &screen, KeyCode::Char('q'), KeyModifiers::CONTROL);
     assert!(matches!(app.overlay, Overlay::ConfirmQuit));
