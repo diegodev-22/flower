@@ -3,7 +3,11 @@
 //! The setting stores only a locale identifier. Missing, unreadable, or
 //! unsupported values select English until the user saves a preference.
 
-use std::{fs, io::Read, path::PathBuf};
+use std::{
+    fs,
+    io::{self, Read, Write},
+    path::PathBuf,
+};
 
 use directories::ProjectDirs;
 
@@ -12,6 +16,7 @@ use crate::i18n::Language;
 #[derive(Default)]
 pub(crate) struct Settings {
     pub(crate) language: Language,
+    path: Option<PathBuf>,
 }
 
 impl Settings {
@@ -33,6 +38,32 @@ impl Settings {
                     .find(|language| language.id() == text.trim())
             })
             .unwrap_or_default();
-        Self { language }
+        Self {
+            language,
+            path: Some(path),
+        }
+    }
+
+    /// Applies the language immediately and stores it for subsequent sessions.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the preference cannot be written. The selected
+    /// language still applies for the current session.
+    pub(crate) fn set_language(&mut self, language: Language) -> io::Result<()> {
+        self.language = language;
+        let path = self
+            .path
+            .as_deref()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        let folder = path
+            .parent()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        fs::create_dir_all(folder)?;
+        let mut pending = tempfile::NamedTempFile::new_in(folder)?;
+        writeln!(pending, "{}", language.id())?;
+        pending.as_file().sync_all()?;
+        pending.persist(path).map_err(|error| error.error)?;
+        Ok(())
     }
 }

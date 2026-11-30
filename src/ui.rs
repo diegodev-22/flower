@@ -3,6 +3,7 @@
 //! Layout and input share the same rectangles, including when terminals are
 //! resized or the explorer, tab strip, and editor are scrolled.
 
+mod menus;
 mod text;
 
 use ratatui::{
@@ -13,7 +14,7 @@ use ratatui::{
 };
 
 use crate::{
-    app::{App, Command, Focus, Overlay, file_name, reveal},
+    app::{App, Command, Focus, Menu, MenuItem, Overlay, file_name, reveal},
     editor::text::{clip_line, display_width},
     i18n::{Language, Message},
 };
@@ -33,13 +34,15 @@ const WARNING: Color = Color::Rgb(245, 192, 101);
 /// The visible targets for mouse input; hidden targets have empty rectangles.
 #[derive(Default)]
 pub(crate) struct Screen {
-    pub(crate) file_button: Rect,
+    pub(crate) menu_buttons: Vec<(Menu, Rect)>,
     pub(crate) explorer: Rect,
     pub(crate) explorer_rows: Rect,
     pub(crate) editor: Rect,
     pub(crate) editor_text: Rect,
     pub(crate) tabs: Vec<(usize, Rect)>,
-    pub(crate) menu_rows: Vec<(Command, Rect)>,
+    pub(crate) menu_rows: Vec<(MenuItem, Rect)>,
+    pub(crate) language_rows: Vec<(Language, Rect)>,
+    pub(crate) shortcut_rows: Rect,
     pub(crate) path_input: Rect,
     pub(crate) accept: Rect,
     pub(crate) cancel: Rect,
@@ -70,39 +73,19 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
         ..Screen::default()
     };
 
-    frame.render_widget(Block::default().style(style(TEXT, BAR)), header);
-    let file_label = format!(" {} ", language.text("menu-file"));
-    let file_width = (display_width(&file_label) as u16 + 1).min(header.width);
-    screen.file_button = Rect::new(header.x, header.y, file_width, header.height);
-    let file_style = if matches!(app.overlay, Overlay::Menu { .. }) {
-        style(BACKGROUND, ACCENT)
-    } else {
-        style(TEXT, BAR)
-    };
-    label(
-        frame,
-        screen.file_button,
-        &file_label,
-        file_style.add_modifier(Modifier::BOLD),
-    );
-    let branding = Rect::new(
-        screen.file_button.right(),
-        header.y,
-        header.width.saturating_sub(file_width),
-        header.height,
-    );
-    label(
-        frame,
-        branding,
-        &format!(" {}", language.text("brand")),
-        style(MUTED, BAR),
-    );
+    menus::bar(frame, header, language, &app.overlay, &mut screen);
     draw_explorer(frame, app, &mut screen);
     draw_editor(frame, app, &mut screen);
     draw_status(frame, app, footer);
 
     match &mut app.overlay {
-        Overlay::Menu { selected } => draw_menu(frame, *selected, language, &mut screen),
+        Overlay::Menu { menu, selected } => {
+            menus::dropdown(frame, *menu, *selected, language, &mut screen)
+        }
+        Overlay::General { language: selected } => {
+            menus::general(frame, language, *selected, &mut screen)
+        }
+        Overlay::Shortcuts { top } => menus::shortcut_list(frame, language, top, &mut screen),
         Overlay::OpenPath {
             command,
             input,
@@ -113,7 +96,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
             } else {
                 "command-open-file"
             };
-            let inner = dialog(frame, bounds, &language.text(title));
+            let inner = dialog(frame, bounds, (62, 7), &language.text(title));
             label(
                 frame,
                 row(inner, 0),
@@ -148,7 +131,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
             );
         }
         Overlay::ConfirmQuit => {
-            let inner = dialog(frame, bounds, &language.text("quit-title"));
+            let inner = dialog(frame, bounds, (62, 7), &language.text("quit-title"));
             label(
                 frame,
                 row(inner, 0),
@@ -433,54 +416,9 @@ fn draw_status(frame: &mut Frame<'_>, app: &App, area: Rect) {
     );
 }
 
-fn draw_menu(frame: &mut Frame<'_>, selected: usize, language: Language, screen: &mut Screen) {
-    let bounds = frame.area();
-    let menu = Rect::new(
-        bounds.x,
-        bounds.y.saturating_add(1),
-        bounds.width.min(42),
-        bounds
-            .height
-            .saturating_sub(1)
-            .min(Command::MENU.len() as u16 + 2),
-    );
-    frame.render_widget(Clear, menu);
-    let title = format!(" {} ", language.text("menu-file"));
-    let block = pane(&title, true, PANE);
-    let inner = block.inner(menu);
-    frame.render_widget(block, menu);
-    let height = usize::from(inner.height);
-    let start = (selected + 1).saturating_sub(height);
-    for (index, (command, title, shortcut)) in
-        Command::MENU.iter().enumerate().skip(start).take(height)
-    {
-        let menu_row = row(inner, (index - start) as u16);
-        let menu_style = if selected == index {
-            style(BACKGROUND, ACCENT)
-        } else {
-            style(TEXT, PANE)
-        };
-        let title = language.text(title);
-        let suffix = if matches!(command, Command::OpenFolder | Command::OpenFile) {
-            "..."
-        } else {
-            ""
-        };
-        let label_text = format!(" {title}{suffix}");
-        let padding = 23_usize.saturating_sub(display_width(&label_text)).max(1);
-        label(
-            frame,
-            menu_row,
-            &format!("{label_text}{:padding$}{shortcut}", ""),
-            menu_style,
-        );
-        screen.menu_rows.push((*command, menu_row));
-    }
-}
-
-fn dialog(frame: &mut Frame<'_>, bounds: Rect, title: &str) -> Rect {
-    let width = bounds.width.min(62);
-    let height = bounds.height.min(7);
+fn dialog(frame: &mut Frame<'_>, bounds: Rect, size: (u16, u16), title: &str) -> Rect {
+    let width = bounds.width.min(size.0);
+    let height = bounds.height.min(size.1);
     let area = Rect::new(
         bounds.x + (bounds.width - width) / 2,
         bounds.y + (bounds.height - height) / 2,

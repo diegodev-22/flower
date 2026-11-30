@@ -8,10 +8,10 @@ use crossterm::event::{
 };
 use ratatui::layout::Position;
 
-use super::{App, Command, Focus, Overlay, clipboard::ClipboardAction};
+use super::{App, Command, Focus, Menu, Overlay, clipboard::ClipboardAction, shortcut_count};
 use crate::{
     editor::text::{Movement, TextBuffer},
-    i18n::Message,
+    i18n::{Language, Message},
     ui::Screen,
 };
 
@@ -43,7 +43,7 @@ impl App {
             return;
         }
         if !matches!(self.overlay, Overlay::None) {
-            self.overlay_key(key);
+            self.overlay_key(key, screen);
             return;
         }
         if let Some(command) = shortcut(key) {
@@ -60,32 +60,67 @@ impl App {
             }
             KeyCode::F(7) if key.modifiers.is_empty() => self.cycle_tab(false),
             KeyCode::F(8) if key.modifiers.is_empty() => self.cycle_tab(true),
-            KeyCode::F(10) if key.modifiers.is_empty() => self.toggle_menu(),
+            KeyCode::F(10) if key.modifiers.is_empty() => self.toggle_menu(Menu::File),
             _ if self.focus == Focus::Editor => self.editor_key(key, screen),
             _ if key.modifiers.is_empty() => self.explorer_key(key.code, screen),
             _ => {}
         }
     }
 
-    fn overlay_key(&mut self, key: KeyEvent) {
+    fn overlay_key(&mut self, key: KeyEvent, screen: &Screen) {
         if key.code == KeyCode::Esc {
             self.overlay = Overlay::None;
             return;
         }
         let yes = self.language().yes_key();
         match &mut self.overlay {
-            Overlay::Menu { selected } if key.modifiers.is_empty() => match key.code {
-                KeyCode::Down => *selected = (*selected + 1) % Command::MENU.len(),
+            Overlay::Menu { menu, selected } if key.modifiers.is_empty() => match key.code {
+                KeyCode::Down => *selected = (*selected + 1) % menu.items().len(),
                 KeyCode::Up => {
-                    *selected = (*selected + Command::MENU.len() - 1) % Command::MENU.len()
+                    *selected = (*selected + menu.items().len() - 1) % menu.items().len()
+                }
+                KeyCode::Left | KeyCode::Right => {
+                    *menu = menu.other();
+                    *selected = 0;
                 }
                 KeyCode::Enter => {
-                    let command = Command::MENU[*selected].0;
-                    self.command(command);
+                    let item = menu.items()[*selected];
+                    self.choose_menu_item(item);
                 }
                 KeyCode::F(10) => self.overlay = Overlay::None,
                 _ => {}
             },
+            Overlay::General { language } if key.modifiers.is_empty() => match key.code {
+                KeyCode::Up | KeyCode::Down | KeyCode::Left | KeyCode::Right | KeyCode::Tab => {
+                    if let Some(other) = Language::ALL.into_iter().find(|option| option != language)
+                    {
+                        *language = other;
+                    }
+                }
+                KeyCode::Enter => {
+                    let language = *language;
+                    self.apply_language(language);
+                }
+                _ => {}
+            },
+            Overlay::Shortcuts { top } if key.modifiers.is_empty() => {
+                let page = usize::from(screen.shortcut_rows.height).max(1);
+                let last = shortcut_count().saturating_sub(page);
+                *top = match key.code {
+                    KeyCode::Up => top.saturating_sub(1),
+                    KeyCode::Down => top.saturating_add(1),
+                    KeyCode::PageUp => top.saturating_sub(page),
+                    KeyCode::PageDown => top.saturating_add(page),
+                    KeyCode::Home => 0,
+                    KeyCode::End => last,
+                    KeyCode::Enter => {
+                        self.overlay = Overlay::None;
+                        return;
+                    }
+                    _ => *top,
+                }
+                .min(last);
+            }
             Overlay::OpenPath { input, .. } => match key.code {
                 KeyCode::Enter if key.modifiers.is_empty() => self.submit_path(),
                 _ => edit_text(input, key, None),
@@ -191,11 +226,14 @@ impl App {
         }
     }
 
-    fn toggle_menu(&mut self) {
-        self.overlay = if matches!(self.overlay, Overlay::Menu { .. }) {
+    fn toggle_menu(&mut self, target: Menu) {
+        self.overlay = if matches!(self.overlay, Overlay::Menu { menu, .. } if menu == target) {
             Overlay::None
         } else {
-            Overlay::Menu { selected: 0 }
+            Overlay::Menu {
+                menu: target,
+                selected: 0,
+            }
         };
     }
 
@@ -261,30 +299,67 @@ impl App {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.click(point, screen, mouse.modifiers.contains(KeyModifiers::SHIFT));
             }
-            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
-                if matches!(self.overlay, Overlay::None) =>
-            {
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
                 let delta = if mouse.kind == MouseEventKind::ScrollUp {
                     -SCROLL_LINES
                 } else {
                     SCROLL_LINES
                 };
-                self.scroll(point, delta, screen);
+                match &mut self.overlay {
+                    Overlay::Shortcuts { top } if screen.shortcut_rows.contains(point) => {
+                        let page = usize::from(screen.shortcut_rows.height).max(1);
+                        *top = top
+                            .saturating_add_signed(delta)
+                            .min(shortcut_count().saturating_sub(page));
+                    }
+                    Overlay::None => self.scroll(point, delta, screen),
+                    _ => {}
+                }
             }
             _ => {}
         }
     }
 
     fn click(&mut self, point: Position, screen: &Screen, extend: bool) {
+        if matches!(self.overlay, Overlay::None | Overlay::Menu { .. })
+            && let Some((menu, _)) = screen
+                .menu_buttons
+                .iter()
+                .find(|(_, area)| area.contains(point))
+        {
+            self.toggle_menu(*menu);
+            return;
+        }
         match &mut self.overlay {
             Overlay::Menu { .. } => {
-                if let Some((command, _)) = screen
+                if let Some((item, _)) = screen
                     .menu_rows
                     .iter()
                     .find(|(_, area)| area.contains(point))
                 {
-                    self.command(*command);
+                    self.choose_menu_item(*item);
                 } else {
+                    self.overlay = Overlay::None;
+                }
+                return;
+            }
+            Overlay::General { language } => {
+                if screen.accept.contains(point) {
+                    let language = *language;
+                    self.apply_language(language);
+                } else if screen.cancel.contains(point) {
+                    self.overlay = Overlay::None;
+                } else if let Some((option, _)) = screen
+                    .language_rows
+                    .iter()
+                    .find(|(_, area)| area.contains(point))
+                {
+                    *language = *option;
+                }
+                return;
+            }
+            Overlay::Shortcuts { .. } => {
+                if screen.cancel.contains(point) {
                     self.overlay = Overlay::None;
                 }
                 return;
@@ -314,9 +389,7 @@ impl App {
             Overlay::None => {}
         }
 
-        if screen.file_button.contains(point) {
-            self.toggle_menu();
-        } else if let Some((index, _)) = screen.tabs.iter().find(|(_, area)| area.contains(point)) {
+        if let Some((index, _)) = screen.tabs.iter().find(|(_, area)| area.contains(point)) {
             self.activate(*index);
         } else if screen.explorer.contains(point) {
             self.focus = Focus::Explorer;

@@ -6,6 +6,7 @@
 mod clipboard;
 mod explorer;
 mod input;
+mod menu;
 #[cfg(test)]
 mod tests;
 
@@ -21,6 +22,7 @@ use crate::{
 };
 use clipboard::Clipboard;
 use explorer::Explorer;
+pub(crate) use menu::{Menu, MenuItem, shortcut_count, shortcuts};
 
 /// Controls which pane receives unmodified keys and shows a focused border.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -29,7 +31,7 @@ pub(crate) enum Focus {
     Editor,
 }
 
-/// Lists commands in the order used by the File menu.
+/// Commands that operate on the workspace or editor tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Command {
     OpenFolder,
@@ -40,20 +42,29 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    pub(crate) const MENU: [(Self, &'static str, &'static str); 5] = [
-        (Self::OpenFolder, "command-open-folder", "Ctrl+Shift+O"),
-        (Self::OpenFile, "command-open-file", "Ctrl+O"),
-        (Self::Save, "command-save", "Ctrl+S"),
-        (Self::SaveAll, "command-save-all", "Ctrl+Shift+S"),
-        (Self::Quit, "command-quit", "Ctrl+Q"),
-    ];
+    fn details(self) -> (&'static str, &'static str) {
+        match self {
+            Self::OpenFolder => ("command-open-folder", "Ctrl+Shift+O"),
+            Self::OpenFile => ("command-open-file", "Ctrl+O"),
+            Self::Save => ("command-save", "Ctrl+S"),
+            Self::SaveAll => ("command-save-all", "Ctrl+Shift+S"),
+            Self::Quit => ("command-quit", "Ctrl+Q"),
+        }
+    }
 }
 
 /// Owns any input that temporarily takes precedence over the editor.
 pub(crate) enum Overlay {
     None,
     Menu {
+        menu: Menu,
         selected: usize,
+    },
+    General {
+        language: Language,
+    },
+    Shortcuts {
+        top: usize,
     },
     OpenPath {
         command: Command,
@@ -125,6 +136,27 @@ impl App {
 
     pub(crate) fn language(&self) -> Language {
         self.settings.language
+    }
+
+    fn choose_menu_item(&mut self, item: MenuItem) {
+        match item {
+            MenuItem::File(command) => self.command(command),
+            MenuItem::General => {
+                self.overlay = Overlay::General {
+                    language: self.language(),
+                }
+            }
+            MenuItem::Shortcuts => self.overlay = Overlay::Shortcuts { top: 0 },
+        }
+    }
+
+    /// Applies the preference even if the user config directory is unavailable.
+    fn apply_language(&mut self, language: Language) {
+        self.status = match self.settings.set_language(language) {
+            Ok(()) => Message::new("status-language-saved"),
+            Err(error) => Message::error("status-language-not-saved", error),
+        };
+        self.overlay = Overlay::None;
     }
 
     /// Accepts the same paths as the File menu, including non-Unicode paths.

@@ -26,5 +26,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   path dialogs. Copying in the explorer copies the selected item's path.
 - Syntax highlighting for recognized source files, with color for code tokens
   and light-gray comments on the existing black theme.
+- A Settings menu with a scrollable keyboard shortcut reference and a General
+  section for switching the interface between English and Spanish. The language
+  preference is remembered across sessions.
 
 [Unreleased]: https://github.com/diegodev-22/noria/compare/main...develop

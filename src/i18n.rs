@@ -39,6 +39,13 @@ impl Language {
         Message::new(id).render(self)
     }
 
+    pub(crate) fn name_key(self) -> &'static str {
+        match self {
+            Self::English => "language-en",
+            Self::Spanish => "language-es",
+        }
+    }
+
     pub(crate) fn yes_key(self) -> char {
         match self {
             Self::English => 'y',
