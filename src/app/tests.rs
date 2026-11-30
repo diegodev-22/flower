@@ -81,6 +81,60 @@ fn renders_overlays_after_shrinking_the_terminal() -> io::Result<()> {
     Ok(())
 }
 
+#[test]
+fn selects_copies_and_pastes_between_the_editor_and_path_dialog() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("first.txt");
+    fs::write(&path, "second.txt\r\nanother line")?;
+    fs::write(folder.path().join("second.txt"), "opened")?;
+    let mut app = App::new(folder.path().to_path_buf());
+    app.open_startup_path(&path);
+    let mut terminal = Terminal::new(TestBackend::new(100, 25)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    let control = KeyModifiers::CONTROL;
+    key(&mut app, &screen, KeyCode::Char('a'), control);
+    let screen = render(&mut terminal, &mut app);
+    assert_eq!(
+        terminal.backend().buffer()[(screen.editor_text.x, screen.editor_text.y)].bg,
+        ratatui::style::Color::Rgb(64, 64, 64)
+    );
+    key(&mut app, &screen, KeyCode::Char('c'), control);
+    key(&mut app, &screen, KeyCode::Char('o'), control);
+    app.handle(Event::Paste(String::from("wrong.txt")), &screen);
+    key(&mut app, &screen, KeyCode::Char('a'), control);
+    key(&mut app, &screen, KeyCode::Char('v'), control);
+    key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
+    let buffer = &app
+        .active_tab()
+        .expect("second file opened")
+        .document
+        .buffer;
+    assert_eq!(buffer.as_str(), "opened");
+
+    key(&mut app, &screen, KeyCode::End, KeyModifiers::NONE);
+    key(
+        &mut app,
+        &screen,
+        KeyCode::Left,
+        control | KeyModifiers::SHIFT,
+    );
+    key(&mut app, &screen, KeyCode::Char('x'), control);
+    let buffer = &app
+        .active_tab()
+        .expect("second file remains active")
+        .document
+        .buffer;
+    assert!(buffer.as_str().is_empty());
+    key(&mut app, &screen, KeyCode::Char('v'), control);
+    let buffer = &app
+        .active_tab()
+        .expect("second file remains active")
+        .document
+        .buffer;
+    assert_eq!(buffer.as_str(), "opened");
+    Ok(())
+}
+
 fn render(terminal: &mut Terminal<TestBackend>, app: &mut App) -> Screen {
     let mut screen = Screen::default();
     terminal

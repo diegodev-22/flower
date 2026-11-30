@@ -8,7 +8,7 @@ use crossterm::event::{
 };
 use ratatui::layout::Position;
 
-use super::{App, Command, Focus, Overlay};
+use super::{App, Command, Focus, Overlay, clipboard::ClipboardAction};
 use crate::{
     editor::text::{Movement, TextBuffer},
     ui::Screen,
@@ -37,6 +37,10 @@ impl App {
     }
 
     fn key(&mut self, key: KeyEvent, screen: &Screen) {
+        if let Some(action) = clipboard_shortcut(key) {
+            self.clipboard_action(action);
+            return;
+        }
         if !matches!(self.overlay, Overlay::None) {
             self.overlay_key(key);
             return;
@@ -202,15 +206,7 @@ impl App {
 
     fn paste(&mut self, text: &str) {
         match &mut self.overlay {
-            Overlay::OpenPath { input, .. } => {
-                if let Some(line) = text.lines().next() {
-                    let line: String = line
-                        .chars()
-                        .filter(|character| !character.is_control())
-                        .collect();
-                    input.insert(&line);
-                }
-            }
+            Overlay::OpenPath { input, .. } => input.paste_single_line(text),
             Overlay::None if self.focus == Focus::Editor => {
                 if let Some(tab) = self.active_tab_mut() {
                     tab.document.buffer.paste(text);
@@ -218,6 +214,37 @@ impl App {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Routes text clipboard commands according to the focused control.
+    fn clipboard_action(&mut self, action: ClipboardAction) {
+        let result = match &mut self.overlay {
+            Overlay::OpenPath { input, .. } => action.apply(&mut self.clipboard, input, true),
+            Overlay::None if self.focus == Focus::Editor => {
+                let Some(tab) = self.active.and_then(|index| self.tabs.get_mut(index)) else {
+                    return;
+                };
+                let result = action.apply(&mut self.clipboard, &mut tab.document.buffer, false);
+                if result.is_ok() && action != ClipboardAction::Copy {
+                    tab.reveal_cursor = true;
+                }
+                result
+            }
+            Overlay::None if action == ClipboardAction::Copy => {
+                let Some(entry) = self
+                    .explorer
+                    .as_ref()
+                    .and_then(|explorer| explorer.selected_entry())
+                else {
+                    return;
+                };
+                self.clipboard.copy(&entry.path.to_string_lossy())
+            }
+            _ => return,
+        };
+        if let Err(error) = result {
+            self.status = format!("Clipboard: {error}");
         }
     }
 
@@ -401,6 +428,18 @@ fn shortcut(key: KeyEvent) -> Option<Command> {
         ('s', modifiers) if modifiers == KeyModifiers::CONTROL | KeyModifiers::SHIFT => {
             Some(Command::SaveAll)
         }
+        _ => None,
+    }
+}
+
+fn clipboard_shortcut(key: KeyEvent) -> Option<ClipboardAction> {
+    if key.modifiers != KeyModifiers::CONTROL {
+        return None;
+    }
+    match key.code {
+        KeyCode::Char('c' | 'C') => Some(ClipboardAction::Copy),
+        KeyCode::Char('x' | 'X') => Some(ClipboardAction::Cut),
+        KeyCode::Char('v' | 'V') => Some(ClipboardAction::Paste),
         _ => None,
     }
 }

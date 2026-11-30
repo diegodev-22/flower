@@ -3,6 +3,7 @@
 //! Filesystem operations report recoverable failures through the status bar.
 //! Invoking a command through a shortcut, menu, or mouse uses the same code.
 
+mod clipboard;
 mod explorer;
 mod input;
 #[cfg(test)]
@@ -14,6 +15,7 @@ use std::{
 };
 
 use crate::editor::{DiskChange, Document, text::TextBuffer};
+use clipboard::Clipboard;
 use explorer::Explorer;
 
 /// Controls which pane receives unmodified keys and shows a focused border.
@@ -89,6 +91,7 @@ pub(crate) fn reveal(origin: usize, index: usize, extent: usize) -> usize {
 /// Owns the state shared by input handlers and rendering.
 pub(crate) struct App {
     cwd: PathBuf,
+    clipboard: Clipboard,
     pub(crate) explorer: Option<Explorer>,
     pub(crate) tabs: Vec<Tab>,
     pub(crate) active: Option<usize>,
@@ -102,6 +105,7 @@ impl App {
     pub(crate) fn new(cwd: PathBuf) -> Self {
         Self {
             cwd,
+            clipboard: Clipboard::default(),
             explorer: None,
             tabs: Vec::new(),
             active: None,

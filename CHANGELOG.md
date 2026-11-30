@@ -21,5 +21,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - A confirmation before quitting with unsaved changes.
 - Keyboard text selection in the editor and path dialogs, including Select All
   and selection by character, word, or paragraph where applicable.
+- System clipboard shortcuts to copy, cut, and paste text in the editor and
+  path dialogs. Copying in the explorer copies the selected item's path.
 
 [Unreleased]: https://github.com/diegodev-22/noria/compare/main...develop

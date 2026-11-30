@@ -66,8 +66,7 @@ impl TextBuffer {
             .then(|| anchor.min(self.cursor_byte)..anchor.max(self.cursor_byte))
     }
 
-    #[cfg(test)]
-    fn selected_text(&self) -> Option<&str> {
+    pub(crate) fn selected_text(&self) -> Option<&str> {
         self.selection().map(|range| &self.text[range])
     }
 
@@ -272,6 +271,16 @@ impl TextBuffer {
                 _ => {}
             }
         }
+        self.insert(&insertion);
+    }
+
+    /// Inserts only the first line in fields that cannot accept line breaks.
+    pub(crate) fn paste_single_line(&mut self, text: &str) {
+        let line = text.split(['\r', '\n']).next().unwrap_or_default();
+        let insertion: String = line
+            .chars()
+            .filter(|character| !character.is_control())
+            .collect();
         self.insert(&insertion);
     }
 
