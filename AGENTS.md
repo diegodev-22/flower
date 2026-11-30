@@ -25,6 +25,10 @@ Review the staged changes with `git diff --cached` before committing.
 remove them from Git history. Revoke or rotate any credential that has been
 committed.
 
+Use a GitHub-provided `noreply` address for commit authorship when a personal
+email address should remain private. Before publishing a branch, check both
+the author and committer addresses in its outgoing commits.
+
 ## Rust and the terminal
 
 - Use Rust 2024 and the toolchain in `rust-toolchain.toml`. Windows Terminal
