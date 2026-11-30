@@ -3,9 +3,12 @@
 //! Filesystem operations report recoverable failures through the status bar.
 //! Invoking a command through a shortcut, menu, or mouse uses the same code.
 
+mod clipboard;
 mod explorer;
 mod input;
+mod menu;
 #[cfg(test)]
+#[path = "../../tests/unit/app.rs"]
 mod tests;
 
 use std::{
@@ -13,8 +16,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::editor::{DiskChange, Document, text::TextBuffer};
+use crate::{
+    editor::{DiskChange, Document, syntax::SyntaxHighlight, text::TextBuffer},
+    i18n::{Language, Message},
+    settings::Settings,
+};
+use clipboard::Clipboard;
 use explorer::Explorer;
+pub(crate) use menu::{Menu, MenuItem, shortcut_count, shortcuts};
 
 /// Controls which pane receives unmodified keys and shows a focused border.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -23,7 +32,7 @@ pub(crate) enum Focus {
     Editor,
 }
 
-/// Lists commands in the order used by the File menu.
+/// Commands that operate on the workspace or editor tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Command {
     OpenFolder,
@@ -34,20 +43,29 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    pub(crate) const MENU: [(Self, &'static str, &'static str); 5] = [
-        (Self::OpenFolder, "Open Folder...", "Ctrl+Shift+O"),
-        (Self::OpenFile, "Open File...", "Ctrl+O"),
-        (Self::Save, "Save", "Ctrl+S"),
-        (Self::SaveAll, "Save All", "Ctrl+Shift+S"),
-        (Self::Quit, "Quit", "Ctrl+Q"),
-    ];
+    fn details(self) -> (&'static str, &'static str) {
+        match self {
+            Self::OpenFolder => ("command-open-folder", "Ctrl+Shift+O"),
+            Self::OpenFile => ("command-open-file", "Ctrl+O"),
+            Self::Save => ("command-save", "Ctrl+S"),
+            Self::SaveAll => ("command-save-all", "Ctrl+Shift+S"),
+            Self::Quit => ("command-quit", "Ctrl+Q"),
+        }
+    }
 }
 
 /// Owns any input that temporarily takes precedence over the editor.
 pub(crate) enum Overlay {
     None,
     Menu {
+        menu: Menu,
         selected: usize,
+    },
+    General {
+        language: Language,
+    },
+    Shortcuts {
+        top: usize,
     },
     OpenPath {
         command: Command,
@@ -60,6 +78,7 @@ pub(crate) enum Overlay {
 /// Stores independent scroll and cursor state for each open document.
 pub(crate) struct Tab {
     pub(crate) document: Document,
+    pub(crate) syntax: Option<SyntaxHighlight>,
     pub(crate) top: usize,
     pub(crate) left: usize,
     pub(crate) reveal_cursor: bool,
@@ -89,12 +108,14 @@ pub(crate) fn reveal(origin: usize, index: usize, extent: usize) -> usize {
 /// Owns the state shared by input handlers and rendering.
 pub(crate) struct App {
     cwd: PathBuf,
+    clipboard: Clipboard,
+    pub(crate) settings: Settings,
     pub(crate) explorer: Option<Explorer>,
     pub(crate) tabs: Vec<Tab>,
     pub(crate) active: Option<usize>,
     pub(crate) focus: Focus,
     pub(crate) overlay: Overlay,
-    pub(crate) status: String,
+    pub(crate) status: Message,
     pub(crate) should_exit: bool,
 }
 
@@ -102,14 +123,41 @@ impl App {
     pub(crate) fn new(cwd: PathBuf) -> Self {
         Self {
             cwd,
+            clipboard: Clipboard::default(),
+            settings: Settings::default(),
             explorer: None,
             tabs: Vec::new(),
             active: None,
             focus: Focus::Editor,
             overlay: Overlay::None,
-            status: String::from("Open a folder or file to begin."),
+            status: Message::new("status-start"),
             should_exit: false,
         }
+    }
+
+    pub(crate) fn language(&self) -> Language {
+        self.settings.language
+    }
+
+    fn choose_menu_item(&mut self, item: MenuItem) {
+        match item {
+            MenuItem::File(command) => self.command(command),
+            MenuItem::General => {
+                self.overlay = Overlay::General {
+                    language: self.language(),
+                }
+            }
+            MenuItem::Shortcuts => self.overlay = Overlay::Shortcuts { top: 0 },
+        }
+    }
+
+    /// Applies the preference even if the user config directory is unavailable.
+    fn apply_language(&mut self, language: Language) {
+        self.status = match self.settings.set_language(language) {
+            Ok(()) => Message::new("status-language-saved"),
+            Err(error) => Message::error("status-language-not-saved", error),
+        };
+        self.overlay = Overlay::None;
     }
 
     /// Accepts the same paths as the File menu, including non-Unicode paths.
@@ -122,7 +170,8 @@ impl App {
             }
         });
         if let Err(error) = result {
-            self.status = format!("Cannot open {}: {error}", path.display());
+            self.status = Message::error("status-open-startup-error", error)
+                .with("path", path.display().to_string());
         }
     }
 
@@ -153,11 +202,10 @@ impl App {
         match tab.document.refresh() {
             DiskChange::Reloaded => {
                 tab.reveal_cursor = true;
-                self.status = String::from("Reloaded external changes.");
+                self.status = Message::new("status-reloaded");
             }
             DiskChange::Conflict if !already_conflicted => {
-                self.status =
-                    String::from("Disk changed or is unavailable. The open buffer was kept.");
+                self.status = Message::new("status-disk-conflict");
             }
             _ => {}
         }
@@ -209,7 +257,7 @@ impl App {
             .and_then(|text| text.strip_suffix('"'))
             .unwrap_or(raw);
         if path.is_empty() {
-            self.status = String::from("Enter a path.");
+            self.status = Message::new("status-enter-path");
             return false;
         }
         let result = self
@@ -220,7 +268,7 @@ impl App {
                 _ => Ok(()),
             });
         if let Err(error) = result {
-            self.status = format!("Cannot open path: {error}");
+            self.status = Message::error("status-path-error", error);
             return false;
         }
         true
@@ -230,7 +278,7 @@ impl App {
     fn open_folder(&mut self, path: PathBuf) -> io::Result<()> {
         self.explorer = Some(Explorer::open(path)?);
         self.focus = Focus::Explorer;
-        self.status = String::from("Folder opened.");
+        self.status = Message::new("status-folder-opened");
         Ok(())
     }
 
@@ -239,26 +287,28 @@ impl App {
         if let Some(index) = self.tabs.iter().position(|tab| tab.document.path == path) {
             self.activate(index);
         } else {
+            let document = Document::open(path)?;
             self.tabs.push(Tab {
-                document: Document::open(path)?,
+                syntax: SyntaxHighlight::for_path(&document.path),
+                document,
                 top: 0,
                 left: 0,
                 reveal_cursor: true,
             });
             self.active = Some(self.tabs.len() - 1);
             self.focus = Focus::Editor;
-            self.status = String::from("File opened.");
+            self.status = Message::new("status-file-opened");
         }
         Ok(())
     }
 
     fn save_active(&mut self) {
         self.status = match self.active_tab_mut() {
-            None => String::from("No active file."),
-            Some(tab) if !tab.document.is_dirty() => String::from("No changes to save."),
+            None => Message::new("status-no-active-file"),
+            Some(tab) if !tab.document.is_dirty() => Message::new("status-no-changes"),
             Some(tab) => match tab.document.save() {
-                Ok(()) => String::from("File saved."),
-                Err(error) => format!("Save failed: {error}"),
+                Ok(()) => Message::new("status-file-saved"),
+                Err(error) => Message::error("status-save-error", error),
             },
         };
     }
@@ -280,11 +330,14 @@ impl App {
             }
         }
         self.status = if failed > 0 {
-            format!("Saved: {saved} | Failed: {failed} | {first_failure}")
+            Message::new("status-save-all-error")
+                .with("saved", saved)
+                .with("failed", failed)
+                .with("detail", first_failure)
         } else if saved > 0 {
-            format!("Files saved: {saved}")
+            Message::new("status-save-all").with("saved", saved)
         } else {
-            String::from("No changes to save.")
+            Message::new("status-no-changes")
         };
     }
 }

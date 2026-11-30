@@ -19,5 +19,15 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Automatic refresh of the project explorer and active file when they
   change on disk. Noria keeps unsaved edits and blocks conflicting saves.
 - A confirmation before quitting with unsaved changes.
+- Keyboard text selection in the editor and path dialogs, including Select All
+  and selection by character or word. In the editor, `Ctrl+Shift+Up` and
+  `Ctrl+Shift+Down` extend the selection one line at a time.
+- System clipboard shortcuts to copy, cut, and paste text in the editor and
+  path dialogs. Copying in the explorer copies the selected item's path.
+- Syntax highlighting for recognized source files, with color for code tokens
+  and light-gray comments on the existing black theme.
+- A Settings menu with a scrollable keyboard shortcut reference and a General
+  section for switching the interface between English and Spanish. The language
+  preference is remembered across sessions.
 
 [Unreleased]: https://github.com/diegodev-22/noria/compare/main...develop

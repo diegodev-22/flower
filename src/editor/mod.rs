@@ -3,6 +3,7 @@
 //! Files must be UTF-8 text. Existing line endings are stored verbatim, and
 //! each document remembers which line ending to insert when typing.
 
+pub(crate) mod syntax;
 pub(crate) mod text;
 #[cfg(windows)]
 mod windows;
@@ -81,7 +82,7 @@ impl Document {
 
         let (row, column) = self.buffer.position();
         self.buffer = TextBuffer::new(editable_text(&current).to_owned());
-        self.buffer.move_to(row, column);
+        self.buffer.move_to(row, column, false);
         self.disk_text = current;
         self.disk_conflict = false;
         DiskChange::Reloaded
@@ -184,41 +185,5 @@ fn read_text(path: &Path) -> io::Result<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn saves_utf8_signature_and_preserves_line_endings() -> io::Result<()> {
-        let folder = tempfile::tempdir()?;
-        let path = folder.path().join("example.txt");
-        fs::write(&path, "\u{feff}alpha\r\nbeta\n")?;
-        let mut document = Document::open(path.canonicalize()?)?;
-        document.buffer.insert("é");
-        document.buffer.insert_newline();
-        document.save()?;
-        assert!(!document.is_dirty());
-        assert_eq!(fs::read_to_string(path)?, "\u{feff}é\r\nalpha\r\nbeta\n");
-        Ok(())
-    }
-
-    #[test]
-    fn keeps_dirty_text_when_another_tool_replaces_the_file() -> io::Result<()> {
-        let folder = tempfile::tempdir()?;
-        let path = folder.path().join("example.txt");
-        fs::write(&path, "before")?;
-        let mut document = Document::open(path.canonicalize()?)?;
-        fs::write(&path, "external")?;
-        assert!(document.refresh() == DiskChange::Reloaded);
-
-        document.buffer.insert("local ");
-        fs::write(&path, "new external")?;
-        assert!(document.save().is_err());
-        assert!(document.disk_conflict);
-        assert_eq!(document.buffer.as_str(), "local external");
-        assert_eq!(fs::read_to_string(&path)?, "new external");
-        fs::remove_file(&path)?;
-        assert!(document.save().is_err());
-        assert!(!path.exists());
-        Ok(())
-    }
-}
+#[path = "../../tests/unit/editor/document.rs"]
+mod tests;

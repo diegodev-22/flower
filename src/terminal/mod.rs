@@ -32,7 +32,9 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 pub(crate) fn run(app: &mut App) -> io::Result<()> {
     let mut stdout = io::stdout();
     if !io::stdin().is_terminal() || !stdout.is_terminal() {
-        return Err(io::Error::other("Run Noria in an interactive terminal"));
+        return Err(io::Error::other(
+            app.language().text("cli-interactive").into_owned(),
+        ));
     }
 
     let mut session = Session::default();

@@ -6,7 +6,7 @@
 [![Windows Terminal](https://img.shields.io/badge/Windows%20Terminal-1D4ED8?style=flat-square)](https://learn.microsoft.com/windows/terminal/)
 
 Noria is an early-stage code editor written in Rust for Windows Terminal.
-The workbench has a File menu, a project explorer, and a tabbed editor.
+The workbench has File and Settings menus, a project explorer, and a tabbed editor.
 
 See the [changelog](CHANGELOG.md) for notable changes.
 
@@ -37,25 +37,62 @@ cargo run --locked -- src/main.rs
 
 | Shortcut | Action |
 | --- | --- |
-| `F10` | Open the File menu. Use the arrow keys and `Enter` to choose an action, or `Esc` to close it. |
+| `F10` | Open the menu bar. Use `Left` / `Right` to switch between File and Settings, `Up` / `Down` to select an item, and `Enter` to open it. |
 | `Ctrl+O` / `Ctrl+Shift+O` | Open a file / folder. Enter an absolute path or a path relative to the workspace (or launch directory). |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save the active file / all modified files. |
 | `F6` | Switch focus between the editor and explorer. |
 | `F7` / `F8` | Switch to the previous / next tab. |
 | `F5` | Refresh the explorer and the active file. |
+| `Ctrl+A` | Select all text in the editor or path field. |
+| `Shift+Arrows` | Extend the selection by character or line. |
+| `Ctrl+Shift+Left` / `Ctrl+Shift+Right` | Extend the selection by word. |
+| `Ctrl+Shift+Up` / `Ctrl+Shift+Down` | Extend the editor selection one line at a time, keeping the intended column. |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste text using the system clipboard. In the explorer, `Ctrl+C` copies the selected item's path. |
 | `Ctrl+Q` | Quit; confirm first if there are unsaved changes. |
 
 In the explorer, use `Up` and `Down` to select, `Right` and `Left` to expand or
 collapse folders, and `Enter` to open the highlighted item. In the editor, use
 the arrow keys, `Home`, `End`, `Page Up`, and `Page Down` to move the cursor.
 You can also click menu commands, files, folders, and tabs, click the editor
-to position the cursor, and scroll either pane with the mouse wheel.
+to position the cursor, Shift-click to extend a selection, and scroll either
+pane with the mouse wheel.
 
-The editor currently opens UTF-8 text files up to 8 MiB. The explorer and
-active file check for external changes while Noria is open. Clean buffers
-reload automatically. A tab marked `!` has an external change or an unavailable
-file. Noria keeps unsaved edits in memory and refuses to overwrite the changed
-file.
+### Windows Terminal shortcut conflicts
+
+Windows Terminal captures `Ctrl+Shift+Up` and `Ctrl+Shift+Down` for scrolling,
+and `Ctrl+V` for terminal paste. To pass these shortcuts to Noria, append the
+entries below to the `keybindings` array in Windows Terminal's `settings.json`.
+Keep your other bindings. You can still scroll with the mouse and paste through
+Windows Terminal with `Ctrl+Shift+V` if that binding is enabled.
+
+```json
+{
+  "keybindings": [
+    { "keys": "ctrl+shift+up", "id": null },
+    { "keys": "ctrl+shift+down", "id": null },
+    { "keys": "ctrl+v", "id": null }
+  ]
+}
+```
+
+See [Unbind keys in Windows Terminal](https://learn.microsoft.com/windows/terminal/customize-settings/actions#unbind-keys-disable-keybindings).
+
+Source files with a recognized syntax show colored tokens and light-gray
+comments on the black theme. Large files and unrecognized formats display
+as plain text. The editor currently opens UTF-8 text files up to 8 MiB.
+
+The explorer and active file check for external changes while Noria is open.
+Clean buffers reload automatically. A tab marked `!` has an external change
+or an unavailable file. Noria keeps unsaved edits in memory and refuses to
+overwrite the changed file.
+
+## Settings
+
+- **General** switches the interface between English and Spanish. Choose a
+  language with the arrow keys or mouse, then press `Enter` or select **Apply**.
+  It takes effect immediately and is saved in the user's configuration folder.
+- **Keyboard Shortcuts** lists the available commands. Scroll with the arrow
+  keys, `Page Up` / `Page Down`, or the mouse wheel, and press `Esc` to close.
 
 ## Contributing
 

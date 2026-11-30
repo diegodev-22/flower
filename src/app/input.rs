@@ -8,8 +8,12 @@ use crossterm::event::{
 };
 use ratatui::layout::Position;
 
-use super::{App, Command, Focus, Overlay};
-use crate::{editor::text::TextBuffer, ui::Screen};
+use super::{App, Command, Focus, Menu, Overlay, clipboard::ClipboardAction, shortcut_count};
+use crate::{
+    editor::text::{Movement, TextBuffer},
+    i18n::{Language, Message},
+    ui::Screen,
+};
 
 const SCROLL_LINES: isize = 3;
 
@@ -34,82 +38,113 @@ impl App {
     }
 
     fn key(&mut self, key: KeyEvent, screen: &Screen) {
+        if let Some(action) = clipboard_shortcut(key) {
+            self.clipboard_action(action);
+            return;
+        }
         if !matches!(self.overlay, Overlay::None) {
-            self.overlay_key(key);
+            self.overlay_key(key, screen);
             return;
         }
         if let Some(command) = shortcut(key) {
             self.command(command);
             return;
         }
-        if !is_text_input(key.modifiers) {
-            return;
-        }
         match key.code {
-            KeyCode::F(5) => self.refresh(),
-            KeyCode::F(6) => {
+            KeyCode::F(5) if key.modifiers.is_empty() => self.refresh(),
+            KeyCode::F(6) if key.modifiers.is_empty() => {
                 self.focus = match self.focus {
                     Focus::Explorer => Focus::Editor,
                     Focus::Editor => Focus::Explorer,
                 };
             }
-            KeyCode::F(7) => self.cycle_tab(false),
-            KeyCode::F(8) => self.cycle_tab(true),
-            KeyCode::F(10) => self.toggle_menu(),
-            _ if self.focus == Focus::Explorer => self.explorer_key(key.code, screen),
-            _ => self.editor_key(key.code, screen),
+            KeyCode::F(7) if key.modifiers.is_empty() => self.cycle_tab(false),
+            KeyCode::F(8) if key.modifiers.is_empty() => self.cycle_tab(true),
+            KeyCode::F(10) if key.modifiers.is_empty() => self.toggle_menu(Menu::File),
+            _ if self.focus == Focus::Editor => self.editor_key(key, screen),
+            _ if key.modifiers.is_empty() => self.explorer_key(key.code, screen),
+            _ => {}
         }
     }
 
-    fn overlay_key(&mut self, key: KeyEvent) {
+    fn overlay_key(&mut self, key: KeyEvent, screen: &Screen) {
         if key.code == KeyCode::Esc {
             self.overlay = Overlay::None;
             return;
         }
-        if !is_text_input(key.modifiers) {
-            return;
-        }
+        let yes = self.language().yes_key();
         match &mut self.overlay {
-            Overlay::Menu { selected } => match key.code {
-                KeyCode::Down => *selected = (*selected + 1) % Command::MENU.len(),
+            Overlay::Menu { menu, selected } if key.modifiers.is_empty() => match key.code {
+                KeyCode::Down => *selected = (*selected + 1) % menu.items().len(),
                 KeyCode::Up => {
-                    *selected = (*selected + Command::MENU.len() - 1) % Command::MENU.len()
+                    *selected = (*selected + menu.items().len() - 1) % menu.items().len()
+                }
+                KeyCode::Left | KeyCode::Right => {
+                    *menu = menu.other();
+                    *selected = 0;
                 }
                 KeyCode::Enter => {
-                    let command = Command::MENU[*selected].0;
-                    self.command(command);
+                    let item = menu.items()[*selected];
+                    self.choose_menu_item(item);
                 }
                 KeyCode::F(10) => self.overlay = Overlay::None,
                 _ => {}
             },
-            Overlay::OpenPath { input, .. } => match key.code {
-                KeyCode::Enter => self.submit_path(),
-                code => edit_line(input, code),
+            Overlay::General { language } if key.modifiers.is_empty() => match key.code {
+                KeyCode::Up | KeyCode::Down | KeyCode::Left | KeyCode::Right | KeyCode::Tab => {
+                    if let Some(other) = Language::ALL.into_iter().find(|option| option != language)
+                    {
+                        *language = other;
+                    }
+                }
+                KeyCode::Enter => {
+                    let language = *language;
+                    self.apply_language(language);
+                }
+                _ => {}
             },
-            Overlay::ConfirmQuit => match key.code {
-                KeyCode::Char('y' | 'Y') => self.should_exit = true,
+            Overlay::Shortcuts { top } if key.modifiers.is_empty() => {
+                let page = usize::from(screen.shortcut_rows.height).max(1);
+                let last = shortcut_count().saturating_sub(page);
+                *top = match key.code {
+                    KeyCode::Up => top.saturating_sub(1),
+                    KeyCode::Down => top.saturating_add(1),
+                    KeyCode::PageUp => top.saturating_sub(page),
+                    KeyCode::PageDown => top.saturating_add(page),
+                    KeyCode::Home => 0,
+                    KeyCode::End => last,
+                    KeyCode::Enter => {
+                        self.overlay = Overlay::None;
+                        return;
+                    }
+                    _ => *top,
+                }
+                .min(last);
+            }
+            Overlay::OpenPath { input, .. } => match key.code {
+                KeyCode::Enter if key.modifiers.is_empty() => self.submit_path(),
+                _ => edit_text(input, key, None),
+            },
+            Overlay::ConfirmQuit if is_text_input(key.modifiers) => match key.code {
+                KeyCode::Char(character)
+                    if character.eq_ignore_ascii_case(&yes)
+                        || character.eq_ignore_ascii_case(&'y') =>
+                {
+                    self.should_exit = true;
+                }
                 KeyCode::Char('n' | 'N') | KeyCode::Enter => self.overlay = Overlay::None,
                 _ => {}
             },
-            Overlay::None => {}
+            _ => {}
         }
     }
 
-    fn editor_key(&mut self, code: KeyCode, screen: &Screen) {
+    fn editor_key(&mut self, key: KeyEvent, screen: &Screen) {
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
         let page = screen.editor_text.height.max(1) as isize;
-        let buffer = &mut tab.document.buffer;
-        match code {
-            KeyCode::Up => buffer.move_vertical(-1),
-            KeyCode::Down => buffer.move_vertical(1),
-            KeyCode::PageUp => buffer.move_vertical(-page),
-            KeyCode::PageDown => buffer.move_vertical(page),
-            KeyCode::Enter => buffer.insert_newline(),
-            KeyCode::Tab => buffer.insert("\t"),
-            code => edit_line(buffer, code),
-        }
+        edit_text(&mut tab.document.buffer, key, Some(page));
         tab.reveal_cursor = true;
     }
 
@@ -139,7 +174,7 @@ impl App {
                         && !entry.expanded
                         && let Err(error) = explorer.set_expanded(true)
                     {
-                        self.status = format!("Cannot expand folder: {error}");
+                        self.status = Message::error("status-expand-error", error);
                     }
                 }
             }
@@ -149,7 +184,7 @@ impl App {
                     .is_some_and(|entry| entry.expanded)
                 {
                     if let Err(error) = explorer.set_expanded(false) {
-                        self.status = format!("Cannot collapse folder: {error}");
+                        self.status = Message::error("status-collapse-error", error);
                     }
                 } else {
                     explorer.select_parent();
@@ -168,7 +203,7 @@ impl App {
         };
         if entry.directory {
             if let Err(error) = explorer.set_expanded(!entry.expanded) {
-                self.status = format!("Cannot read folder: {error}");
+                self.status = Message::error("status-folder-error", error);
             }
         } else {
             let result = entry
@@ -176,7 +211,7 @@ impl App {
                 .canonicalize()
                 .and_then(|path| self.open_file(path));
             if let Err(error) = result {
-                self.status = format!("Cannot open file: {error}");
+                self.status = Message::error("status-file-error", error);
             }
         }
     }
@@ -191,11 +226,14 @@ impl App {
         }
     }
 
-    fn toggle_menu(&mut self) {
-        self.overlay = if matches!(self.overlay, Overlay::Menu { .. }) {
+    fn toggle_menu(&mut self, target: Menu) {
+        self.overlay = if matches!(self.overlay, Overlay::Menu { menu, .. } if menu == target) {
             Overlay::None
         } else {
-            Overlay::Menu { selected: 0 }
+            Overlay::Menu {
+                menu: target,
+                selected: 0,
+            }
         };
     }
 
@@ -213,15 +251,7 @@ impl App {
 
     fn paste(&mut self, text: &str) {
         match &mut self.overlay {
-            Overlay::OpenPath { input, .. } => {
-                if let Some(line) = text.lines().next() {
-                    let line: String = line
-                        .chars()
-                        .filter(|character| !character.is_control())
-                        .collect();
-                    input.insert(&line);
-                }
-            }
+            Overlay::OpenPath { input, .. } => input.paste_single_line(text),
             Overlay::None if self.focus == Focus::Editor => {
                 if let Some(tab) = self.active_tab_mut() {
                     tab.document.buffer.paste(text);
@@ -232,34 +262,104 @@ impl App {
         }
     }
 
+    /// Routes text clipboard commands according to the focused control.
+    fn clipboard_action(&mut self, action: ClipboardAction) {
+        let result = match &mut self.overlay {
+            Overlay::OpenPath { input, .. } => action.apply(&mut self.clipboard, input, true),
+            Overlay::None if self.focus == Focus::Editor => {
+                let Some(tab) = self.active.and_then(|index| self.tabs.get_mut(index)) else {
+                    return;
+                };
+                let result = action.apply(&mut self.clipboard, &mut tab.document.buffer, false);
+                if result.is_ok() && action != ClipboardAction::Copy {
+                    tab.reveal_cursor = true;
+                }
+                result
+            }
+            Overlay::None if action == ClipboardAction::Copy => {
+                let Some(entry) = self
+                    .explorer
+                    .as_ref()
+                    .and_then(|explorer| explorer.selected_entry())
+                else {
+                    return;
+                };
+                self.clipboard.copy(&entry.path.to_string_lossy())
+            }
+            _ => return,
+        };
+        if let Err(error) = result {
+            self.status = Message::error("status-clipboard-error", error);
+        }
+    }
+
     fn mouse(&mut self, mouse: MouseEvent, screen: &Screen) {
         let point = Position::new(mouse.column, mouse.row);
         match mouse.kind {
-            MouseEventKind::Down(MouseButton::Left) => self.click(point, screen),
-            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
-                if matches!(self.overlay, Overlay::None) =>
-            {
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.click(point, screen, mouse.modifiers.contains(KeyModifiers::SHIFT));
+            }
+            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
                 let delta = if mouse.kind == MouseEventKind::ScrollUp {
                     -SCROLL_LINES
                 } else {
                     SCROLL_LINES
                 };
-                self.scroll(point, delta, screen);
+                match &mut self.overlay {
+                    Overlay::Shortcuts { top } if screen.shortcut_rows.contains(point) => {
+                        let page = usize::from(screen.shortcut_rows.height).max(1);
+                        *top = top
+                            .saturating_add_signed(delta)
+                            .min(shortcut_count().saturating_sub(page));
+                    }
+                    Overlay::None => self.scroll(point, delta, screen),
+                    _ => {}
+                }
             }
             _ => {}
         }
     }
 
-    fn click(&mut self, point: Position, screen: &Screen) {
+    fn click(&mut self, point: Position, screen: &Screen, extend: bool) {
+        if matches!(self.overlay, Overlay::None | Overlay::Menu { .. })
+            && let Some((menu, _)) = screen
+                .menu_buttons
+                .iter()
+                .find(|(_, area)| area.contains(point))
+        {
+            self.toggle_menu(*menu);
+            return;
+        }
         match &mut self.overlay {
             Overlay::Menu { .. } => {
-                if let Some((command, _)) = screen
+                if let Some((item, _)) = screen
                     .menu_rows
                     .iter()
                     .find(|(_, area)| area.contains(point))
                 {
-                    self.command(*command);
+                    self.choose_menu_item(*item);
                 } else {
+                    self.overlay = Overlay::None;
+                }
+                return;
+            }
+            Overlay::General { language } => {
+                if screen.accept.contains(point) {
+                    let language = *language;
+                    self.apply_language(language);
+                } else if screen.cancel.contains(point) {
+                    self.overlay = Overlay::None;
+                } else if let Some((option, _)) = screen
+                    .language_rows
+                    .iter()
+                    .find(|(_, area)| area.contains(point))
+                {
+                    *language = *option;
+                }
+                return;
+            }
+            Overlay::Shortcuts { .. } => {
+                if screen.cancel.contains(point) {
                     self.overlay = Overlay::None;
                 }
                 return;
@@ -270,7 +370,11 @@ impl App {
                 } else if screen.cancel.contains(point) {
                     self.overlay = Overlay::None;
                 } else if screen.path_input.contains(point) {
-                    input.move_to(0, *left + usize::from(point.x - screen.path_input.x));
+                    input.move_to(
+                        0,
+                        *left + usize::from(point.x - screen.path_input.x),
+                        extend,
+                    );
                 }
                 return;
             }
@@ -285,9 +389,7 @@ impl App {
             Overlay::None => {}
         }
 
-        if screen.file_button.contains(point) {
-            self.toggle_menu();
-        } else if let Some((index, _)) = screen.tabs.iter().find(|(_, area)| area.contains(point)) {
+        if let Some((index, _)) = screen.tabs.iter().find(|(_, area)| area.contains(point)) {
             self.activate(*index);
         } else if screen.explorer.contains(point) {
             self.focus = Focus::Explorer;
@@ -307,7 +409,7 @@ impl App {
             {
                 let row = tab.top + usize::from(point.y - screen.editor_text.y);
                 let column = tab.left + usize::from(point.x - screen.editor_text.x);
-                tab.document.buffer.move_to(row, column);
+                tab.document.buffer.move_to(row, column, extend);
                 tab.reveal_cursor = true;
             }
         }
@@ -338,13 +440,30 @@ impl App {
     }
 }
 
-/// Shares single-line navigation and edits between the path field and editor.
-fn edit_line(buffer: &mut TextBuffer, code: KeyCode) {
-    match code {
-        KeyCode::Left => buffer.move_left(),
-        KeyCode::Right => buffer.move_right(),
-        KeyCode::Home => buffer.move_start(),
-        KeyCode::End => buffer.move_end(),
+/// Shares editing and navigation between a document and the path field.
+///
+/// Only documents accept line breaks, tabs, and vertical navigation.
+fn edit_text(buffer: &mut TextBuffer, key: KeyEvent, page: Option<isize>) {
+    if key.modifiers == KeyModifiers::CONTROL && matches!(key.code, KeyCode::Char('a' | 'A')) {
+        buffer.select_all();
+        return;
+    }
+    let extend = key.modifiers.contains(KeyModifiers::SHIFT);
+    let modifiers = key.modifiers - KeyModifiers::SHIFT;
+    if modifiers.is_empty() || modifiers == KeyModifiers::CONTROL {
+        let by_word = modifiers == KeyModifiers::CONTROL;
+        if let Some(movement) = movement(key.code, by_word, extend, page) {
+            buffer.navigate(movement, extend);
+            return;
+        }
+    }
+    if !is_text_input(key.modifiers) {
+        return;
+    }
+    match key.code {
+        KeyCode::Esc => buffer.clear_selection(),
+        KeyCode::Enter if page.is_some() => buffer.insert_newline(),
+        KeyCode::Tab if page.is_some() => buffer.insert("\t"),
         KeyCode::Backspace => buffer.backspace(),
         KeyCode::Delete => buffer.delete(),
         KeyCode::Char(character) if !character.is_control() => {
@@ -352,6 +471,28 @@ fn edit_line(buffer: &mut TextBuffer, code: KeyCode) {
         }
         _ => {}
     }
+}
+
+/// Ctrl selects word boundaries horizontally. With Shift, vertical movement
+/// keeps the current display column and extends by one line at a time.
+fn movement(code: KeyCode, control: bool, extend: bool, page: Option<isize>) -> Option<Movement> {
+    Some(match (code, control) {
+        (KeyCode::Left, true) => Movement::WordLeft,
+        (KeyCode::Right, true) => Movement::WordRight,
+        (KeyCode::Left, false) => Movement::Left,
+        (KeyCode::Right, false) => Movement::Right,
+        (KeyCode::Home, true) => Movement::DocumentStart,
+        (KeyCode::End, true) => Movement::DocumentEnd,
+        (KeyCode::Home, false) => Movement::LineStart,
+        (KeyCode::End, false) => Movement::LineEnd,
+        (KeyCode::Up, true) if page.is_some() && !extend => Movement::ParagraphUp,
+        (KeyCode::Down, true) if page.is_some() && !extend => Movement::ParagraphDown,
+        (KeyCode::Up, _) if page.is_some() => Movement::Rows(-1),
+        (KeyCode::Down, _) if page.is_some() => Movement::Rows(1),
+        (KeyCode::PageUp, false) => Movement::Rows(-page?),
+        (KeyCode::PageDown, false) => Movement::Rows(page?),
+        _ => return None,
+    })
 }
 
 fn shortcut(key: KeyEvent) -> Option<Command> {
@@ -369,6 +510,18 @@ fn shortcut(key: KeyEvent) -> Option<Command> {
         ('s', modifiers) if modifiers == KeyModifiers::CONTROL | KeyModifiers::SHIFT => {
             Some(Command::SaveAll)
         }
+        _ => None,
+    }
+}
+
+fn clipboard_shortcut(key: KeyEvent) -> Option<ClipboardAction> {
+    if key.modifiers != KeyModifiers::CONTROL {
+        return None;
+    }
+    match key.code {
+        KeyCode::Char('c' | 'C') => Some(ClipboardAction::Copy),
+        KeyCode::Char('x' | 'X') => Some(ClipboardAction::Cut),
+        KeyCode::Char('v' | 'V') => Some(ClipboardAction::Paste),
         _ => None,
     }
 }
