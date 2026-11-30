@@ -44,6 +44,18 @@ pull request number in parentheses, for example
 `feat(editor): open a file from the command line (#42)`.
 This applies to both squash commits and merge commits.
 
+## Secrets and private data
+
+Keep passwords, access tokens, private keys, and personal or customer data
+out of source code, test fixtures, documentation, and logs committed to Git.
+Use a local credential store or environment variables for secrets. Tracked
+configuration examples, such as `.env.example`, must use placeholders only.
+
+Review the staged changes with `git diff --cached` before committing.
+`.gitignore` matches paths; it cannot detect secrets inside tracked files or
+remove them from Git history. Revoke or rotate any credential that has been
+committed.
+
 ## Local checks
 
 Run these checks before opening a pull request. GitHub Actions runs them on

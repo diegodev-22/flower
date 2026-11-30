@@ -1,1 +1,52 @@
+# Rust build output
 /target/
+
+# Environment files. Commit only sanitized examples.
+.env
+.env.*
+!.env.example
+.envrc
+
+# Credentials and private keys
+/.cargo/credentials
+/.cargo/credentials.toml
+.git-credentials
+.netrc
+_netrc
+.aws/
+.ssh/
+credentials.json
+credentials.toml
+secrets.json
+secrets.toml
+secrets.yaml
+secrets.yml
+/.secrets/
+/secrets/
+*.key
+*.pem
+*.p12
+*.pfx
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
+
+# Machine-local settings and logs
+/.local/
+*.local.toml
+*.local.json
+*.local.yaml
+*.local.yml
+*.log
+/logs/
+
+# Local editor settings, backups, and OS metadata
+/.idea/
+/.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Desktop.ini
+Thumbs.db
