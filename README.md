@@ -8,6 +8,8 @@
 Noria is an early-stage code editor written in Rust for Windows Terminal.
 The workbench has a File menu, a project explorer, and a tabbed editor.
 
+See the [changelog](CHANGELOG.md) for notable changes.
+
 ## Getting started
 
 On Windows, install [Rust via rustup](https://rustup.rs/) and the

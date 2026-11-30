@@ -50,6 +50,17 @@ pull request number in parentheses, for example
 `feat(editor): open a file from the command line (#42)`.
 This applies to both squash commits and merge commits.
 
+## Changelog
+
+Record notable changes in [`CHANGELOG.md`](CHANGELOG.md) under `Unreleased`.
+Write for users and group entries under `Added`, `Changed`, `Deprecated`,
+`Removed`, `Fixed`, or `Security` as applicable. Omit empty categories.
+
+When preparing a release, move the entries to a new version section below
+`Unreleased`, use the release date in `YYYY-MM-DD` format, and update the
+links to compare release tags. Link the first release to its tag or release
+page.
+
 ## Local checks
 
 Run these checks before opening a pull request. GitHub Actions runs them on
