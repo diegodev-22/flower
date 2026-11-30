@@ -3,6 +3,8 @@
 //! Layout and input share the same rectangles, including when terminals are
 //! resized or the explorer, tab strip, and editor are scrolled.
 
+mod text;
+
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
@@ -14,9 +16,10 @@ use crate::{
     app::{App, Command, Focus, Overlay, file_name, reveal},
     editor::text::{clip_line, display_width},
 };
+use text::TextLine;
 
 // Use neutral grays to distinguish surfaces while keeping the editor black.
-// Reserve color for warnings; focus and selection use contrast.
+// Focus and selection in the workbench chrome use contrast.
 const BACKGROUND: Color = Color::Rgb(0, 0, 0);
 const PANE: Color = Color::Rgb(14, 14, 14);
 const BAR: Color = Color::Rgb(28, 28, 28);
@@ -117,8 +120,15 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
             let (_, column) = input.position();
             if screen.path_input.width > 0 && screen.path_input.height > 0 {
                 *left = reveal(*left, column, usize::from(screen.path_input.width));
-                let text = clip_line(input.as_str(), *left, usize::from(screen.path_input.width));
-                label(frame, screen.path_input, &text, style(TEXT, BAR));
+                TextLine {
+                    text: input.as_str(),
+                    start: 0,
+                    has_ending: false,
+                    selection: input.selection().as_ref(),
+                    left: *left,
+                    background: BAR,
+                }
+                .draw(frame, screen.path_input);
                 frame.set_cursor_position((
                     screen.path_input.x + (column - *left) as u16,
                     screen.path_input.y,
@@ -251,14 +261,9 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let width = usize::from(text_area.width);
     tab.prepare_view(height, width);
     let (cursor_row, cursor_column) = tab.document.buffer.position();
-    for (index, (_, line)) in tab
-        .document
-        .buffer
-        .lines()
-        .skip(tab.top)
-        .take(height)
-        .enumerate()
-    {
+    let buffer = &tab.document.buffer;
+    let selection = buffer.selection();
+    for (index, (start, line)) in buffer.lines().skip(tab.top).take(height).enumerate() {
         let row_index = tab.top + index;
         let active_row = focused && cursor_row == row_index;
         let background = if active_row { PANE } else { BACKGROUND };
@@ -270,11 +275,15 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
             &number,
             style(if active_row { ACCENT } else { MUTED }, background),
         );
-        let visible = clip_line(line, tab.left, width);
-        frame.render_widget(
-            Paragraph::new(visible).style(style(TEXT, background)),
-            row(text_area, index as u16),
-        );
+        TextLine {
+            text: line,
+            start,
+            has_ending: row_index + 1 < total,
+            selection: selection.as_ref(),
+            left: tab.left,
+            background,
+        }
+        .draw(frame, row(text_area, index as u16));
     }
     if show_cursor
         && let (Some(x), Some(y)) = (

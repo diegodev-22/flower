@@ -81,7 +81,7 @@ impl Document {
 
         let (row, column) = self.buffer.position();
         self.buffer = TextBuffer::new(editable_text(&current).to_owned());
-        self.buffer.move_to(row, column);
+        self.buffer.move_to(row, column, false);
         self.disk_text = current;
         self.disk_conflict = false;
         DiskChange::Reloaded

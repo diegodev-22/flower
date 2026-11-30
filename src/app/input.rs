@@ -9,7 +9,10 @@ use crossterm::event::{
 use ratatui::layout::Position;
 
 use super::{App, Command, Focus, Overlay};
-use crate::{editor::text::TextBuffer, ui::Screen};
+use crate::{
+    editor::text::{Movement, TextBuffer},
+    ui::Screen,
+};
 
 const SCROLL_LINES: isize = 3;
 
@@ -42,22 +45,20 @@ impl App {
             self.command(command);
             return;
         }
-        if !is_text_input(key.modifiers) {
-            return;
-        }
         match key.code {
-            KeyCode::F(5) => self.refresh(),
-            KeyCode::F(6) => {
+            KeyCode::F(5) if key.modifiers.is_empty() => self.refresh(),
+            KeyCode::F(6) if key.modifiers.is_empty() => {
                 self.focus = match self.focus {
                     Focus::Explorer => Focus::Editor,
                     Focus::Editor => Focus::Explorer,
                 };
             }
-            KeyCode::F(7) => self.cycle_tab(false),
-            KeyCode::F(8) => self.cycle_tab(true),
-            KeyCode::F(10) => self.toggle_menu(),
-            _ if self.focus == Focus::Explorer => self.explorer_key(key.code, screen),
-            _ => self.editor_key(key.code, screen),
+            KeyCode::F(7) if key.modifiers.is_empty() => self.cycle_tab(false),
+            KeyCode::F(8) if key.modifiers.is_empty() => self.cycle_tab(true),
+            KeyCode::F(10) if key.modifiers.is_empty() => self.toggle_menu(),
+            _ if self.focus == Focus::Editor => self.editor_key(key, screen),
+            _ if key.modifiers.is_empty() => self.explorer_key(key.code, screen),
+            _ => {}
         }
     }
 
@@ -66,11 +67,8 @@ impl App {
             self.overlay = Overlay::None;
             return;
         }
-        if !is_text_input(key.modifiers) {
-            return;
-        }
         match &mut self.overlay {
-            Overlay::Menu { selected } => match key.code {
+            Overlay::Menu { selected } if key.modifiers.is_empty() => match key.code {
                 KeyCode::Down => *selected = (*selected + 1) % Command::MENU.len(),
                 KeyCode::Up => {
                     *selected = (*selected + Command::MENU.len() - 1) % Command::MENU.len()
@@ -83,33 +81,24 @@ impl App {
                 _ => {}
             },
             Overlay::OpenPath { input, .. } => match key.code {
-                KeyCode::Enter => self.submit_path(),
-                code => edit_line(input, code),
+                KeyCode::Enter if key.modifiers.is_empty() => self.submit_path(),
+                _ => edit_text(input, key, None),
             },
-            Overlay::ConfirmQuit => match key.code {
+            Overlay::ConfirmQuit if is_text_input(key.modifiers) => match key.code {
                 KeyCode::Char('y' | 'Y') => self.should_exit = true,
                 KeyCode::Char('n' | 'N') | KeyCode::Enter => self.overlay = Overlay::None,
                 _ => {}
             },
-            Overlay::None => {}
+            _ => {}
         }
     }
 
-    fn editor_key(&mut self, code: KeyCode, screen: &Screen) {
+    fn editor_key(&mut self, key: KeyEvent, screen: &Screen) {
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
         let page = screen.editor_text.height.max(1) as isize;
-        let buffer = &mut tab.document.buffer;
-        match code {
-            KeyCode::Up => buffer.move_vertical(-1),
-            KeyCode::Down => buffer.move_vertical(1),
-            KeyCode::PageUp => buffer.move_vertical(-page),
-            KeyCode::PageDown => buffer.move_vertical(page),
-            KeyCode::Enter => buffer.insert_newline(),
-            KeyCode::Tab => buffer.insert("\t"),
-            code => edit_line(buffer, code),
-        }
+        edit_text(&mut tab.document.buffer, key, Some(page));
         tab.reveal_cursor = true;
     }
 
@@ -235,7 +224,9 @@ impl App {
     fn mouse(&mut self, mouse: MouseEvent, screen: &Screen) {
         let point = Position::new(mouse.column, mouse.row);
         match mouse.kind {
-            MouseEventKind::Down(MouseButton::Left) => self.click(point, screen),
+            MouseEventKind::Down(MouseButton::Left) => {
+                self.click(point, screen, mouse.modifiers.contains(KeyModifiers::SHIFT));
+            }
             MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
                 if matches!(self.overlay, Overlay::None) =>
             {
@@ -250,7 +241,7 @@ impl App {
         }
     }
 
-    fn click(&mut self, point: Position, screen: &Screen) {
+    fn click(&mut self, point: Position, screen: &Screen, extend: bool) {
         match &mut self.overlay {
             Overlay::Menu { .. } => {
                 if let Some((command, _)) = screen
@@ -270,7 +261,11 @@ impl App {
                 } else if screen.cancel.contains(point) {
                     self.overlay = Overlay::None;
                 } else if screen.path_input.contains(point) {
-                    input.move_to(0, *left + usize::from(point.x - screen.path_input.x));
+                    input.move_to(
+                        0,
+                        *left + usize::from(point.x - screen.path_input.x),
+                        extend,
+                    );
                 }
                 return;
             }
@@ -307,7 +302,7 @@ impl App {
             {
                 let row = tab.top + usize::from(point.y - screen.editor_text.y);
                 let column = tab.left + usize::from(point.x - screen.editor_text.x);
-                tab.document.buffer.move_to(row, column);
+                tab.document.buffer.move_to(row, column, extend);
                 tab.reveal_cursor = true;
             }
         }
@@ -338,13 +333,30 @@ impl App {
     }
 }
 
-/// Shares single-line navigation and edits between the path field and editor.
-fn edit_line(buffer: &mut TextBuffer, code: KeyCode) {
-    match code {
-        KeyCode::Left => buffer.move_left(),
-        KeyCode::Right => buffer.move_right(),
-        KeyCode::Home => buffer.move_start(),
-        KeyCode::End => buffer.move_end(),
+/// Shares editing and navigation between a document and the path field.
+///
+/// Only documents accept line breaks, tabs, and vertical navigation.
+fn edit_text(buffer: &mut TextBuffer, key: KeyEvent, page: Option<isize>) {
+    if key.modifiers == KeyModifiers::CONTROL && matches!(key.code, KeyCode::Char('a' | 'A')) {
+        buffer.select_all();
+        return;
+    }
+    let extend = key.modifiers.contains(KeyModifiers::SHIFT);
+    let modifiers = key.modifiers - KeyModifiers::SHIFT;
+    if modifiers.is_empty() || modifiers == KeyModifiers::CONTROL {
+        let by_word = modifiers == KeyModifiers::CONTROL;
+        if let Some(movement) = movement(key.code, by_word, page) {
+            buffer.navigate(movement, extend);
+            return;
+        }
+    }
+    if !is_text_input(key.modifiers) {
+        return;
+    }
+    match key.code {
+        KeyCode::Esc => buffer.clear_selection(),
+        KeyCode::Enter if page.is_some() => buffer.insert_newline(),
+        KeyCode::Tab if page.is_some() => buffer.insert("\t"),
         KeyCode::Backspace => buffer.backspace(),
         KeyCode::Delete => buffer.delete(),
         KeyCode::Char(character) if !character.is_control() => {
@@ -352,6 +364,26 @@ fn edit_line(buffer: &mut TextBuffer, code: KeyCode) {
         }
         _ => {}
     }
+}
+
+fn movement(code: KeyCode, control: bool, page: Option<isize>) -> Option<Movement> {
+    Some(match (code, control) {
+        (KeyCode::Left, true) => Movement::WordLeft,
+        (KeyCode::Right, true) => Movement::WordRight,
+        (KeyCode::Left, false) => Movement::Left,
+        (KeyCode::Right, false) => Movement::Right,
+        (KeyCode::Home, true) => Movement::DocumentStart,
+        (KeyCode::End, true) => Movement::DocumentEnd,
+        (KeyCode::Home, false) => Movement::LineStart,
+        (KeyCode::End, false) => Movement::LineEnd,
+        (KeyCode::Up, true) if page.is_some() => Movement::ParagraphUp,
+        (KeyCode::Down, true) if page.is_some() => Movement::ParagraphDown,
+        (KeyCode::Up, false) if page.is_some() => Movement::Rows(-1),
+        (KeyCode::Down, false) if page.is_some() => Movement::Rows(1),
+        (KeyCode::PageUp, false) => Movement::Rows(-page?),
+        (KeyCode::PageDown, false) => Movement::Rows(page?),
+        _ => return None,
+    })
 }
 
 fn shortcut(key: KeyEvent) -> Option<Command> {

@@ -19,5 +19,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Automatic refresh of the project explorer and active file when they
   change on disk. Noria keeps unsaved edits and blocks conflicting saves.
 - A confirmation before quitting with unsaved changes.
+- Keyboard text selection in the editor and path dialogs, including Select All
+  and selection by character, word, or paragraph where applicable.
 
 [Unreleased]: https://github.com/diegodev-22/noria/compare/main...develop
