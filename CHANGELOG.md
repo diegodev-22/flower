@@ -20,7 +20,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   change on disk. Noria keeps unsaved edits and blocks conflicting saves.
 - A confirmation before quitting with unsaved changes.
 - Keyboard text selection in the editor and path dialogs, including Select All
-  and selection by character, word, or paragraph where applicable.
+  and selection by character or word. In the editor, `Ctrl+Shift+Up` and
+  `Ctrl+Shift+Down` extend the selection one line at a time.
 - System clipboard shortcuts to copy, cut, and paste text in the editor and
   path dialogs. Copying in the explorer copies the selected item's path.
 - Syntax highlighting for recognized source files, with color for code tokens

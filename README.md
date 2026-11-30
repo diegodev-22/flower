@@ -46,7 +46,7 @@ cargo run --locked -- src/main.rs
 | `Ctrl+A` | Select all text in the editor or path field. |
 | `Shift+Arrows` | Extend the selection by character or line. |
 | `Ctrl+Shift+Left` / `Ctrl+Shift+Right` | Extend the selection by word. |
-| `Ctrl+Shift+Up` / `Ctrl+Shift+Down` | Extend the editor selection between paragraphs separated by blank lines. |
+| `Ctrl+Shift+Up` / `Ctrl+Shift+Down` | Extend the editor selection one line at a time, keeping the intended column. |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste text using the system clipboard. In the explorer, `Ctrl+C` copies the selected item's path. |
 | `Ctrl+Q` | Quit; confirm first if there are unsaved changes. |
 
@@ -57,10 +57,25 @@ You can also click menu commands, files, folders, and tabs, click the editor
 to position the cursor, Shift-click to extend a selection, and scroll either
 pane with the mouse wheel.
 
-Windows Terminal binds `Ctrl+V` to terminal paste and `Ctrl+Shift+Up` /
-`Ctrl+Shift+Down` to terminal scrolling by default. To let Noria handle these
-shortcuts directly, remove the corresponding bindings under **Settings >
-Actions**. See [Windows Terminal keybindings](https://learn.microsoft.com/windows/terminal/customize-settings/actions#keybindings).
+### Windows Terminal shortcut conflicts
+
+Windows Terminal captures `Ctrl+Shift+Up` and `Ctrl+Shift+Down` for scrolling,
+and `Ctrl+V` for terminal paste. To pass these shortcuts to Noria, append the
+entries below to the `keybindings` array in Windows Terminal's `settings.json`.
+Keep your other bindings. You can still scroll with the mouse and paste through
+Windows Terminal with `Ctrl+Shift+V` if that binding is enabled.
+
+```json
+{
+  "keybindings": [
+    { "keys": "ctrl+shift+up", "id": null },
+    { "keys": "ctrl+shift+down", "id": null },
+    { "keys": "ctrl+v", "id": null }
+  ]
+}
+```
+
+See [Unbind keys in Windows Terminal](https://learn.microsoft.com/windows/terminal/customize-settings/actions#unbind-keys-disable-keybindings).
 
 Source files with a recognized syntax show colored tokens and light-gray
 comments on the black theme. Large files and unrecognized formats display

@@ -135,6 +135,38 @@ fn selects_copies_and_pastes_between_the_editor_and_path_dialog() -> io::Result<
     Ok(())
 }
 
+#[test]
+fn extends_the_editor_selection_with_all_four_control_shift_arrows() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("sample.txt");
+    fs::write(&path, "first word\r\nnext line\r\nlast row")?;
+    let mut app = App::new(folder.path().to_path_buf());
+    app.open_startup_path(&path);
+    let screen = Screen::default();
+    let arrows = KeyModifiers::CONTROL | KeyModifiers::SHIFT;
+
+    key(&mut app, &screen, KeyCode::Right, arrows);
+    assert_eq!(active_selection(&app), Some("first"));
+    key(&mut app, &screen, KeyCode::Left, arrows);
+    assert_eq!(active_selection(&app), None);
+    key(&mut app, &screen, KeyCode::Down, arrows);
+    assert_eq!(active_selection(&app), Some("first word\r\n"));
+    key(&mut app, &screen, KeyCode::Down, arrows);
+    assert_eq!(active_selection(&app), Some("first word\r\nnext line\r\n"));
+    key(&mut app, &screen, KeyCode::Up, arrows);
+    assert_eq!(active_selection(&app), Some("first word\r\n"));
+    key(&mut app, &screen, KeyCode::Up, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Right, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Up, arrows);
+    assert_eq!(active_selection(&app), Some("irst word\r\nn"));
+    Ok(())
+}
+
+fn active_selection(app: &App) -> Option<&str> {
+    app.active_tab()?.document.buffer.selected_text()
+}
+
 fn render(terminal: &mut Terminal<TestBackend>, app: &mut App) -> Screen {
     let mut screen = Screen::default();
     terminal

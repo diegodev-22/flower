@@ -372,7 +372,7 @@ fn edit_text(buffer: &mut TextBuffer, key: KeyEvent, page: Option<isize>) {
     let modifiers = key.modifiers - KeyModifiers::SHIFT;
     if modifiers.is_empty() || modifiers == KeyModifiers::CONTROL {
         let by_word = modifiers == KeyModifiers::CONTROL;
-        if let Some(movement) = movement(key.code, by_word, page) {
+        if let Some(movement) = movement(key.code, by_word, extend, page) {
             buffer.navigate(movement, extend);
             return;
         }
@@ -393,7 +393,9 @@ fn edit_text(buffer: &mut TextBuffer, key: KeyEvent, page: Option<isize>) {
     }
 }
 
-fn movement(code: KeyCode, control: bool, page: Option<isize>) -> Option<Movement> {
+/// Ctrl selects word boundaries horizontally. With Shift, vertical movement
+/// keeps the current display column and extends by one line at a time.
+fn movement(code: KeyCode, control: bool, extend: bool, page: Option<isize>) -> Option<Movement> {
     Some(match (code, control) {
         (KeyCode::Left, true) => Movement::WordLeft,
         (KeyCode::Right, true) => Movement::WordRight,
@@ -403,10 +405,10 @@ fn movement(code: KeyCode, control: bool, page: Option<isize>) -> Option<Movemen
         (KeyCode::End, true) => Movement::DocumentEnd,
         (KeyCode::Home, false) => Movement::LineStart,
         (KeyCode::End, false) => Movement::LineEnd,
-        (KeyCode::Up, true) if page.is_some() => Movement::ParagraphUp,
-        (KeyCode::Down, true) if page.is_some() => Movement::ParagraphDown,
-        (KeyCode::Up, false) if page.is_some() => Movement::Rows(-1),
-        (KeyCode::Down, false) if page.is_some() => Movement::Rows(1),
+        (KeyCode::Up, true) if page.is_some() && !extend => Movement::ParagraphUp,
+        (KeyCode::Down, true) if page.is_some() && !extend => Movement::ParagraphDown,
+        (KeyCode::Up, _) if page.is_some() => Movement::Rows(-1),
+        (KeyCode::Down, _) if page.is_some() => Movement::Rows(1),
         (KeyCode::PageUp, false) => Movement::Rows(-page?),
         (KeyCode::PageDown, false) => Movement::Rows(page?),
         _ => return None,
