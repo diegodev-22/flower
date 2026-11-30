@@ -11,11 +11,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - A workbench for Windows Terminal with a black theme, a project explorer,
   a tabbed editor, and a File menu.
-- Open folders or individual files, edit UTF-8 text, and save the active
-  file or all modified files. Saving preserves existing line endings.
+- Open folders or individual files from the File menu or command line.
+  Edit UTF-8 text and save the active file or all modified files while
+  preserving existing line endings.
 - Keyboard shortcuts for file commands and navigation, plus mouse support
   for menus, tabs, cursor placement, and scrolling.
 - Automatic refresh of the project explorer and active file when they
   change on disk. Noria keeps unsaved edits and blocks conflicting saves.
+- A confirmation before quitting with unsaved changes.
 
 [Unreleased]: https://github.com/diegodev-22/noria/compare/main...develop

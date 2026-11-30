@@ -13,6 +13,18 @@ number, such as `docs: add repository guidelines (#42)`.
   first publication, opening a pull request, or merging changes.
 - Authorization for one action does not authorize the others.
 
+## Changelog
+
+Record every notable change in [`CHANGELOG.md`](CHANGELOG.md) as part of the
+same work. Add entries under `Unreleased` in the appropriate Keep a Changelog
+category, following [CONTRIBUTING.md](CONTRIBUTING.md#changelog). Describe the
+effect on users or contributors in English. Skip individual commit titles
+and routine internal edits that do not affect them.
+
+Before publishing a branch or opening a pull request, review the full diff
+against its target branch and check that the changelog covers all notable
+changes.
+
 ## Secrets and private data
 
 Keep passwords, access tokens, private keys, and personal or customer data
