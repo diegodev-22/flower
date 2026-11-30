@@ -1,0 +1,297 @@
+//! Coordinates the workspace, open tabs, commands, and editor view state.
+//!
+//! Filesystem operations report recoverable failures through the status bar.
+//! Invoking a command through a shortcut, menu, or mouse uses the same code.
+
+mod explorer;
+mod input;
+#[cfg(test)]
+mod tests;
+
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+use crate::editor::{DiskChange, Document, text::TextBuffer};
+use explorer::Explorer;
+
+/// Controls which pane receives unmodified keys and shows a focused border.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Focus {
+    Explorer,
+    Editor,
+}
+
+/// Lists commands in the order used by the File menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Command {
+    OpenFolder,
+    OpenFile,
+    Save,
+    SaveAll,
+    Quit,
+}
+
+impl Command {
+    pub(crate) const MENU: [(Self, &'static str, &'static str); 5] = [
+        (Self::OpenFolder, "Open Folder...", "Ctrl+Shift+O"),
+        (Self::OpenFile, "Open File...", "Ctrl+O"),
+        (Self::Save, "Save", "Ctrl+S"),
+        (Self::SaveAll, "Save All", "Ctrl+Shift+S"),
+        (Self::Quit, "Quit", "Ctrl+Q"),
+    ];
+}
+
+/// Owns any input that temporarily takes precedence over the editor.
+pub(crate) enum Overlay {
+    None,
+    Menu {
+        selected: usize,
+    },
+    OpenPath {
+        command: Command,
+        input: TextBuffer,
+        left: usize,
+    },
+    ConfirmQuit,
+}
+
+/// Stores independent scroll and cursor state for each open document.
+pub(crate) struct Tab {
+    pub(crate) document: Document,
+    pub(crate) top: usize,
+    pub(crate) left: usize,
+    pub(crate) reveal_cursor: bool,
+}
+
+impl Tab {
+    /// Reveals a moved caret without undoing deliberate mouse scrolling.
+    pub(crate) fn prepare_view(&mut self, height: usize, width: usize) {
+        if !self.reveal_cursor || height == 0 || width == 0 {
+            return;
+        }
+        let (row, column) = self.document.buffer.position();
+        self.top = reveal(self.top, row, height);
+        self.left = reveal(self.left, column, width);
+        self.reveal_cursor = false;
+    }
+}
+
+/// Returns the origin that keeps an index inside a viewport of nonzero size.
+pub(crate) fn reveal(origin: usize, index: usize, extent: usize) -> usize {
+    index
+        .saturating_add(1)
+        .saturating_sub(extent)
+        .max(origin.min(index))
+}
+
+/// Owns the state shared by input handlers and rendering.
+pub(crate) struct App {
+    cwd: PathBuf,
+    pub(crate) explorer: Option<Explorer>,
+    pub(crate) tabs: Vec<Tab>,
+    pub(crate) active: Option<usize>,
+    pub(crate) focus: Focus,
+    pub(crate) overlay: Overlay,
+    pub(crate) status: String,
+    pub(crate) should_exit: bool,
+}
+
+impl App {
+    pub(crate) fn new(cwd: PathBuf) -> Self {
+        Self {
+            cwd,
+            explorer: None,
+            tabs: Vec::new(),
+            active: None,
+            focus: Focus::Editor,
+            overlay: Overlay::None,
+            status: String::from("Open a folder or file to begin."),
+            should_exit: false,
+        }
+    }
+
+    /// Accepts the same paths as the File menu, including non-Unicode paths.
+    pub(crate) fn open_startup_path(&mut self, path: &Path) {
+        let result = self.resolve(path).and_then(|path| {
+            if path.is_dir() {
+                self.open_folder(path)
+            } else {
+                self.open_file(path)
+            }
+        });
+        if let Err(error) = result {
+            self.status = format!("Cannot open {}: {error}", path.display());
+        }
+    }
+
+    pub(crate) fn active_tab(&self) -> Option<&Tab> {
+        self.active.and_then(|index| self.tabs.get(index))
+    }
+
+    pub(crate) fn active_tab_mut(&mut self) -> Option<&mut Tab> {
+        self.active.and_then(|index| self.tabs.get_mut(index))
+    }
+
+    /// Keeps open files and the explorer synchronized with external tools.
+    ///
+    /// Only the active file is polled. Other tabs are checked on activation
+    /// and before saving, so background tabs need no repeated disk reads.
+    pub(crate) fn refresh(&mut self) {
+        if let Some(explorer) = &mut self.explorer {
+            let _ = explorer.refresh();
+        }
+        self.refresh_active();
+    }
+
+    fn refresh_active(&mut self) {
+        let Some(tab) = self.active_tab_mut() else {
+            return;
+        };
+        let already_conflicted = tab.document.disk_conflict;
+        match tab.document.refresh() {
+            DiskChange::Reloaded => {
+                tab.reveal_cursor = true;
+                self.status = String::from("Reloaded external changes.");
+            }
+            DiskChange::Conflict if !already_conflicted => {
+                self.status =
+                    String::from("Disk changed or is unavailable. The open buffer was kept.");
+            }
+            _ => {}
+        }
+    }
+
+    /// Selects an existing tab and checks for changes made while it was hidden.
+    fn activate(&mut self, index: usize) {
+        self.active = Some(index);
+        self.focus = Focus::Editor;
+        self.tabs[index].reveal_cursor = true;
+        self.refresh_active();
+    }
+
+    fn command(&mut self, command: Command) {
+        self.overlay = Overlay::None;
+        match command {
+            Command::OpenFolder | Command::OpenFile => {
+                self.overlay = Overlay::OpenPath {
+                    command,
+                    input: TextBuffer::new(String::new()),
+                    left: 0,
+                };
+            }
+            Command::Save => self.save_active(),
+            Command::SaveAll => self.save_all(),
+            Command::Quit => {
+                if self.tabs.iter().any(|tab| tab.document.is_dirty()) {
+                    self.overlay = Overlay::ConfirmQuit;
+                } else {
+                    self.should_exit = true;
+                }
+            }
+        }
+    }
+
+    /// Resolves relative paths from the open workspace or the launch directory.
+    fn resolve(&self, path: &Path) -> io::Result<PathBuf> {
+        let base = self
+            .explorer
+            .as_ref()
+            .map_or(self.cwd.as_path(), |explorer| &explorer.root);
+        fs::canonicalize(base.join(path))
+    }
+
+    fn open_path(&mut self, command: Command, raw: &str) -> bool {
+        let raw = raw.trim();
+        let path = raw
+            .strip_prefix('"')
+            .and_then(|text| text.strip_suffix('"'))
+            .unwrap_or(raw);
+        if path.is_empty() {
+            self.status = String::from("Enter a path.");
+            return false;
+        }
+        let result = self
+            .resolve(Path::new(path))
+            .and_then(|path| match command {
+                Command::OpenFolder => self.open_folder(path),
+                Command::OpenFile => self.open_file(path),
+                _ => Ok(()),
+            });
+        if let Err(error) = result {
+            self.status = format!("Cannot open path: {error}");
+            return false;
+        }
+        true
+    }
+
+    /// Replaces the explorer root without closing any open documents.
+    fn open_folder(&mut self, path: PathBuf) -> io::Result<()> {
+        self.explorer = Some(Explorer::open(path)?);
+        self.focus = Focus::Explorer;
+        self.status = String::from("Folder opened.");
+        Ok(())
+    }
+
+    /// Reuses a tab for an already open canonical path to keep edits together.
+    fn open_file(&mut self, path: PathBuf) -> io::Result<()> {
+        if let Some(index) = self.tabs.iter().position(|tab| tab.document.path == path) {
+            self.activate(index);
+        } else {
+            self.tabs.push(Tab {
+                document: Document::open(path)?,
+                top: 0,
+                left: 0,
+                reveal_cursor: true,
+            });
+            self.active = Some(self.tabs.len() - 1);
+            self.focus = Focus::Editor;
+            self.status = String::from("File opened.");
+        }
+        Ok(())
+    }
+
+    fn save_active(&mut self) {
+        self.status = match self.active_tab_mut() {
+            None => String::from("No active file."),
+            Some(tab) if !tab.document.is_dirty() => String::from("No changes to save."),
+            Some(tab) => match tab.document.save() {
+                Ok(()) => String::from("File saved."),
+                Err(error) => format!("Save failed: {error}"),
+            },
+        };
+    }
+
+    /// Saves independent buffers even if one file has an error or conflict.
+    fn save_all(&mut self) {
+        let mut saved = 0;
+        let mut failed = 0;
+        let mut first_failure = String::new();
+        for tab in self.tabs.iter_mut().filter(|tab| tab.document.is_dirty()) {
+            match tab.document.save() {
+                Ok(()) => saved += 1,
+                Err(error) => {
+                    if failed == 0 {
+                        first_failure = format!("{}: {error}", file_name(&tab.document.path));
+                    }
+                    failed += 1;
+                }
+            }
+        }
+        self.status = if failed > 0 {
+            format!("Saved: {saved} | Failed: {failed} | {first_failure}")
+        } else if saved > 0 {
+            format!("Files saved: {saved}")
+        } else {
+            String::from("No changes to save.")
+        };
+    }
+}
+
+/// Supplies a friendly display name, including for filesystem roots.
+pub(crate) fn file_name(path: &Path) -> std::borrow::Cow<'_, str> {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+}
