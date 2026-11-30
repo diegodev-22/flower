@@ -43,19 +43,33 @@ cargo run --locked -- src/main.rs
 | `F6` | Switch focus between the editor and explorer. |
 | `F7` / `F8` | Switch to the previous / next tab. |
 | `F5` | Refresh the explorer and the active file. |
+| `Ctrl+A` | Select all text in the editor or path field. |
+| `Shift+Arrows` | Extend the selection by character or line. |
+| `Ctrl+Shift+Left` / `Ctrl+Shift+Right` | Extend the selection by word. |
+| `Ctrl+Shift+Up` / `Ctrl+Shift+Down` | Extend the editor selection between paragraphs separated by blank lines. |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste text using the system clipboard. In the explorer, `Ctrl+C` copies the selected item's path. |
 | `Ctrl+Q` | Quit; confirm first if there are unsaved changes. |
 
 In the explorer, use `Up` and `Down` to select, `Right` and `Left` to expand or
 collapse folders, and `Enter` to open the highlighted item. In the editor, use
 the arrow keys, `Home`, `End`, `Page Up`, and `Page Down` to move the cursor.
 You can also click menu commands, files, folders, and tabs, click the editor
-to position the cursor, and scroll either pane with the mouse wheel.
+to position the cursor, Shift-click to extend a selection, and scroll either
+pane with the mouse wheel.
 
-The editor currently opens UTF-8 text files up to 8 MiB. The explorer and
-active file check for external changes while Noria is open. Clean buffers
-reload automatically. A tab marked `!` has an external change or an unavailable
-file. Noria keeps unsaved edits in memory and refuses to overwrite the changed
-file.
+Windows Terminal binds `Ctrl+V` to terminal paste and `Ctrl+Shift+Up` /
+`Ctrl+Shift+Down` to terminal scrolling by default. To let Noria handle these
+shortcuts directly, remove the corresponding bindings under **Settings >
+Actions**. See [Windows Terminal keybindings](https://learn.microsoft.com/windows/terminal/customize-settings/actions#keybindings).
+
+Source files with a recognized syntax show colored tokens and light-gray
+comments on the black theme. Large files and unrecognized formats display
+as plain text. The editor currently opens UTF-8 text files up to 8 MiB.
+
+The explorer and active file check for external changes while Noria is open.
+Clean buffers reload automatically. A tab marked `!` has an external change
+or an unavailable file. Noria keeps unsaved edits in memory and refuses to
+overwrite the changed file.
 
 ## Contributing
 
