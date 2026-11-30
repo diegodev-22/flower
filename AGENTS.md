@@ -6,6 +6,13 @@ English. Follow [CONTRIBUTING.md](CONTRIBUTING.md) for Gitflow and Conventional
 Commits. End the commit title created by merging a pull request with its actual
 number, such as `docs: add repository guidelines (#42)`.
 
+## Git permissions for agents
+
+- Agents may create local branches and commits without asking.
+- Get explicit user authorization before pushing any branch, including its
+  first publication, opening a pull request, or merging changes.
+- Authorization for one action does not authorize the others.
+
 ## Rust and the terminal
 
 - Use Rust 2024 and the toolchain in `rust-toolchain.toml`. Windows Terminal
