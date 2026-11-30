@@ -39,6 +39,11 @@ fix(terminal): restore the terminal when initialization fails
 docs: clarify Windows setup
 ```
 
+When merging a pull request, end the resulting commit title with the actual
+pull request number in parentheses, for example
+`feat(editor): open a file from the command line (#42)`.
+This applies to both squash commits and merge commits.
+
 ## Local checks
 
 Run these checks before opening a pull request. GitHub Actions runs them on
