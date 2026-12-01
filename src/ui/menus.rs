@@ -18,7 +18,7 @@ use crate::{
 };
 
 use super::{
-    ACCENT, INK, MUTED, PANE, Screen, TERMINAL_STYLE, TEXT, label, popup, popup_content, row, style,
+    ACCENT, INK, PANE, Screen, TERMINAL_STYLE, TEXT, label, popup, popup_content, row, style,
 };
 
 pub(super) fn bar(
@@ -72,12 +72,11 @@ pub(super) fn dropdown(
 ) {
     let bounds = frame.area();
     let items = menu.items();
-    let width = bounds.width.min(42);
-    let height = if menu == Menu::File {
-        items.len() as u16 + 2
-    } else {
-        9
+    let (width, height) = match menu {
+        Menu::File => (42, items.len() as u16 + 2),
+        Menu::Settings => (34, 7),
     };
+    let width = bounds.width.min(width);
     let x = screen
         .menu_buttons
         .iter()
@@ -91,16 +90,15 @@ pub(super) fn dropdown(
         bounds.height.saturating_sub(1).min(height),
     );
     let inner = popup(frame, area, &language.text(menu.label()), border);
-    let detailed = menu == Menu::Settings && inner.height >= 6 && inner.width >= 32;
-    let (inner, height, stride, offset) = if detailed {
-        (popup_content(inner), items.len(), 3, 1)
+    let (inner, height, stride, offset) = if menu == Menu::Settings && inner.height >= 5 {
+        (popup_content(inner), items.len(), 2, 1)
     } else {
         (inner, usize::from(inner.height), 1, 0)
     };
     let start = (selected + 1).saturating_sub(height);
     for (index, &item) in items.iter().enumerate().skip(start).take(height) {
         let line = ((index - start) * stride + offset) as u16;
-        let mut target = row(inner, line);
+        let target = row(inner, line);
         let (title, shortcut) = item.details();
         let suffix = if matches!(
             item,
@@ -113,20 +111,6 @@ pub(super) fn dropdown(
         let title = format!(" {}{suffix}", language.text(title));
         let text = columns(&title, shortcut, target.width, 16);
         label(frame, target, &text, option_style(selected == index));
-        if detailed {
-            let detail = if item == MenuItem::General {
-                "settings-general-description"
-            } else {
-                "settings-shortcuts-description"
-            };
-            label(
-                frame,
-                row(inner, line + 1),
-                &format!(" {}", language.text(detail)),
-                style(MUTED, PANE),
-            );
-            target.height += 1;
-        }
         screen.menu_rows.push((item, target));
     }
 }

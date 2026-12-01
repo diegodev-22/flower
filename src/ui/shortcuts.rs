@@ -88,18 +88,11 @@ pub(super) fn draw(
 
 fn draw_footer(frame: &mut Frame<'_>, area: Rect, language: Language, screen: &mut Screen) {
     let close = format!(" {} [Esc] ", language.text("button-close"));
-    let [hint, _, button] = Layout::horizontal([
+    let [_, button] = Layout::horizontal([
         Constraint::Min(0),
-        Constraint::Length(1),
-        Constraint::Length(display_width(&close) as u16),
+        Constraint::Length(area.width.min(display_width(&close) as u16)),
     ])
     .areas(area);
-    label(
-        frame,
-        hint,
-        &language.text("settings-shortcuts-help"),
-        style(MUTED, PANE),
-    );
     label(frame, button, &close, style(INK, ACCENT));
     screen.cancel = button;
 }

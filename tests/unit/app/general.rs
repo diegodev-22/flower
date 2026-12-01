@@ -47,8 +47,17 @@ fn chooses_border_colors_and_inherits_the_terminal_background() -> io::Result<()
         "Border color",
         "Theme color",
         "System",
+        "Apply",
+        "Cancel [Esc]",
     ] {
         assert!(screen_contains(&terminal, label));
+    }
+    for hint in [
+        "Uses the terminal background",
+        "Choose a setting",
+        "Apply [Enter]",
+    ] {
+        assert!(!screen_contains(&terminal, hint));
     }
     assert!(screen.general_fields[0].area.bottom() < screen.general_fields[1].area.y);
     key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
@@ -105,14 +114,18 @@ fn colors_both_menus_and_their_dialogs_and_scrolls_grouped_shortcuts() -> io::Re
     key(&mut app, &screen, KeyCode::Right, KeyModifiers::NONE);
     let screen = render(&mut terminal, &mut app);
     assert_popup_border(&terminal, blue);
-    assert!(screen_contains(&terminal, "Language and appearance"));
-    let mut description = screen.menu_rows[1].1;
-    description.y += 1;
-    click(&mut app, &screen, description);
+    for description in ["Language and appearance", "Browse shortcuts by task"] {
+        assert!(!screen_contains(&terminal, description));
+    }
+    assert_eq!(screen.menu_rows.len(), 2);
+    assert_eq!(screen.menu_rows[1].1.height, 1);
+    click(&mut app, &screen, screen.menu_rows[1].1);
 
     let screen = render(&mut terminal, &mut app);
     assert_popup_border(&terminal, blue);
     assert!(screen_contains(&terminal, "Settings › Keyboard Shortcuts"));
+    assert!(screen_contains(&terminal, "Close [Esc]"));
+    assert!(!screen_contains(&terminal, "Mouse wheel"));
     for heading in ["Interface", "Files and tabs"] {
         assert!(screen_contains(&terminal, heading));
     }

@@ -12,7 +12,7 @@ use crate::{
 };
 
 use super::{
-    ACCENT, BAR, GeneralTarget, INK, MUTED, PANE, Screen, TEXT, border_color, buttons, label, row,
+    ACCENT, BAR, GeneralTarget, INK, PANE, Screen, TEXT, border_color, buttons, label, row,
     settings_dialog, style,
 };
 
@@ -23,18 +23,11 @@ pub(super) fn draw(
     screen: &mut Screen,
 ) {
     let border = border_color(general.preferences.border_color);
-    let inner = settings_dialog(frame, (68, 13), language, "settings-general", border);
-    let [
-        language_row,
-        border_row,
-        theme_row,
-        theme_help_row,
-        hint_row,
-        actions_row,
-    ] = if inner.height >= 11 {
-        [1, 3, 5, 6, 8, 9]
+    let inner = settings_dialog(frame, (64, 11), language, "settings-general", border);
+    let [language_row, border_row, theme_row, actions_row] = if inner.height >= 9 {
+        [1, 3, 5, 7]
     } else {
-        [0, 1, 2, 3, 4, 5]
+        [0, 1, 2, inner.height.saturating_sub(1)]
     };
     let heading_width = (inner.width / 2).min(24);
     for (field, line) in GeneralField::ALL
@@ -122,34 +115,15 @@ pub(super) fn draw(
         &language.text("theme-system"),
         style(TEXT, PANE).add_modifier(Modifier::BOLD),
     );
-    label(
-        frame,
-        row(inner, theme_help_row),
-        &language.text("theme-system-help"),
-        style(MUTED, PANE),
-    );
-    label(
-        frame,
-        row(inner, hint_row),
-        &language.text("settings-general-help"),
-        style(MUTED, PANE),
-    );
     if inner.height >= 4 {
-        // In short panes keep the controls visible and let the last row
-        // replace the explanatory text.
-        let actions = row(inner, actions_row.min(inner.height - 1));
         let apply = language.text("button-apply");
         let cancel = language.text("button-cancel");
-        if inner.width >= 38 {
-            buttons(
-                frame,
-                actions,
-                &format!("{apply} [Enter]"),
-                &format!("{cancel} [Esc]"),
-                screen,
-            );
-        } else {
-            buttons(frame, actions, &apply, &cancel, screen);
-        }
+        buttons(
+            frame,
+            row(inner, actions_row),
+            &apply,
+            &format!("{cancel} [Esc]"),
+            screen,
+        );
     }
 }

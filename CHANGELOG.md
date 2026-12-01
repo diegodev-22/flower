@@ -44,5 +44,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   color and transparency.
 - Settings uses roomier layouts and groups keyboard shortcuts by task.
   The selected border color also applies to menus and dialogs.
+- Settings keeps descriptions and navigation instructions out of the menus
+  and dialogs, with Esc shown on the Cancel and Close buttons.
 
 [Unreleased]: https://github.com/diegodev-22/noria/compare/main...develop
