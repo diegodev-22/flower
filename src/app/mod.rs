@@ -22,7 +22,7 @@ use std::{
 use ratatui::layout::Position;
 
 use crate::{
-    editor::{DiskChange, Document, syntax::SyntaxHighlight, text::TextBuffer},
+    editor::{DiskChange, Document, syntax::SyntaxHighlight, text::TextBuffer, viewport::Viewport},
     i18n::{Language, Message},
     settings::{Preferences, Settings},
 };
@@ -72,6 +72,9 @@ pub(crate) enum Overlay {
         selected: usize,
     },
     General(General),
+    Editing {
+        wrap_lines: bool,
+    },
     Shortcuts {
         top: usize,
     },
@@ -98,6 +101,7 @@ pub(crate) struct Tab {
     pub(crate) top: usize,
     pub(crate) left: usize,
     pub(crate) reveal_cursor: bool,
+    pub(crate) viewport: Viewport,
 }
 
 impl Tab {
@@ -107,8 +111,13 @@ impl Tab {
             return;
         }
         let (row, column) = self.document.buffer.position();
+        let (row, column) = self.viewport.caret(row, column);
         self.top = reveal(self.top, row, height);
-        self.left = reveal(self.left, column, width);
+        self.left = if self.viewport.is_wrapped() {
+            0
+        } else {
+            reveal(self.left, column, width)
+        };
         self.reveal_cursor = false;
     }
 }
@@ -133,6 +142,7 @@ pub(crate) struct App {
     pub(crate) overlay: Overlay,
     pub(crate) status: Option<Message>,
     pub(crate) pointer: Option<Position>,
+    pub(crate) explorer_width: Option<u16>,
     scroll_drag: Option<scroll::ScrollDrag>,
     pub(crate) should_exit: bool,
 }
@@ -150,6 +160,7 @@ impl App {
             overlay: Overlay::None,
             status: None,
             pointer: None,
+            explorer_width: None,
             scroll_drag: None,
             should_exit: false,
         }
@@ -189,16 +200,33 @@ impl App {
                 self.overlay = Overlay::General(General::new(self.settings.preferences));
             }
             MenuItem::Shortcuts => self.overlay = Overlay::Shortcuts { top: 0 },
+            MenuItem::Editing => {
+                self.overlay = Overlay::Editing {
+                    wrap_lines: self.settings.preferences.wrap_lines,
+                };
+            }
         }
     }
 
     /// Applies the preference even if the user config directory is unavailable.
-    fn apply_general(&mut self, preferences: Preferences) {
+    fn apply_preferences(&mut self, preferences: Preferences) {
+        if self.settings.preferences.wrap_lines != preferences.wrap_lines {
+            for tab in &mut self.tabs {
+                tab.reveal_cursor = true;
+            }
+        }
         self.status = Some(match self.settings.apply(preferences) {
             Ok(()) => Message::new("status-settings-saved"),
             Err(error) => Message::error("status-settings-not-saved", error),
         });
         self.overlay = Overlay::None;
+    }
+
+    fn apply_editing(&mut self, wrap_lines: bool) {
+        self.apply_preferences(Preferences {
+            wrap_lines,
+            ..self.settings.preferences
+        });
     }
 
     /// Accepts the same paths as the File menu, including non-Unicode paths.
@@ -257,6 +285,7 @@ impl App {
         let already_conflicted = tab.document.disk_conflict;
         match tab.document.refresh() {
             DiskChange::Reloaded => {
+                tab.viewport = Viewport::default();
                 tab.syntax =
                     SyntaxHighlight::for_file(&tab.document.path, tab.document.buffer.as_str());
                 tab.reveal_cursor = true;
@@ -416,6 +445,7 @@ impl App {
                 top: 0,
                 left: 0,
                 reveal_cursor: true,
+                viewport: Viewport::default(),
             });
             self.active = Some(self.tabs.len() - 1);
             self.focus = Focus::Editor;

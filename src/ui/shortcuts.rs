@@ -15,7 +15,8 @@ use crate::{
 };
 
 use super::{
-    ACCENT, BAR, INK, MUTED, PANE, Screen, TEXT, label, row, scrollbar, settings_dialog, style,
+    ACCENT, Axis, BAR, INK, MUTED, PANE, Screen, TEXT, label, row, scrollbar, settings_dialog,
+    style,
 };
 
 pub(super) fn draw(
@@ -77,6 +78,7 @@ pub(super) fn draw(
         screen.shortcut_scroll = scrollbar::draw(
             frame,
             track,
+            Axis::Vertical,
             *top,
             last,
             style(border, PANE),

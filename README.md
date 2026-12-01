@@ -71,6 +71,10 @@ mouse, choose **File > Close All Tabs**.
 The bottom bar shows the active file's path or, with no files open, the project
 folder.
 
+Drag the divider between the explorer and editor to resize them. For long
+names in the explorer or unwrapped lines in the editor, drag the horizontal
+scrollbar or use `Shift` with the mouse wheel.
+
 ### Windows Terminal shortcut conflicts
 
 Windows Terminal captures `Ctrl+Shift+Up` and `Ctrl+Shift+Down` for scrolling,
@@ -114,6 +118,8 @@ overwrite the changed file.
   including any transparency configured there.
 - **Keyboard Shortcuts** groups commands by task. Scroll with the arrow keys,
   `Page Up` / `Page Down`, the mouse wheel, or the scrollbar. Press `Esc` to close.
+- **Editing** controls **Wrap long lines**. It is enabled by default and wraps
+  lines visually without inserting line breaks into the file.
 
 ## Contributing
 

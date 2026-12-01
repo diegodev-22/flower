@@ -20,6 +20,7 @@ pub(crate) enum MenuItem {
     File(Command),
     General,
     Shortcuts,
+    Editing,
 }
 
 const FILE_ITEMS: [MenuItem; 7] = [
@@ -45,7 +46,7 @@ impl Menu {
     pub(crate) fn items(self) -> &'static [MenuItem] {
         match self {
             Self::File => &FILE_ITEMS,
-            Self::Settings => &[MenuItem::General, MenuItem::Shortcuts],
+            Self::Settings => &[MenuItem::General, MenuItem::Shortcuts, MenuItem::Editing],
         }
     }
 
@@ -64,6 +65,7 @@ impl MenuItem {
             Self::File(command) => command.details(),
             Self::General => ("settings-general", ""),
             Self::Shortcuts => ("settings-shortcuts", ""),
+            Self::Editing => ("settings-editing", ""),
         }
     }
 }

@@ -16,7 +16,7 @@ use ratatui::{
 
 use crate::editor::{
     syntax::SyntaxRun,
-    text::{display_width, visible_graphemes},
+    text::{display_width_from, visible_graphemes},
 };
 
 use super::{TEXT, style};
@@ -27,6 +27,8 @@ const SELECTION_BG: Color = Color::Rgb(64, 64, 64);
 pub(super) struct TextLine<'a> {
     pub(super) text: &'a str,
     pub(super) start: usize,
+    pub(super) line_byte_offset: usize,
+    pub(super) column_origin: usize,
     pub(super) has_ending: bool,
     pub(super) selection: Option<&'a Range<usize>>,
     pub(super) syntax: &'a [SyntaxRun],
@@ -46,8 +48,11 @@ impl TextLine<'_> {
         };
         let mut spans: Vec<Span<'static>> = Vec::new();
         let mut syntax = self.syntax.iter().peekable();
-        for (offset, symbol) in visible_graphemes(self.text, self.left, width) {
-            while syntax.next_if(|run| run.end <= offset).is_some() {}
+        for (offset, symbol) in visible_graphemes(self.text, self.column_origin, self.left, width) {
+            while syntax
+                .next_if(|run| run.end <= self.line_byte_offset + offset)
+                .is_some()
+            {}
             let foreground = syntax.peek().map(|run| {
                 let [r, g, b] = run.foreground;
                 Color::Rgb(r, g, b)
@@ -64,7 +69,7 @@ impl TextLine<'_> {
         if self.has_ending && is_selected(self.text.len()) {
             // A line ending occupies no cells; paint one cell to make selected
             // blank lines and selected line breaks visible.
-            let end = display_width(self.text);
+            let end = self.column_origin + display_width_from(self.text, self.column_origin);
             if end
                 .checked_sub(self.left)
                 .is_some_and(|column| column < width)

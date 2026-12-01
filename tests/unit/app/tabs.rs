@@ -21,6 +21,9 @@ fn editor_scrollbar_tracks_wheel_and_caret_and_disappears_when_the_file_fits() -
     app.open_startup_path(&path);
     let mut terminal = Terminal::new(TestBackend::new(90, 20)).expect("test backend initializes");
     let screen = render(&mut terminal, &mut app);
+    assert!(screen.editor_scroll.track.is_empty());
+    hover(&mut app, &screen, screen.editor_text);
+    let screen = render(&mut terminal, &mut app);
     let x = screen.editor_text.right();
     let y = screen.editor_text.y;
     let bottom = screen.editor_text.bottom() - 1;
@@ -50,6 +53,9 @@ fn editor_scrollbar_tracks_wheel_and_caret_and_disappears_when_the_file_fits() -
     );
 
     key(&mut app, &screen, KeyCode::End, KeyModifiers::CONTROL);
+    let screen = render(&mut terminal, &mut app);
+    assert_eq!(terminal.backend().buffer()[(x, bottom)].symbol(), " ");
+    hover(&mut app, &screen, screen.editor_text);
     render(&mut terminal, &mut app);
     assert_eq!(
         terminal.backend().buffer()[(x, bottom)].symbol(),
@@ -58,7 +64,7 @@ fn editor_scrollbar_tracks_wheel_and_caret_and_disappears_when_the_file_fits() -
 
     terminal.backend_mut().resize(90, 86);
     let resized = render(&mut terminal, &mut app);
-    assert_eq!(resized.editor_text.right(), resized.editor.right() - 1);
+    assert!(resized.editor_scroll.track.is_empty());
     assert_eq!(terminal.backend().buffer()[(x, y)].symbol(), " ");
     assert_eq!(app.active_tab().expect("the long file is open").top, 0);
     Ok(())

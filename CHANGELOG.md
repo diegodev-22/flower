@@ -39,6 +39,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   or by clicking and dragging their scrollbars.
 - The status bar shows the active file's detected syntax or, when no file is
   open, the languages inferred from the project root.
+- Resize the explorer by dragging its divider, and scroll horizontally when
+  file or folder names are too wide.
+- Settings → Editing controls visual line wrapping, enabled by default.
+  Turning it off makes long lines scroll horizontally without changing the file.
 
 ### Changed
 
@@ -52,6 +56,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Settings keeps descriptions and navigation instructions out of the menus
   and dialogs, with Esc shown on the Cancel and Close buttons.
 - The Settings menu uses the same compact row spacing as the File menu.
+- Editor and explorer scrollbars hide while navigating with the keyboard
+  and reappear when the mouse moves over the pane.
 - Syntax highlighting recognizes more formats, including TypeScript, TOML,
   and Dockerfiles, and detects scripts from recognized first lines.
 

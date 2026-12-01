@@ -23,6 +23,7 @@ impl App {
         match event {
             Event::Key(key) if key.kind != KeyEventKind::Release => {
                 self.scroll_drag = None;
+                self.pointer = None;
                 self.key(key, screen);
             }
             Event::Mouse(mouse) if mouse.kind == MouseEventKind::Moved => {
@@ -33,8 +34,16 @@ impl App {
                         .map(|tab| (tab.index, tab.close.contains(point)))
                 };
                 let previous = self.pointer.and_then(hover_target);
+                let panes = |point| {
+                    (
+                        screen.explorer.contains(point),
+                        screen.editor.contains(point),
+                        screen.pane_divider.contains(point),
+                    )
+                };
+                let previous_panes = self.pointer.map(panes).unwrap_or_default();
                 self.pointer = Some(point);
-                return previous != hover_target(point);
+                return previous != hover_target(point) || previous_panes != panes(point);
             }
             Event::Mouse(mouse) => self.mouse(mouse, screen),
             Event::Paste(text) => self.paste(&text),
@@ -117,7 +126,7 @@ impl App {
                 KeyCode::Right => general.step(true),
                 KeyCode::Enter => {
                     let preferences = general.preferences;
-                    self.apply_general(preferences);
+                    self.apply_preferences(preferences);
                 }
                 _ => {}
             },
@@ -126,6 +135,14 @@ impl App {
             {
                 general.switch_field(false);
             }
+            Overlay::Editing { wrap_lines } if key.modifiers.is_empty() => match key.code {
+                KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right => *wrap_lines = !*wrap_lines,
+                KeyCode::Enter => {
+                    let wrap_lines = *wrap_lines;
+                    self.apply_editing(wrap_lines);
+                }
+                _ => {}
+            },
             Overlay::Shortcuts { top } if key.modifiers.is_empty() => {
                 let page = usize::from(screen.shortcut_rows.height).max(1);
                 let last = shortcut_count().saturating_sub(page);
@@ -168,6 +185,29 @@ impl App {
             return;
         };
         let page = screen.editor_text.height.max(1) as isize;
+        let modifiers = key.modifiers - KeyModifiers::SHIFT;
+        let extend = key.modifiers.contains(KeyModifiers::SHIFT);
+        if tab.viewport.is_wrapped()
+            && (modifiers.is_empty() || modifiers == KeyModifiers::CONTROL)
+            && let Some(Movement::Rows(rows)) = movement(
+                key.code,
+                modifiers == KeyModifiers::CONTROL,
+                extend,
+                Some(page),
+            )
+        {
+            let (line, column) = tab.document.buffer.position();
+            let (row, column) = tab.viewport.caret(line, column);
+            let target = row
+                .saturating_add_signed(rows)
+                .min(tab.viewport.row_count - 1);
+            let visual = tab.viewport.row(target);
+            let buffer = &mut tab.document.buffer;
+            let preferred = buffer.visual_column(column);
+            buffer.move_to_visual_row(visual.line, visual.column(preferred), preferred, extend);
+            tab.reveal_cursor = true;
+            return;
+        }
         edit_text(&mut tab.document.buffer, key, Some(page));
         tab.reveal_cursor = true;
     }
@@ -320,7 +360,7 @@ impl App {
     fn mouse(&mut self, mouse: MouseEvent, screen: &Screen) {
         let point = Position::new(mouse.column, mouse.row);
         self.pointer = Some(point);
-        if !self.handle_scroll(mouse.kind, point, screen)
+        if !self.handle_scroll(mouse.kind, mouse.modifiers, point, screen)
             && mouse.kind == MouseEventKind::Down(MouseButton::Left)
         {
             self.click(point, screen, mouse.modifiers.contains(KeyModifiers::SHIFT));
@@ -353,7 +393,7 @@ impl App {
             Overlay::General(general) => {
                 if screen.accept.contains(point) {
                     let preferences = general.preferences;
-                    self.apply_general(preferences);
+                    self.apply_preferences(preferences);
                 } else if screen.cancel.contains(point) {
                     self.overlay = Overlay::None;
                 } else if let Some(target) = screen
@@ -367,6 +407,17 @@ impl App {
                     } else if target.next.contains(point) {
                         general.step(true);
                     }
+                }
+                return;
+            }
+            Overlay::Editing { wrap_lines } => {
+                if screen.accept.contains(point) {
+                    let wrap_lines = *wrap_lines;
+                    self.apply_editing(wrap_lines);
+                } else if screen.cancel.contains(point) {
+                    self.overlay = Overlay::None;
+                } else if screen.wrap_toggle.contains(point) {
+                    *wrap_lines = !*wrap_lines;
                 }
                 return;
             }
@@ -424,9 +475,11 @@ impl App {
             if screen.editor_text.contains(point)
                 && let Some(tab) = self.active_tab_mut()
             {
-                let row = tab.top + usize::from(point.y - screen.editor_text.y);
-                let column = tab.left + usize::from(point.x - screen.editor_text.x);
-                tab.document.buffer.move_to(row, column, extend);
+                let row = tab
+                    .viewport
+                    .row(tab.top + usize::from(point.y - screen.editor_text.y));
+                let column = row.column(tab.left + usize::from(point.x - screen.editor_text.x));
+                tab.document.buffer.move_to(row.line, column, extend);
                 tab.reveal_cursor = true;
             }
         }

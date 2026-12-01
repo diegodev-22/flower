@@ -5,6 +5,7 @@
 
 pub(crate) mod syntax;
 pub(crate) mod text;
+pub(crate) mod viewport;
 #[cfg(windows)]
 mod windows;
 

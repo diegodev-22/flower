@@ -117,7 +117,7 @@ fn colors_both_menus_and_their_dialogs_and_scrolls_grouped_shortcuts() -> io::Re
     for description in ["Language and appearance", "Browse shortcuts by task"] {
         assert!(!screen_contains(&terminal, description));
     }
-    assert_eq!(screen.menu_rows.len(), 2);
+    assert_eq!(screen.menu_rows.len(), 3);
     assert_eq!(screen.menu_rows[1].1.height, 1);
     assert_eq!(screen.menu_rows[0].1.bottom(), screen.menu_rows[1].1.y);
     click(&mut app, &screen, screen.menu_rows[1].1);
@@ -159,6 +159,7 @@ fn retries_an_unsaved_preference_without_losing_the_other_choice() -> io::Result
     let preferences = Preferences {
         language: Language::Spanish,
         border_color: BorderColor::Blue,
+        ..Preferences::default()
     };
 
     assert!(settings.apply(preferences).is_err());

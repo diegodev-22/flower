@@ -17,11 +17,22 @@ use directories::ProjectDirs;
 use crate::i18n::Language;
 pub(crate) use border_color::BorderColor;
 
-/// The editable choices shown in General settings.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The editable choices shown in Settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Preferences {
     pub(crate) language: Language,
     pub(crate) border_color: BorderColor,
+    pub(crate) wrap_lines: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            language: Language::default(),
+            border_color: BorderColor::default(),
+            wrap_lines: true,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -61,6 +72,10 @@ impl Settings {
         let preferences = Preferences {
             language,
             border_color,
+            wrap_lines: read_preference(&config_dir, "wrap-lines")
+                .as_deref()
+                .map(str::trim)
+                != Some("false"),
         };
         Self {
             preferences,
@@ -74,7 +89,7 @@ impl Settings {
     ///
     /// # Errors
     ///
-    /// Returns the first write error after attempting both preferences.
+    /// Returns the first write error after attempting the changed preferences.
     /// Unwritten choices still apply and are retried on the next Apply.
     pub(crate) fn apply(&mut self, preferences: Preferences) -> io::Result<()> {
         self.preferences = preferences;
@@ -90,7 +105,18 @@ impl Settings {
         } else {
             Ok(())
         };
-        language.and(border)
+        let wrap = if preferences.wrap_lines != self.saved_preferences.wrap_lines {
+            let value = if preferences.wrap_lines {
+                "true"
+            } else {
+                "false"
+            };
+            self.write_preference("wrap-lines", value)
+                .map(|()| self.saved_preferences.wrap_lines = preferences.wrap_lines)
+        } else {
+            Ok(())
+        };
+        language.and(border).and(wrap)
     }
 
     fn write_preference(&self, name: &str, value: &str) -> io::Result<()> {

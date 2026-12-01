@@ -35,6 +35,7 @@ pub(crate) struct TextBuffer {
     newline: &'static str,
     edited: bool,
     changed_from: Option<usize>,
+    revision: usize,
 }
 
 impl TextBuffer {
@@ -54,6 +55,7 @@ impl TextBuffer {
             newline,
             edited: false,
             changed_from: Some(0),
+            revision: 0,
         }
     }
 
@@ -96,6 +98,11 @@ impl TextBuffer {
         self.changed_from.take()
     }
 
+    /// Identifies edits independently of consumers of [`Self::take_change`].
+    pub(crate) fn revision(&self) -> usize {
+        self.revision
+    }
+
     /// Yields each line's starting byte and text without its line ending.
     ///
     /// A trailing newline contributes an empty final line so the cursor can
@@ -131,6 +138,22 @@ impl TextBuffer {
         self.update_selection(extend);
         self.cursor_byte = self.byte_at(row, column);
         self.preferred_column = None;
+    }
+
+    /// Keeps the desired column across visual rows with different lengths.
+    pub(crate) fn visual_column(&self, current: usize) -> usize {
+        self.preferred_column.unwrap_or(current)
+    }
+
+    pub(crate) fn move_to_visual_row(
+        &mut self,
+        row: usize,
+        column: usize,
+        preferred: usize,
+        extend: bool,
+    ) {
+        self.move_to(row, column, extend);
+        self.preferred_column = Some(preferred);
     }
 
     /// Applies navigation from the caret, keeping the original anchor with Shift.
@@ -348,6 +371,7 @@ impl TextBuffer {
         self.preferred_column = None;
         self.clear_selection();
         self.edited = true;
+        self.revision = self.revision.wrapping_add(1);
     }
 }
 
@@ -375,9 +399,21 @@ fn word_distance<'a>(graphemes: impl Iterator<Item = &'a str>) -> usize {
 
 /// Measures a line using the same tab and control-character rules as rendering.
 pub(crate) fn display_width(text: &str) -> usize {
-    text.graphemes(true).fold(0, |column, grapheme| {
+    display_width_from(text, 0)
+}
+
+/// Measures a fragment using the tab stops of its original logical line.
+pub(crate) fn display_width_from(text: &str, first_column: usize) -> usize {
+    if single_cell_ascii(text) {
+        return text.len();
+    }
+    text.graphemes(true).fold(first_column, |column, grapheme| {
         column + grapheme_width(grapheme, column)
-    })
+    }) - first_column
+}
+
+pub(super) fn single_cell_ascii(text: &str) -> bool {
+    text.bytes().all(|byte| (b' '..=b'~').contains(&byte))
 }
 
 /// Crops a display line without emitting terminal control characters.
@@ -385,20 +421,23 @@ pub(crate) fn display_width(text: &str) -> usize {
 /// A partially visible wide grapheme is replaced by spaces to preserve cell
 /// alignment. Tabs are expanded based on their original column.
 pub(crate) fn clip_line(text: &str, left: usize, width: usize) -> String {
-    visible_graphemes(text, left, width)
+    visible_graphemes(text, 0, left, width)
         .map(|(_, symbol)| symbol)
         .collect()
 }
 
-/// Yields renderable graphemes with their original byte offsets for styling.
+/// Yields renderable graphemes with byte offsets relative to the given fragment.
+///
+/// Column coordinates, including `left`, are relative to the logical line.
 pub(crate) fn visible_graphemes(
     text: &str,
+    first_column: usize,
     left: usize,
     width: usize,
 ) -> impl Iterator<Item = (usize, Cow<'_, str>)> {
     let right = left.saturating_add(width);
     text.grapheme_indices(true)
-        .scan(0, move |column, (offset, grapheme)| {
+        .scan(first_column, move |column, (offset, grapheme)| {
             if *column >= right || width == 0 {
                 return None;
             }
@@ -419,7 +458,7 @@ pub(crate) fn visible_graphemes(
         })
 }
 
-fn grapheme_width(grapheme: &str, column: usize) -> usize {
+pub(super) fn grapheme_width(grapheme: &str, column: usize) -> usize {
     if grapheme == "\t" {
         TAB_WIDTH - column % TAB_WIDTH
     } else {
