@@ -34,6 +34,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   command. Noria asks before discarding unsaved changes.
 - Choose and save a border color for the explorer and editor in General
   settings, with nine presets including gray, pink, green, red, blue, and purple.
+- A subtle vertical scrollbar shows the current position in long files.
 
 ### Changed
 
@@ -46,5 +47,6 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   The selected border color also applies to menus and dialogs.
 - Settings keeps descriptions and navigation instructions out of the menus
   and dialogs, with Esc shown on the Cancel and Close buttons.
+- The Settings menu uses the same compact row spacing as the File menu.
 
 [Unreleased]: https://github.com/diegodev-22/noria/compare/main...develop

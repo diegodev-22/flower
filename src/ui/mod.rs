@@ -14,7 +14,9 @@ use ratatui::{
     Frame,
     layout::{Constraint, Layout, Margin, Position, Rect},
     style::{Color, Modifier, Style},
-    widgets::{Block, BorderType, Clear, Paragraph},
+    widgets::{
+        Block, BorderType, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState,
+    },
 };
 
 use crate::{
@@ -38,6 +40,8 @@ const TEXT: Color = Color::Rgb(232, 232, 232);
 const MUTED: Color = Color::Rgb(170, 170, 170);
 const ACCENT: Color = Color::Rgb(218, 218, 218);
 const WARNING: Color = Color::Rgb(245, 192, 101);
+const SCROLL_THUMB: Color = Color::Rgb(130, 130, 130);
+const SCROLL_TRACK: Color = Color::Rgb(74, 74, 74);
 
 /// The visible targets for mouse input; hidden targets have empty rectangles.
 #[derive(Default)]
@@ -303,16 +307,36 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let total = tab.document.buffer.line_count();
     let digits = total.ilog10() as u16 + 1;
     let gutter = (digits + 2).min(inner.width.saturating_sub(1));
+    let text_width = inner.width.saturating_sub(gutter);
+    let text_height = inner.height.saturating_sub(1);
+    let height = usize::from(text_height);
+    let last = total.saturating_sub(height.max(1));
+    let show_scrollbar = last > 0 && text_height >= 2 && text_width >= 3;
+    // Keep one blank cell between the scrollbar and the panel's right border.
+    let scrollbar_space = if show_scrollbar { 2 } else { 0 };
     screen.editor_text = Rect::new(
         inner.x + gutter,
         inner.y.saturating_add(1),
-        inner.width.saturating_sub(gutter),
-        inner.height.saturating_sub(1),
+        text_width - scrollbar_space,
+        text_height,
     );
     let text_area = screen.editor_text;
-    let height = usize::from(text_area.height);
     let width = usize::from(text_area.width);
+    if height > 0 {
+        // A resized viewport or a shorter file may expose more of the buffer.
+        tab.top = tab.top.min(last);
+    }
     tab.prepare_view(height, width);
+    if show_scrollbar {
+        vertical_scrollbar(
+            frame,
+            Rect::new(text_area.right(), text_area.y, 1, text_height),
+            tab.top,
+            last,
+            TERMINAL_STYLE.fg(SCROLL_THUMB),
+            TERMINAL_STYLE.fg(SCROLL_TRACK),
+        );
+    }
     let syntax = tab.syntax.as_mut().filter(|_| height > 0 && width > 0);
     let syntax = syntax.and_then(|syntax| {
         syntax
@@ -396,6 +420,28 @@ fn popup(frame: &mut Frame<'_>, area: Rect, title: &str, border: Color) -> Rect 
 
 fn popup_content(area: Rect) -> Rect {
     area.inner(Margin::new(if area.width >= 32 { 2 } else { 0 }, 0))
+}
+
+/// Renders a vertical scrollbar without arrow buttons.
+///
+/// `top` and `last` are zero-based viewport origins, measured in rows.
+fn vertical_scrollbar(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    top: usize,
+    last: usize,
+    thumb: Style,
+    track: Style,
+) {
+    let bar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
+        .begin_symbol(None)
+        .end_symbol(None)
+        .thumb_style(thumb)
+        .track_style(track);
+    let mut state = ScrollbarState::new(last + 1)
+        .position(top)
+        .viewport_content_length(usize::from(area.height));
+    frame.render_stateful_widget(bar, area, &mut state);
 }
 
 fn buttons(frame: &mut Frame<'_>, area: Rect, accept: &str, cancel: &str, screen: &mut Screen) {

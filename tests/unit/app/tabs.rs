@@ -3,12 +3,66 @@
 use std::{fs, io, path::Path};
 
 use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
-use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+use ratatui::{
+    Terminal, backend::TestBackend, layout::Rect, style::Color, symbols::scrollbar::DOUBLE_VERTICAL,
+};
 
 use super::{
     App, Command, DiscardAction, Menu, MenuItem, Overlay, Screen, Settings, click, key,
     menu_target, render, screen_contains,
 };
+
+#[test]
+fn editor_scrollbar_tracks_wheel_and_caret_and_disappears_when_the_file_fits() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("long.txt");
+    fs::write(&path, "line\n".repeat(79) + "last line")?;
+    let mut app = App::new(folder.path().to_path_buf());
+    app.open_startup_path(&path);
+    let mut terminal = Terminal::new(TestBackend::new(90, 20)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    let x = screen.editor_text.right();
+    let y = screen.editor_text.y;
+    let bottom = screen.editor_text.bottom() - 1;
+    let buffer = terminal.backend().buffer();
+    assert_eq!(x + 2, screen.editor.right() - 1);
+    assert_eq!(buffer[(x, y)].symbol(), DOUBLE_VERTICAL.thumb);
+    assert_eq!(buffer[(x, bottom)].symbol(), DOUBLE_VERTICAL.track);
+    assert_eq!(buffer[(x, y)].bg, Color::Reset);
+    assert_eq!(buffer[(x, bottom)].bg, Color::Reset);
+    assert_eq!(buffer[(x + 1, y)].symbol(), " ");
+
+    for _ in 0..4 {
+        app.handle(
+            Event::Mouse(MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: x,
+                row: y,
+                modifiers: KeyModifiers::NONE,
+            }),
+            &screen,
+        );
+    }
+    let screen = render(&mut terminal, &mut app);
+    assert_eq!(
+        terminal.backend().buffer()[(x, y)].symbol(),
+        DOUBLE_VERTICAL.track
+    );
+
+    key(&mut app, &screen, KeyCode::End, KeyModifiers::CONTROL);
+    render(&mut terminal, &mut app);
+    assert_eq!(
+        terminal.backend().buffer()[(x, bottom)].symbol(),
+        DOUBLE_VERTICAL.thumb
+    );
+
+    terminal.backend_mut().resize(90, 86);
+    let resized = render(&mut terminal, &mut app);
+    assert_eq!(resized.editor_text.right(), resized.editor.right() - 1);
+    assert_eq!(terminal.backend().buffer()[(x, y)].symbol(), " ");
+    assert_eq!(app.active_tab().expect("the long file is open").top, 0);
+    Ok(())
+}
 
 #[test]
 fn closes_tabs_by_mouse_and_keyboard_and_tracks_the_current_path() -> io::Result<()> {

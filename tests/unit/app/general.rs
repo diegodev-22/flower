@@ -119,6 +119,7 @@ fn colors_both_menus_and_their_dialogs_and_scrolls_grouped_shortcuts() -> io::Re
     }
     assert_eq!(screen.menu_rows.len(), 2);
     assert_eq!(screen.menu_rows[1].1.height, 1);
+    assert_eq!(screen.menu_rows[0].1.bottom(), screen.menu_rows[1].1.y);
     click(&mut app, &screen, screen.menu_rows[1].1);
 
     let screen = render(&mut terminal, &mut app);

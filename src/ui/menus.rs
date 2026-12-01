@@ -17,9 +17,7 @@ use crate::{
     i18n::Language,
 };
 
-use super::{
-    ACCENT, INK, PANE, Screen, TERMINAL_STYLE, TEXT, label, popup, popup_content, row, style,
-};
+use super::{ACCENT, INK, PANE, Screen, TERMINAL_STYLE, TEXT, label, popup, row, style};
 
 pub(super) fn bar(
     frame: &mut Frame<'_>,
@@ -72,11 +70,7 @@ pub(super) fn dropdown(
 ) {
     let bounds = frame.area();
     let items = menu.items();
-    let (width, height) = match menu {
-        Menu::File => (42, items.len() as u16 + 2),
-        Menu::Settings => (34, 7),
-    };
-    let width = bounds.width.min(width);
+    let width = bounds.width.min(if menu == Menu::File { 42 } else { 34 });
     let x = screen
         .menu_buttons
         .iter()
@@ -87,18 +81,13 @@ pub(super) fn dropdown(
         x,
         bounds.y.saturating_add(1),
         width,
-        bounds.height.saturating_sub(1).min(height),
+        bounds.height.saturating_sub(1).min(items.len() as u16 + 2),
     );
     let inner = popup(frame, area, &language.text(menu.label()), border);
-    let (inner, height, stride, offset) = if menu == Menu::Settings && inner.height >= 5 {
-        (popup_content(inner), items.len(), 2, 1)
-    } else {
-        (inner, usize::from(inner.height), 1, 0)
-    };
+    let height = usize::from(inner.height);
     let start = (selected + 1).saturating_sub(height);
     for (index, &item) in items.iter().enumerate().skip(start).take(height) {
-        let line = ((index - start) * stride + offset) as u16;
-        let target = row(inner, line);
+        let target = row(inner, (index - start) as u16);
         let (title, shortcut) = item.details();
         let suffix = if matches!(
             item,

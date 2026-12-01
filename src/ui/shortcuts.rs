@@ -6,7 +6,6 @@ use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
     style::{Color, Modifier},
-    widgets::{Scrollbar, ScrollbarOrientation, ScrollbarState},
 };
 
 use crate::{
@@ -15,7 +14,10 @@ use crate::{
     i18n::Language,
 };
 
-use super::{ACCENT, BAR, INK, MUTED, PANE, Screen, TEXT, label, row, settings_dialog, style};
+use super::{
+    ACCENT, BAR, INK, MUTED, PANE, Screen, TEXT, label, row, settings_dialog, style,
+    vertical_scrollbar,
+};
 
 pub(super) fn draw(
     frame: &mut Frame<'_>,
@@ -73,15 +75,14 @@ pub(super) fn draw(
     }
 
     if has_scrollbar {
-        let bar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
-            .begin_symbol(None)
-            .end_symbol(None)
-            .thumb_style(style(border, PANE))
-            .track_style(style(MUTED, PANE));
-        let mut state = ScrollbarState::new(last + 1)
-            .position(*top)
-            .viewport_content_length(page);
-        frame.render_stateful_widget(bar, track, &mut state);
+        vertical_scrollbar(
+            frame,
+            track,
+            *top,
+            last,
+            style(border, PANE),
+            style(MUTED, PANE),
+        );
     }
     draw_footer(frame, footer, language, screen);
 }
