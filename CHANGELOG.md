@@ -29,5 +29,60 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - A Settings menu with a scrollable keyboard shortcut reference and a General
   section for switching the interface between English and Spanish. The language
   preference is remembered across sessions.
+- Automatically reopen the last project folder when starting without a path.
+- Close individual tabs with the mouse or keyboard, or close all tabs in one
+  command. Noria asks before discarding unsaved changes.
+- Choose and save a border color for the explorer and editor in General
+  settings, with nine presets including gray, pink, green, red, blue, and purple.
+- A subtle vertical scrollbar shows the current position in long files.
+- Scroll the editor, explorer, and keyboard shortcut list with the mouse wheel
+  or by clicking and dragging their scrollbars.
+- The status bar shows the active file's detected syntax or, when no file is
+  open, the languages inferred from the project root.
+- Resize the explorer by dragging its divider, and scroll horizontally when
+  file or folder names are too wide.
+- Remember the explorer width between sessions.
+- Settings → Editing controls visual line wrapping, enabled by default.
+  Turning it off makes long lines scroll horizontally without changing the file.
+- Select code by dragging the mouse across the editor. The selection stays
+  after release, and holding the pointer beyond the text area scrolls it.
+- Undo and redo edits per tab with `Ctrl+Z`, `Ctrl+Y`, or `Ctrl+Shift+Z`.
+  Delete by word with `Ctrl+Backspace` or `Ctrl+Delete`.
+- Run interactive shells inside a resizable terminal panel below the editor.
+  Switch sessions from the right-hand list, split a group side by side, or
+  close sessions to stop their processes.
+- Use the resizable Git panel below the explorer to review changes and diffs,
+  stage files, read commit history, commit, manage branches, and publish or
+  synchronize with a remote. GitHub CLI integration adds account sign-in and
+  browser actions for repositories and pull requests.
+
+### Changed
+
+- The top bar shows **Noria** at the right, and the bottom bar shows the path
+  of the active file or project folder.
+- The tab close button has its own background and highlights on hover.
+- The default System theme inherits the terminal background, including its
+  color and transparency.
+- Settings uses roomier layouts and groups keyboard shortcuts by task.
+  The selected border color also applies to menus and dialogs.
+- Settings keeps descriptions and navigation instructions out of the menus
+  and dialogs, with Esc shown on the Cancel and Close buttons.
+- The Settings menu uses the same compact row spacing as the File menu.
+- Editor and explorer scrollbars hide while navigating with the keyboard
+  and reappear when the mouse moves over the pane.
+- Horizontal scrollbars use thinner strokes in the editor and explorer.
+- Typing updates the display before syntax highlighting, and wrapping
+  recalculates only edited lines when the viewport width stays the same.
+- Existing syntax colors remain visible while updated highlighting is prepared.
+- Long paths in the status bar are shortened so they do not crowd file details.
+- Hovering over the explorer divider shows a resize pointer in compatible
+  terminals and a double-headed arrow on the divider in Windows Terminal.
+- Syntax highlighting recognizes more formats, including TypeScript, TOML,
+  and Dockerfiles, and detects scripts from recognized first lines.
+
+### Fixed
+
+- Wrapped lines keep the original line's indentation for their continuations
+  without adding spaces to the document.
 
 [Unreleased]: https://github.com/diegodev-22/noria/compare/main...develop

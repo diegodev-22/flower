@@ -3,8 +3,10 @@
 //! Files must be UTF-8 text. Existing line endings are stored verbatim, and
 //! each document remembers which line ending to insert when typing.
 
+mod history;
 pub(crate) mod syntax;
 pub(crate) mod text;
+pub(crate) mod viewport;
 #[cfg(windows)]
 mod windows;
 

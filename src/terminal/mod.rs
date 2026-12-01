@@ -3,8 +3,10 @@
 //! A session guard records each attempted setup step. Cleanup still runs if
 //! a later setup step, input read, or render fails.
 
+pub(crate) mod console;
+
 use std::{
-    io::{self, IsTerminal, Stdout},
+    io::{self, Stdout, Write},
     time::{Duration, Instant},
 };
 
@@ -12,10 +14,7 @@ use std::{
 use crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
 use crossterm::{
     cursor::Show,
-    event::{
-        self, DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture,
-        Event, MouseEventKind,
-    },
+    event::{self, DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture},
     execute,
     terminal::{
         EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -27,43 +26,93 @@ use ratatui::{Terminal, backend::CrosstermBackend};
 use crate::{app::App, ui};
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
+const EDIT_IDLE: Duration = Duration::from_millis(45);
+const HIGHLIGHT_SLICE: Duration = Duration::from_millis(4);
+const HIGHLIGHT_INTERVAL: Duration = Duration::from_millis(12);
+const SELECTION_SCROLL_INTERVAL: Duration = Duration::from_millis(45);
+const PANEL_POLL_INTERVAL: Duration = Duration::from_millis(20);
 
 /// Runs the editor in a real terminal and restores the shell before returning.
 pub(crate) fn run(app: &mut App) -> io::Result<()> {
     let mut stdout = io::stdout();
-    if !io::stdin().is_terminal() || !stdout.is_terminal() {
-        return Err(io::Error::other(
-            app.language().text("cli-interactive").into_owned(),
-        ));
-    }
-
-    let mut session = Session::default();
+    let mut session = Session {
+        // Older Ghostty releases need the explicit default shape to reset it.
+        pointer_reset: match std::env::var("TERM").as_deref() {
+            Ok("xterm-ghostty") => Some("\x1b]22;default\x1b\\"),
+            Ok("xterm-kitty" | "foot" | "foot-extra") => Some("\x1b]22;\x1b\\"),
+            _ => None,
+        },
+        ..Session::default()
+    };
     session.enter(&mut stdout)?;
-    let result = drive(app, stdout);
+    let result = drive(app, stdout, &mut session);
     result.and(session.restore())
 }
 
-fn drive(app: &mut App, stdout: Stdout) -> io::Result<()> {
+fn drive(app: &mut App, stdout: Stdout, session: &mut Session) -> io::Result<()> {
     let mut terminal = Terminal::new(CrosstermBackend::new(stdout))?;
     let mut next_refresh = Instant::now() + REFRESH_INTERVAL;
+    let mut next_highlight = Instant::now();
+    let mut selection_scroll = None;
     let mut screen = ui::Screen::default();
     let mut redraw = true;
     while !app.should_exit {
-        if Instant::now() >= next_refresh {
+        let now = Instant::now();
+        redraw |= app.consoles.drain() | app.poll_source_control();
+        if now >= next_refresh {
             app.refresh();
             next_refresh = Instant::now() + REFRESH_INTERVAL;
             redraw = true;
         }
-        if redraw {
-            terminal.draw(|frame| screen = ui::draw(frame, app))?;
+        if selection_scroll.is_some_and(|deadline| now >= deadline) {
+            redraw |= app.scroll_text_selection(&screen);
+            selection_scroll = Some(now + SELECTION_SCROLL_INTERVAL);
+        }
+        let highlight_ready = now >= next_highlight;
+        if redraw || (screen.pending_highlight && highlight_ready) {
+            let budget = if highlight_ready {
+                HIGHLIGHT_SLICE
+            } else {
+                Duration::ZERO
+            };
+            terminal.draw(|frame| {
+                screen = ui::draw(frame, app, session.pointer_reset.is_none(), Some(budget));
+            })?;
+            session.set_resize_pointer(terminal.backend_mut(), screen.resize_pointer)?;
+            if highlight_ready {
+                next_highlight = Instant::now() + HIGHLIGHT_INTERVAL;
+            }
             redraw = false;
         }
-        if event::poll(next_refresh.saturating_duration_since(Instant::now()))? {
-            let input = event::read()?;
-            // Mouse reporting includes motion even when no control is active.
-            if !matches!(&input, Event::Mouse(mouse) if mouse.kind == MouseEventKind::Moved) {
-                app.handle(input, &screen);
-                redraw = true;
+        if app.selection_edge(&screen).is_some() {
+            selection_scroll.get_or_insert_with(|| Instant::now() + SELECTION_SCROLL_INTERVAL);
+        } else {
+            selection_scroll = None;
+        }
+        let deadline = [
+            Some(next_refresh),
+            screen.pending_highlight.then_some(next_highlight),
+            selection_scroll,
+            (!app.consoles.sessions.is_empty() || app.git.needs_poll())
+                .then(|| now + PANEL_POLL_INTERVAL),
+        ]
+        .into_iter()
+        .flatten()
+        .fold(next_refresh, Instant::min);
+        if event::poll(deadline.saturating_duration_since(Instant::now()))? {
+            let previous = app
+                .active
+                .zip(app.active_tab().map(|tab| tab.document.buffer.revision()));
+            redraw = app.handle(event::read()?, &screen);
+            if let Some((index, revision)) = previous
+                && app.active == Some(index)
+                && app
+                    .active_tab()
+                    .is_some_and(|tab| tab.document.buffer.revision() != revision)
+            {
+                // Draw the edit first. Wait for a pause before parsing or polling the disk.
+                next_highlight = Instant::now() + EDIT_IDLE;
+                next_refresh = next_refresh.max(next_highlight);
             }
         }
     }
@@ -76,6 +125,8 @@ struct Session {
     mouse: bool,
     raw: bool,
     focus: bool,
+    pointer_reset: Option<&'static str>,
+    resize_pointer: bool,
     #[cfg(not(windows))]
     paste: bool,
 }
@@ -105,10 +156,28 @@ impl Session {
         Ok(())
     }
 
+    /// Sends OSC 22 only when a compatible terminal needs a different pointer.
+    fn set_resize_pointer(&mut self, output: &mut impl Write, resize: bool) -> io::Result<()> {
+        let Some(reset) = self.pointer_reset.filter(|_| self.resize_pointer != resize) else {
+            return Ok(());
+        };
+        let sequence = if resize {
+            "\x1b]22;ew-resize\x1b\\"
+        } else {
+            reset
+        };
+        // Record the change before enabling it so a failed write still triggers cleanup.
+        self.resize_pointer |= resize;
+        output.write_all(sequence.as_bytes())?;
+        output.flush()?;
+        self.resize_pointer = resize;
+        Ok(())
+    }
+
     /// Attempts every cleanup step, returning the first error if any fail.
     fn restore(&mut self) -> io::Result<()> {
         let mut stdout = io::stdout();
-        let mut result = Ok(());
+        let mut result = self.set_resize_pointer(&mut stdout, false);
         #[cfg(not(windows))]
         if std::mem::take(&mut self.paste) {
             result = result.and(execute!(stdout, DisableBracketedPaste));

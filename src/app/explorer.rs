@@ -9,7 +9,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::editor::{SAVE_PREFIX, SAVE_SUFFIX};
+use crate::editor::{SAVE_PREFIX, SAVE_SUFFIX, text::display_width};
+
+use super::{file_name, project};
 
 /// A file or directory in the flattened tree, with its indentation level.
 pub(crate) struct Entry {
@@ -19,13 +21,28 @@ pub(crate) struct Entry {
     pub(crate) expanded: bool,
 }
 
+impl Entry {
+    pub(crate) fn label(&self) -> String {
+        let indent = " ".repeat(self.depth.saturating_mul(2));
+        let marker = match (self.directory, self.expanded) {
+            (true, true) => "v ",
+            (true, false) => "> ",
+            (false, _) => "  ",
+        };
+        format!(" {indent}{marker}{}", file_name(&self.path))
+    }
+}
+
 /// Holds the root, persisted expansion choices, and keyboard selection.
 pub(crate) struct Explorer {
     pub(crate) root: PathBuf,
     pub(crate) selected: usize,
     pub(crate) top: usize,
+    pub(crate) left: usize,
+    pub(crate) content_width: usize,
     pub(crate) reveal_selection: bool,
     pub(crate) rows: Vec<Entry>,
+    pub(crate) languages: Vec<&'static str>,
     expanded: HashSet<PathBuf>,
 }
 
@@ -36,8 +53,11 @@ impl Explorer {
             root,
             selected: 0,
             top: 0,
+            left: 0,
+            content_width: 0,
             reveal_selection: true,
             rows: Vec::new(),
+            languages: Vec::new(),
             expanded: HashSet::new(),
         };
         explorer.refresh()?;
@@ -47,6 +67,12 @@ impl Explorer {
     /// Rebuilds the visible tree without following symlinks or junctions.
     pub(super) fn refresh(&mut self) -> io::Result<()> {
         let mut pending = children(&self.root, 0, &self.expanded)?;
+        self.languages = project::languages(
+            pending
+                .iter()
+                .filter(|entry| !entry.directory)
+                .map(|entry| entry.path.as_path()),
+        );
         let mut rows = Vec::new();
         let mut expanded = HashSet::new();
         while let Some(mut entry) = pending.pop() {
@@ -69,14 +95,20 @@ impl Explorer {
             .unwrap_or_else(|| self.selected.min(rows.len().saturating_sub(1)));
         self.reveal_selection |= selected != self.selected;
         self.selected = selected;
+        self.content_width = rows
+            .iter()
+            .map(|entry| display_width(&entry.label()))
+            .max()
+            .unwrap_or(0);
         self.rows = rows;
         self.expanded = expanded;
         self.top = self.top.min(self.rows.len().saturating_sub(1));
         Ok(())
     }
 
-    /// Makes the selected row visible after keyboard navigation or a resize.
+    /// Clamps the viewport and reveals the selection after keyboard navigation.
     pub(crate) fn prepare_view(&mut self, height: usize) {
+        self.top = self.top.min(self.rows.len().saturating_sub(height.max(1)));
         if self.reveal_selection && height > 0 {
             self.top = self.top.min(self.selected);
             if self.selected - self.top >= height {

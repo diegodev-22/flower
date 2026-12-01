@@ -4,9 +4,14 @@
 //! Invoking a command through a shortcut, menu, or mouse uses the same code.
 
 mod clipboard;
+mod consoles;
 mod explorer;
+mod general;
 mod input;
 mod menu;
+mod project;
+mod scroll;
+mod source_control;
 #[cfg(test)]
 #[path = "../../tests/unit/app.rs"]
 mod tests;
@@ -16,20 +21,27 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use ratatui::layout::Position;
+
 use crate::{
-    editor::{DiskChange, Document, syntax::SyntaxHighlight, text::TextBuffer},
+    editor::{DiskChange, Document, syntax::SyntaxHighlight, text::TextBuffer, viewport::Viewport},
     i18n::{Language, Message},
-    settings::Settings,
+    settings::{Preferences, Settings},
 };
 use clipboard::Clipboard;
+pub(crate) use consoles::{ConsoleAction, Consoles};
 use explorer::Explorer;
-pub(crate) use menu::{Menu, MenuItem, shortcut_count, shortcuts};
+pub(crate) use general::{General, GeneralField};
+pub(crate) use menu::{Menu, MenuItem, ShortcutRow, shortcut_count, shortcuts};
+pub(crate) use source_control::{GitAction, GitDialog, Repository};
 
 /// Controls which pane receives unmodified keys and shows a focused border.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Focus {
     Explorer,
     Editor,
+    Terminal,
+    Git,
 }
 
 /// Commands that operate on the workspace or editor tabs.
@@ -39,6 +51,8 @@ pub(crate) enum Command {
     OpenFile,
     Save,
     SaveAll,
+    CloseTab,
+    CloseAllTabs,
     Quit,
 }
 
@@ -49,6 +63,8 @@ impl Command {
             Self::OpenFile => ("command-open-file", "Ctrl+O"),
             Self::Save => ("command-save", "Ctrl+S"),
             Self::SaveAll => ("command-save-all", "Ctrl+Shift+S"),
+            Self::CloseTab => ("command-close-tab", "Ctrl+W"),
+            Self::CloseAllTabs => ("command-close-all-tabs", "Ctrl+Shift+F4"),
             Self::Quit => ("command-quit", "Ctrl+Q"),
         }
     }
@@ -61,18 +77,28 @@ pub(crate) enum Overlay {
         menu: Menu,
         selected: usize,
     },
-    General {
-        language: Language,
+    General(General),
+    Editing {
+        wrap_lines: bool,
     },
     Shortcuts {
         top: usize,
     },
     OpenPath {
         command: Command,
-        input: TextBuffer,
+        input: Box<TextBuffer>,
         left: usize,
     },
-    ConfirmQuit,
+    ConfirmDiscard(DiscardAction),
+    Git(Box<GitDialog>),
+}
+
+/// The operation pending confirmation when it would discard unsaved edits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DiscardAction {
+    Quit,
+    CloseTab(usize),
+    CloseAllTabs,
 }
 
 /// Stores independent scroll and cursor state for each open document.
@@ -82,6 +108,7 @@ pub(crate) struct Tab {
     pub(crate) top: usize,
     pub(crate) left: usize,
     pub(crate) reveal_cursor: bool,
+    pub(crate) viewport: Viewport,
 }
 
 impl Tab {
@@ -91,8 +118,13 @@ impl Tab {
             return;
         }
         let (row, column) = self.document.buffer.position();
+        let (row, column) = self.viewport.caret(row, column);
         self.top = reveal(self.top, row, height);
-        self.left = reveal(self.left, column, width);
+        self.left = if self.viewport.is_wrapped() {
+            0
+        } else {
+            reveal(self.left, column, width)
+        };
         self.reveal_cursor = false;
     }
 }
@@ -115,12 +147,18 @@ pub(crate) struct App {
     pub(crate) active: Option<usize>,
     pub(crate) focus: Focus,
     pub(crate) overlay: Overlay,
-    pub(crate) status: Message,
+    pub(crate) status: Option<Message>,
+    pub(crate) pointer: Option<Position>,
+    pub(crate) explorer_width: Option<u16>,
+    pub(crate) consoles: Consoles,
+    pub(crate) git: source_control::SourceControl,
+    scroll_drag: Option<scroll::ScrollDrag>,
+    selecting_text: bool,
     pub(crate) should_exit: bool,
 }
 
 impl App {
-    pub(crate) fn new(cwd: PathBuf) -> Self {
+    fn new(cwd: PathBuf) -> Self {
         Self {
             cwd,
             clipboard: Clipboard::default(),
@@ -130,38 +168,85 @@ impl App {
             active: None,
             focus: Focus::Editor,
             overlay: Overlay::None,
-            status: Message::new("status-start"),
+            status: None,
+            pointer: None,
+            explorer_width: None,
+            consoles: Consoles::default(),
+            git: source_control::SourceControl::default(),
+            scroll_drag: None,
+            selecting_text: false,
             should_exit: false,
         }
     }
 
+    /// Opens the explicit startup path or restores the last project if omitted.
+    pub(crate) fn start(cwd: PathBuf, settings: Settings, path: Option<&Path>) -> Self {
+        let mut app = Self::new(cwd);
+        app.explorer_width = settings.explorer_width;
+        app.settings = settings;
+        if let Some(path) = path {
+            app.open_startup_path(path);
+        } else {
+            app.restore_project();
+        }
+        app
+    }
+
     pub(crate) fn language(&self) -> Language {
-        self.settings.language
+        self.settings.preferences.language
+    }
+
+    /// Returns the active file's path, or the project root when no file is open.
+    pub(crate) fn current_path(&self) -> Option<&Path> {
+        self.active_tab()
+            .map(|tab| tab.document.path.as_path())
+            .or_else(|| {
+                self.explorer
+                    .as_ref()
+                    .map(|explorer| explorer.root.as_path())
+            })
     }
 
     fn choose_menu_item(&mut self, item: MenuItem) {
         match item {
             MenuItem::File(command) => self.command(command),
             MenuItem::General => {
-                self.overlay = Overlay::General {
-                    language: self.language(),
-                }
+                self.overlay = Overlay::General(General::new(self.settings.preferences));
             }
             MenuItem::Shortcuts => self.overlay = Overlay::Shortcuts { top: 0 },
+            MenuItem::Editing => {
+                self.overlay = Overlay::Editing {
+                    wrap_lines: self.settings.preferences.wrap_lines,
+                };
+            }
+            MenuItem::Terminal(action) => self.console_action(action),
+            MenuItem::Git(action) => self.git_action(action),
         }
     }
 
     /// Applies the preference even if the user config directory is unavailable.
-    fn apply_language(&mut self, language: Language) {
-        self.status = match self.settings.set_language(language) {
-            Ok(()) => Message::new("status-language-saved"),
-            Err(error) => Message::error("status-language-not-saved", error),
-        };
+    fn apply_preferences(&mut self, preferences: Preferences) {
+        if self.settings.preferences.wrap_lines != preferences.wrap_lines {
+            for tab in &mut self.tabs {
+                tab.reveal_cursor = true;
+            }
+        }
+        self.status = Some(match self.settings.apply(preferences) {
+            Ok(()) => Message::new("status-settings-saved"),
+            Err(error) => Message::error("status-settings-not-saved", error),
+        });
         self.overlay = Overlay::None;
     }
 
+    fn apply_editing(&mut self, wrap_lines: bool) {
+        self.apply_preferences(Preferences {
+            wrap_lines,
+            ..self.settings.preferences
+        });
+    }
+
     /// Accepts the same paths as the File menu, including non-Unicode paths.
-    pub(crate) fn open_startup_path(&mut self, path: &Path) {
+    fn open_startup_path(&mut self, path: &Path) {
         let result = self.resolve(path).and_then(|path| {
             if path.is_dir() {
                 self.open_folder(path)
@@ -170,8 +255,23 @@ impl App {
             }
         });
         if let Err(error) = result {
-            self.status = Message::error("status-open-startup-error", error)
-                .with("path", path.display().to_string());
+            self.status = Some(
+                Message::error("status-open-startup-error", error)
+                    .with("path", path.display().to_string()),
+            );
+        }
+    }
+
+    /// Attempts to reopen the saved folder without rewriting the saved state.
+    fn restore_project(&mut self) {
+        let Some(path) = self.settings.last_project() else {
+            return;
+        };
+        match path.canonicalize().and_then(Explorer::open) {
+            Ok(explorer) => self.show_workspace(explorer),
+            Err(error) => {
+                self.status = Some(Message::error("status-project-restore-error", error));
+            }
         }
     }
 
@@ -192,6 +292,7 @@ impl App {
             let _ = explorer.refresh();
         }
         self.refresh_active();
+        self.refresh_source_control(false);
     }
 
     fn refresh_active(&mut self) {
@@ -201,11 +302,15 @@ impl App {
         let already_conflicted = tab.document.disk_conflict;
         match tab.document.refresh() {
             DiskChange::Reloaded => {
+                tab.viewport = Viewport::default();
+                tab.syntax =
+                    SyntaxHighlight::for_file(&tab.document.path, tab.document.buffer.as_str());
                 tab.reveal_cursor = true;
-                self.status = Message::new("status-reloaded");
+                self.selecting_text = false;
+                self.status = Some(Message::new("status-reloaded"));
             }
             DiskChange::Conflict if !already_conflicted => {
-                self.status = Message::new("status-disk-conflict");
+                self.status = Some(Message::new("status-disk-conflict"));
             }
             _ => {}
         }
@@ -213,10 +318,15 @@ impl App {
 
     /// Selects an existing tab and checks for changes made while it was hidden.
     fn activate(&mut self, index: usize) {
+        if self.active != Some(index) {
+            self.status = None;
+        }
         self.active = Some(index);
         self.focus = Focus::Editor;
+        self.tabs[index].document.buffer.break_typing();
         self.tabs[index].reveal_cursor = true;
         self.refresh_active();
+        self.refresh_source_control(false);
     }
 
     fn command(&mut self, command: Command) {
@@ -225,20 +335,74 @@ impl App {
             Command::OpenFolder | Command::OpenFile => {
                 self.overlay = Overlay::OpenPath {
                     command,
-                    input: TextBuffer::new(String::new()),
+                    input: Box::new(TextBuffer::new(String::new())),
                     left: 0,
                 };
             }
             Command::Save => self.save_active(),
             Command::SaveAll => self.save_all(),
-            Command::Quit => {
-                if self.tabs.iter().any(|tab| tab.document.is_dirty()) {
-                    self.overlay = Overlay::ConfirmQuit;
-                } else {
-                    self.should_exit = true;
+            Command::CloseTab => {
+                if let Some(index) = self.active {
+                    self.request_discard(DiscardAction::CloseTab(index));
                 }
             }
+            Command::CloseAllTabs => self.request_discard(DiscardAction::CloseAllTabs),
+            Command::Quit if self.git.busy() => self.status = Some(Message::new("git-working")),
+            Command::Quit => self.request_discard(DiscardAction::Quit),
         }
+    }
+
+    /// Asks before discarding any dirty buffer targeted by the operation.
+    fn request_discard(&mut self, action: DiscardAction) {
+        let affected = match action {
+            DiscardAction::CloseTab(index) => &self.tabs[index..=index],
+            DiscardAction::CloseAllTabs | DiscardAction::Quit => &self.tabs,
+        };
+        if affected.iter().any(|tab| tab.document.is_dirty()) {
+            self.overlay = Overlay::ConfirmDiscard(action);
+        } else {
+            self.discard(action);
+        }
+    }
+
+    fn discard(&mut self, action: DiscardAction) {
+        self.overlay = Overlay::None;
+        match action {
+            DiscardAction::Quit => self.should_exit = true,
+            DiscardAction::CloseTab(index) => self.close_tab(index),
+            DiscardAction::CloseAllTabs if !self.tabs.is_empty() => {
+                self.tabs.clear();
+                self.clear_active_tab();
+            }
+            DiscardAction::CloseAllTabs => {}
+        }
+    }
+
+    /// Keeps the active document when closing a background tab. If the active
+    /// tab closes, selects its right neighbor, or the last remaining tab.
+    fn close_tab(&mut self, index: usize) {
+        self.tabs.remove(index);
+        match self.active {
+            Some(active) if index < active => self.active = Some(active - 1),
+            Some(active) if index == active => {
+                self.clear_active_tab();
+                if !self.tabs.is_empty() {
+                    self.activate(index.min(self.tabs.len() - 1));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn clear_active_tab(&mut self) {
+        self.active = None;
+        self.status = None;
+        self.focus = if self.explorer.is_some() {
+            Focus::Explorer
+        } else {
+            Focus::Editor
+        };
+        self.refresh_source_control(false);
     }
 
     /// Resolves relative paths from the open workspace or the launch directory.
@@ -257,7 +421,7 @@ impl App {
             .and_then(|text| text.strip_suffix('"'))
             .unwrap_or(raw);
         if path.is_empty() {
-            self.status = Message::new("status-enter-path");
+            self.status = Some(Message::new("status-enter-path"));
             return false;
         }
         let result = self
@@ -268,7 +432,7 @@ impl App {
                 _ => Ok(()),
             });
         if let Err(error) = result {
-            self.status = Message::error("status-path-error", error);
+            self.status = Some(Message::error("status-path-error", error));
             return false;
         }
         true
@@ -276,10 +440,20 @@ impl App {
 
     /// Replaces the explorer root without closing any open documents.
     fn open_folder(&mut self, path: PathBuf) -> io::Result<()> {
-        self.explorer = Some(Explorer::open(path)?);
-        self.focus = Focus::Explorer;
-        self.status = Message::new("status-folder-opened");
+        let explorer = Explorer::open(path)?;
+        self.status = self
+            .settings
+            .remember_project(&explorer.root)
+            .err()
+            .map(|error| Message::error("status-project-not-saved", error));
+        self.show_workspace(explorer);
         Ok(())
+    }
+
+    fn show_workspace(&mut self, explorer: Explorer) {
+        self.explorer = Some(explorer);
+        self.focus = Focus::Explorer;
+        self.refresh_source_control(false);
     }
 
     /// Reuses a tab for an already open canonical path to keep edits together.
@@ -289,28 +463,30 @@ impl App {
         } else {
             let document = Document::open(path)?;
             self.tabs.push(Tab {
-                syntax: SyntaxHighlight::for_path(&document.path),
+                syntax: SyntaxHighlight::for_file(&document.path, document.buffer.as_str()),
                 document,
                 top: 0,
                 left: 0,
                 reveal_cursor: true,
+                viewport: Viewport::default(),
             });
             self.active = Some(self.tabs.len() - 1);
             self.focus = Focus::Editor;
-            self.status = Message::new("status-file-opened");
+            self.status = None;
+            self.refresh_source_control(false);
         }
         Ok(())
     }
 
     fn save_active(&mut self) {
-        self.status = match self.active_tab_mut() {
+        self.status = Some(match self.active_tab_mut() {
             None => Message::new("status-no-active-file"),
             Some(tab) if !tab.document.is_dirty() => Message::new("status-no-changes"),
             Some(tab) => match tab.document.save() {
                 Ok(()) => Message::new("status-file-saved"),
                 Err(error) => Message::error("status-save-error", error),
             },
-        };
+        });
     }
 
     /// Saves independent buffers even if one file has an error or conflict.
@@ -329,7 +505,7 @@ impl App {
                 }
             }
         }
-        self.status = if failed > 0 {
+        self.status = Some(if failed > 0 {
             Message::new("status-save-all-error")
                 .with("saved", saved)
                 .with("failed", failed)
@@ -338,7 +514,7 @@ impl App {
             Message::new("status-save-all").with("saved", saved)
         } else {
             Message::new("status-no-changes")
-        };
+        });
     }
 }
 

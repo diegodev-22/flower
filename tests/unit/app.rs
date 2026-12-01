@@ -1,5 +1,18 @@
 //! Exercises commands through the same input and layout used by the terminal.
 
+#[path = "app/editing.rs"]
+mod editing;
+#[path = "app/general.rs"]
+mod general;
+#[path = "app/panels.rs"]
+mod panels;
+#[path = "app/scroll.rs"]
+mod scroll;
+#[path = "app/tabs.rs"]
+mod tabs;
+#[path = "app/workspace.rs"]
+mod workspace;
+
 use std::{fs, io};
 
 use crossterm::event::{
@@ -7,7 +20,7 @@ use crossterm::event::{
 };
 use ratatui::{Terminal, backend::TestBackend};
 
-use super::{App, Command, Menu, MenuItem, Overlay};
+use super::{App, Command, DiscardAction, Menu, MenuItem, Overlay};
 use crate::{
     i18n::Language,
     settings::Settings,
@@ -56,12 +69,17 @@ fn opens_from_the_file_menu_and_saves_other_tabs_after_a_conflict() -> io::Resul
     assert_eq!(fs::read_to_string(first)?, "external");
     assert!(
         app.status
+            .as_ref()
+            .expect("save report")
             .render(app.language())
             .starts_with("Saved: 1 | Failed: 1")
     );
 
     key(&mut app, &screen, KeyCode::Char('q'), KeyModifiers::CONTROL);
-    assert!(matches!(app.overlay, Overlay::ConfirmQuit));
+    assert!(matches!(
+        app.overlay,
+        Overlay::ConfirmDiscard(DiscardAction::Quit)
+    ));
     key(&mut app, &screen, KeyCode::Esc, KeyModifiers::NONE);
     assert!(!app.should_exit);
     Ok(())
@@ -174,9 +192,12 @@ fn extends_the_editor_selection_with_all_four_control_shift_arrows() -> io::Resu
 #[test]
 fn settings_change_and_save_the_language_and_show_localized_shortcuts() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
-    let language_file = folder.path().join("config").join("language");
+    let config_dir = folder.path().join("config");
+    let state_dir = folder.path().join("state");
+    let language_file = config_dir.join("language");
+    let settings = || Settings::at(config_dir.clone(), state_dir.clone());
     let mut app = App::new(folder.path().to_path_buf());
-    app.settings = Settings::at(language_file.clone());
+    app.settings = settings();
     let mut terminal = Terminal::new(TestBackend::new(100, 14)).expect("test backend initializes");
     let screen = render(&mut terminal, &mut app);
     for code in [KeyCode::F(10), KeyCode::Right, KeyCode::Enter] {
@@ -184,12 +205,10 @@ fn settings_change_and_save_the_language_and_show_localized_shortcuts() -> io::R
     }
     assert!(matches!(
         app.overlay,
-        Overlay::General {
-            language: Language::English
-        }
+        Overlay::General(ref general) if general.preferences.language == Language::English
     ));
     let screen = render(&mut terminal, &mut app);
-    key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Right, KeyModifiers::NONE);
     key(&mut app, &screen, KeyCode::Esc, KeyModifiers::NONE);
     assert_eq!(app.language(), Language::English);
     assert!(!language_file.exists());
@@ -199,16 +218,13 @@ fn settings_change_and_save_the_language_and_show_localized_shortcuts() -> io::R
     let screen = render(&mut terminal, &mut app);
     click(&mut app, &screen, screen.menu_rows[0].1);
     let screen = render(&mut terminal, &mut app);
-    click(&mut app, &screen, screen.language_rows[1].1);
+    click(&mut app, &screen, screen.general_fields[0].next);
     click(&mut app, &screen, screen.accept);
     assert_eq!(app.language(), Language::Spanish);
-    assert_eq!(
-        Settings::at(language_file.clone()).language,
-        Language::Spanish
-    );
+    assert_eq!(settings().preferences.language, Language::Spanish);
     let screen = render(&mut terminal, &mut app);
     assert!(screen_contains(&terminal, "Archivo  Configuración"));
-    assert!(screen_contains(&terminal, "Se guardó el idioma"));
+    assert!(screen_contains(&terminal, "Se guardó la configuración"));
 
     for code in [
         KeyCode::F(10),
@@ -232,17 +248,15 @@ fn settings_change_and_save_the_language_and_show_localized_shortcuts() -> io::R
     key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
     assert!(matches!(
         app.overlay,
-        Overlay::General {
-            language: Language::Spanish
-        }
+        Overlay::General(ref general) if general.preferences.language == Language::Spanish
     ));
-    key(&mut app, &screen, KeyCode::Up, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Left, KeyModifiers::NONE);
     key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
     assert_eq!(app.language(), Language::English);
     assert_eq!(fs::read_to_string(&language_file)?.trim(), "en-US");
 
-    fs::write(language_file.clone(), "unsupported")?;
-    assert_eq!(Settings::at(language_file).language, Language::English);
+    fs::write(&language_file, "unsupported")?;
+    assert_eq!(settings().preferences.language, Language::English);
     Ok(())
 }
 
@@ -275,7 +289,7 @@ fn active_selection(app: &App) -> Option<&str> {
 fn render(terminal: &mut Terminal<TestBackend>, app: &mut App) -> Screen {
     let mut screen = Screen::default();
     terminal
-        .draw(|frame| screen = ui::draw(frame, app))
+        .draw(|frame| screen = ui::draw(frame, app, true, None))
         .expect("test backend renders");
     screen
 }
@@ -285,11 +299,20 @@ fn key(app: &mut App, screen: &Screen, code: KeyCode, modifiers: KeyModifiers) {
 }
 
 fn click(app: &mut App, screen: &Screen, area: ratatui::layout::Rect) {
+    mouse(
+        app,
+        screen,
+        MouseEventKind::Down(MouseButton::Left),
+        area.as_position(),
+    );
+}
+
+fn mouse(app: &mut App, screen: &Screen, kind: MouseEventKind, point: ratatui::layout::Position) {
     app.handle(
         Event::Mouse(MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: area.x,
-            row: area.y,
+            kind,
+            column: point.x,
+            row: point.y,
             modifiers: KeyModifiers::NONE,
         }),
         screen,

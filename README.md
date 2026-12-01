@@ -6,7 +6,8 @@
 [![Windows Terminal](https://img.shields.io/badge/Windows%20Terminal-1D4ED8?style=flat-square)](https://learn.microsoft.com/windows/terminal/)
 
 Noria is an early-stage code editor written in Rust for Windows Terminal.
-The workbench has File and Settings menus, a project explorer, and a tabbed editor.
+The workbench has a project explorer, a tabbed editor, integrated terminals,
+and a Git source control panel.
 
 See the [changelog](CHANGELOG.md) for notable changes.
 
@@ -33,14 +34,24 @@ cargo run --locked -- .
 cargo run --locked -- src/main.rs
 ```
 
+When started without a path, Noria reopens the last project folder from local
+user state. After upgrading from a version that did not remember projects,
+open the folder once with **File > Open Folder**. Noria saves its path as soon
+as the folder opens, even if you later close the terminal directly.
+
+An explicit path takes priority. Opening an individual file at startup leaves
+the remembered project unchanged. If the last folder is unavailable, you can
+open another from the File menu.
+
 ## Editor controls
 
 | Shortcut | Action |
 | --- | --- |
-| `F10` | Open the menu bar. Use `Left` / `Right` to switch between File and Settings, `Up` / `Down` to select an item, and `Enter` to open it. |
+| `F10` | Open the menu bar. Use `Left` / `Right` to switch menus, `Up` / `Down` to select an item, and `Enter` to open it. |
 | `Ctrl+O` / `Ctrl+Shift+O` | Open a file / folder. Enter an absolute path or a path relative to the workspace (or launch directory). |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save the active file / all modified files. |
-| `F6` | Switch focus between the editor and explorer. |
+| `Ctrl+W` / `Ctrl+Shift+F4` | Close the active tab / all tabs. Confirm first if the tabs being closed have unsaved changes. |
+| `F6` | Cycle focus through the explorer, editor, and any open panels. |
 | `F7` / `F8` | Switch to the previous / next tab. |
 | `F5` | Refresh the explorer and the active file. |
 | `Ctrl+A` | Select all text in the editor or path field. |
@@ -55,7 +66,15 @@ collapse folders, and `Enter` to open the highlighted item. In the editor, use
 the arrow keys, `Home`, `End`, `Page Up`, and `Page Down` to move the cursor.
 You can also click menu commands, files, folders, and tabs, click the editor
 to position the cursor, Shift-click to extend a selection, and scroll either
-pane with the mouse wheel.
+pane with the mouse wheel or by dragging its scrollbar. Click the `×` on the
+active tab or hover over another tab to close it. To close every tab with the
+mouse, choose **File > Close All Tabs**.
+The bottom bar shows the active file's path or, with no files open, the project
+folder.
+
+Drag the divider between the explorer and editor to resize them. For long
+names in the explorer or unwrapped lines in the editor, drag the horizontal
+scrollbar or use `Shift` with the mouse wheel.
 
 ### Windows Terminal shortcut conflicts
 
@@ -77,22 +96,62 @@ Windows Terminal with `Ctrl+Shift+V` if that binding is enabled.
 
 See [Unbind keys in Windows Terminal](https://learn.microsoft.com/windows/terminal/customize-settings/actions#unbind-keys-disable-keybindings).
 
-Source files with a recognized syntax show colored tokens and light-gray
-comments on the black theme. Large files and unrecognized formats display
-as plain text. The editor currently opens UTF-8 text files up to 8 MiB.
+The status bar shows the active file's syntax next to its cursor position.
+Noria detects syntax from the filename, extension, or a recognized first line.
+It highlights languages and formats such as Rust, Python, JavaScript,
+TypeScript, HTML, TOML, and Dockerfiles. Large files keep their syntax label
+but skip highlighting. Unknown formats appear as plain text. When no file is
+open, Noria can infer project languages from manifests or source filenames at
+the project root. The editor currently opens UTF-8 text files up to 8 MiB.
 
 The explorer and active file check for external changes while Noria is open.
 Clean buffers reload automatically. A tab marked `!` has an external change
 or an unavailable file. Noria keeps unsaved edits in memory and refuses to
 overwrite the changed file.
 
+## Integrated terminal
+
+Use **Terminal > New Terminal** to open PowerShell below the editor, in the
+current project or the active file's folder. **Split Terminal** opens a second
+shell beside the selected one. Use the list on the right to switch sessions
+and `×` to close one. Closing a terminal stops its processes; hiding the panel
+with **Show or Hide Terminal** or `` Ctrl+` `` leaves them running. Drag the
+panel's top border to resize it. `Ctrl+Shift+V` pastes into the focused shell,
+while `Ctrl+C` reaches the shell as an interrupt.
+
+## Git and GitHub
+
+With [Git](https://git-scm.com/downloads) on `PATH`, select **Git / GitHub >
+Show or Hide Source Control**. The panel discovers the repository containing
+the open project or active file. Drag the top border to resize it, use `↗` /
+`↘` to expand or restore it, and `×` to hide it. The current branch is shown
+at the bottom; click it to switch branches.
+
+Click a changed file for its diff, `+` to stage it, or `−` to unstage it.
+Type a commit message and select **Commit** to commit the staged changes.
+Select a commit in the history to inspect it. The menu also offers branch
+creation, fetch, pull, push, publish, and sync. Pull and sync use fast-forward
+updates only; sync pushes after a successful pull. Publish lets you choose one
+of the repository's configured remotes.
+
+The account and pull request commands require [GitHub CLI](https://cli.github.com/)
+on `PATH`. Sign in from the Git / GitHub menu, then use **GitHub Account** to
+check the active account. The repository and pull request actions open in the
+browser. Git uses its own credentials unless you choose **Use GitHub CLI
+Credentials for Git**.
+
 ## Settings
 
-- **General** switches the interface between English and Spanish. Choose a
-  language with the arrow keys or mouse, then press `Enter` or select **Apply**.
-  It takes effect immediately and is saved in the user's configuration folder.
-- **Keyboard Shortcuts** lists the available commands. Scroll with the arrow
-  keys, `Page Up` / `Page Down`, or the mouse wheel, and press `Esc` to close.
+- **General** lets you choose the interface language and the explorer and
+  editor border color, which also applies to menus and dialogs. Use `↑` / `↓`
+  to choose a setting and `←` / `→` to change it, or click the on-screen
+  arrows. Press `Enter` or select **Apply** to save the choices. **Theme Color**
+  is currently set to **System**, which inherits the terminal's background,
+  including any transparency configured there.
+- **Keyboard Shortcuts** groups commands by task. Scroll with the arrow keys,
+  `Page Up` / `Page Down`, the mouse wheel, or the scrollbar. Press `Esc` to close.
+- **Editing** controls **Wrap long lines**. It is enabled by default and wraps
+  lines visually without inserting line breaks into the file.
 
 ## Contributing
 
@@ -103,3 +162,7 @@ conventions, and local checks.
 
 Licensed under either the [MIT License](LICENSE-MIT) or the
 [Apache License, Version 2.0](LICENSE-APACHE), at your option.
+
+The bundled syntax definitions are provided by [two-face](https://crates.io/crates/two-face);
+see its [syntax and theme acknowledgements](https://codeberg.org/CosmicHarper/two-face/src/branch/main/generated/acknowledgements_full.md)
+for the embedded assets' individual licenses.

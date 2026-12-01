@@ -34,7 +34,7 @@ impl Clipboard {
         }
     }
 
-    fn read(&mut self) -> Result<String, arboard::Error> {
+    pub(super) fn read(&mut self) -> Result<String, arboard::Error> {
         #[cfg(not(test))]
         {
             self.system()?.get_text()

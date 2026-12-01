@@ -3,33 +3,51 @@
 //! Layout and input share the same rectangles, including when terminals are
 //! resized or the explorer, tab strip, and editor are scrolled.
 
+mod consoles;
+mod general;
 mod menus;
+mod scrollbar;
+mod shortcuts;
+mod source_control;
+mod status;
+mod tabs;
 mod text;
+
+use std::time::Duration;
 
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Rect},
+    layout::{Constraint, Layout, Margin, Position, Rect},
     style::{Color, Modifier, Style},
-    widgets::{Block, Clear, Paragraph},
+    widgets::{Block, BorderType, Clear, Paragraph},
 };
 
 use crate::{
-    app::{App, Command, Focus, Menu, MenuItem, Overlay, file_name, reveal},
+    app::{
+        App, Command, ConsoleAction, DiscardAction, Focus, GeneralField, GitAction, Menu, MenuItem,
+        Overlay, file_name, reveal,
+    },
     editor::text::{clip_line, display_width},
     i18n::{Language, Message},
+    settings::BorderColor,
 };
+pub(crate) use scrollbar::{Axis, ScrollTarget};
 use text::TextLine;
 
-// Use neutral grays to distinguish surfaces while keeping the editor black.
-// Focus and selection in the workbench chrome use contrast.
-const BACKGROUND: Color = Color::Rgb(0, 0, 0);
+// Use the terminal's default colors on the workbench, including its background
+// images or transparency. Popups and selected controls supply their own colors.
+const TERMINAL_STYLE: Style = Style::new().fg(Color::Reset).bg(Color::Reset);
+const INK: Color = Color::Rgb(0, 0, 0);
 const PANE: Color = Color::Rgb(14, 14, 14);
 const BAR: Color = Color::Rgb(28, 28, 28);
 const TEXT: Color = Color::Rgb(232, 232, 232);
 const MUTED: Color = Color::Rgb(170, 170, 170);
-const BORDER: Color = Color::Rgb(100, 100, 100);
 const ACCENT: Color = Color::Rgb(218, 218, 218);
 const WARNING: Color = Color::Rgb(245, 192, 101);
+const SCROLL_THUMB: Color = Color::Rgb(130, 130, 130);
+const SCROLL_TRACK: Color = Color::Rgb(74, 74, 74);
+const MIN_EXPLORER_WIDTH: u16 = 10;
+const MIN_EDITOR_WIDTH: u16 = 16;
 
 /// The visible targets for mouse input; hidden targets have empty rectangles.
 #[derive(Default)]
@@ -37,55 +55,193 @@ pub(crate) struct Screen {
     pub(crate) menu_buttons: Vec<(Menu, Rect)>,
     pub(crate) explorer: Rect,
     pub(crate) explorer_rows: Rect,
+    pub(crate) explorer_scroll: ScrollTarget,
+    pub(crate) explorer_horizontal: ScrollTarget,
+    pub(crate) explorer_left_limit: usize,
     pub(crate) editor: Rect,
     pub(crate) editor_text: Rect,
-    pub(crate) tabs: Vec<(usize, Rect)>,
+    pub(crate) editor_scroll: ScrollTarget,
+    pub(crate) editor_horizontal: ScrollTarget,
+    pub(crate) editor_left_limit: usize,
+    pub(crate) pane_divider: Rect,
+    pub(crate) resize_pointer: bool,
+    pub(crate) pending_highlight: bool,
+    pub(crate) tabs: Vec<TabTarget>,
     pub(crate) menu_rows: Vec<(MenuItem, Rect)>,
-    pub(crate) language_rows: Vec<(Language, Rect)>,
+    pub(crate) general_fields: Vec<GeneralTarget>,
     pub(crate) shortcut_rows: Rect,
+    pub(crate) shortcut_scroll: ScrollTarget,
     pub(crate) path_input: Rect,
     pub(crate) accept: Rect,
     pub(crate) cancel: Rect,
+    pub(crate) wrap_toggle: Rect,
+    pub(crate) terminal_panel: Rect,
+    pub(crate) console_grid_divider: Rect,
+    pub(crate) console_buttons: Vec<(ConsoleAction, Rect)>,
+    pub(crate) console_grids: Vec<(usize, Rect)>,
+    pub(crate) console_list: Rect,
+    pub(crate) git_panel: Rect,
+    pub(crate) git_divider: Rect,
+    pub(crate) git_buttons: Vec<(GitAction, Rect)>,
+    pub(crate) git_input: Rect,
+    pub(crate) git_list: Rect,
+    pub(crate) git_choices: Vec<(usize, Rect)>,
+}
+
+/// A vertically resizable panel and its enclosing column.
+#[derive(Clone, Copy)]
+pub(crate) enum Panel {
+    Terminal,
+    Git,
+}
+
+/// A rendered tab and its separate close button, if visible.
+pub(crate) struct TabTarget {
+    pub(crate) index: usize,
+    pub(crate) area: Rect,
+    pub(crate) close: Rect,
+}
+
+/// The regions that focus and change an editable General setting.
+pub(crate) struct GeneralTarget {
+    pub(crate) field: GeneralField,
+    pub(crate) area: Rect,
+    pub(crate) previous: Rect,
+    pub(crate) next: Rect,
+}
+
+impl Screen {
+    pub(crate) fn tab_at(&self, point: Position) -> Option<&TabTarget> {
+        self.tabs.iter().find(|tab| tab.area.contains(point))
+    }
+
+    pub(crate) fn panel_divider_at(&self, point: Position) -> Option<(Panel, u16)> {
+        [
+            (
+                Panel::Terminal,
+                self.console_grid_divider,
+                self.terminal_panel,
+            ),
+            (Panel::Git, self.git_divider, self.git_panel),
+        ]
+        .into_iter()
+        .find_map(|(panel, divider, area)| {
+            divider.contains(point).then_some((panel, area.bottom()))
+        })
+    }
 }
 
 /// Draws the workbench, then layers the current menu or dialog above it.
-pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
+///
+/// Set `show_divider_hint` when the terminal cannot show a native resize pointer.
+/// `syntax_budget` bounds synchronous highlighting for this frame.
+pub(crate) fn draw(
+    frame: &mut Frame<'_>,
+    app: &mut App,
+    show_divider_hint: bool,
+    syntax_budget: Option<Duration>,
+) -> Screen {
     let bounds = frame.area();
     let language = app.language();
-    frame.render_widget(Block::default().style(style(TEXT, BACKGROUND)), bounds);
+    let border = border_color(app.settings.preferences.border_color);
+    frame.render_widget(Block::default().style(TERMINAL_STYLE), bounds);
     let [header, workbench, footer] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(0),
         Constraint::Length(1),
     ])
     .areas(bounds);
-    let explorer_width = if workbench.width >= 54 {
+    let default_explorer_width = if workbench.width >= 54 {
         (workbench.width / 4).clamp(20, 36)
     } else {
         workbench.width / 3
     };
+    let resizable = workbench.width >= MIN_EXPLORER_WIDTH + MIN_EDITOR_WIDTH + 2;
+    let explorer_width = if resizable {
+        let width = app.explorer_width.unwrap_or(default_explorer_width);
+        clamp_explorer_width(i32::from(width), workbench.width)
+    } else {
+        default_explorer_width
+    };
     let [explorer, editor] =
         Layout::horizontal([Constraint::Length(explorer_width), Constraint::Min(0)])
             .areas(workbench);
+    let (explorer, git_panel) =
+        split_panel(explorer, app.git.visible, app.git.expanded, app.git.height);
+    let (editor, terminal_panel) =
+        split_panel(editor, app.consoles.visible, false, app.consoles.height);
     let mut screen = Screen {
         explorer,
         editor,
+        pane_divider: if resizable {
+            Rect::new(editor.x - 1, workbench.y, 2, workbench.height)
+        } else {
+            Rect::ZERO
+        },
+        terminal_panel,
+        console_grid_divider: row(terminal_panel, 0),
+        git_panel,
+        git_divider: if app.git.expanded {
+            Rect::ZERO
+        } else {
+            row(git_panel, 0)
+        },
         ..Screen::default()
     };
 
     menus::bar(frame, header, language, &app.overlay, &mut screen);
     draw_explorer(frame, app, &mut screen);
-    draw_editor(frame, app, &mut screen);
-    draw_status(frame, app, footer);
+    draw_editor(frame, app, &mut screen, syntax_budget);
+    consoles::draw(frame, app, &mut screen);
+    source_control::draw(frame, app, &mut screen);
+    if let Some(point) = app.divider_pointer(screen.pane_divider) {
+        screen.resize_pointer = true;
+        let highlight = Style::new()
+            .fg(border)
+            .add_modifier(Modifier::BOLD)
+            .remove_modifier(Modifier::DIM);
+        // Emphasize the shared edge without adding another column to either panel.
+        for y in workbench.y + 1..workbench.bottom().saturating_sub(1) {
+            for x in screen.pane_divider.left()..screen.pane_divider.right() {
+                frame.buffer_mut()[(x, y)].set_style(highlight);
+            }
+        }
+        if show_divider_hint {
+            // Windows Terminal does not support changing the native pointer via OSC 22.
+            frame.buffer_mut()[(point.x, point.y)]
+                .set_symbol("↔")
+                .set_style(highlight);
+        }
+    }
+    status::draw(frame, app, footer);
 
     match &mut app.overlay {
         Overlay::Menu { menu, selected } => {
-            menus::dropdown(frame, *menu, *selected, language, &mut screen)
+            menus::dropdown(frame, *menu, *selected, language, border, &mut screen)
         }
-        Overlay::General { language: selected } => {
-            menus::general(frame, language, *selected, &mut screen)
+        Overlay::General(general) => general::draw(frame, language, general, &mut screen),
+        Overlay::Editing { wrap_lines } => {
+            let inner = settings_dialog(frame, (50, 7), language, "settings-editing", border);
+            let toggle = row(inner, u16::from(inner.height >= 4));
+            let mark = if *wrap_lines { "[x]" } else { "[ ]" };
+            let text = format!(" {mark} {} ", language.text("settings-wrap-lines"));
+            let toggle = Rect {
+                width: toggle.width.min(display_width(&text) as u16),
+                ..toggle
+            };
+            label(frame, toggle, &text, style(TEXT, BAR));
+            screen.wrap_toggle = toggle;
+            if inner.height >= 2 {
+                buttons(
+                    frame,
+                    row(inner, inner.height - 1 - u16::from(inner.height >= 4)),
+                    &language.text("button-apply"),
+                    &format!("{} [Esc]", language.text("button-cancel")),
+                    &mut screen,
+                );
+            }
         }
-        Overlay::Shortcuts { top } => menus::shortcut_list(frame, language, top, &mut screen),
+        Overlay::Shortcuts { top } => shortcuts::draw(frame, language, border, top, &mut screen),
         Overlay::OpenPath {
             command,
             input,
@@ -96,7 +252,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
             } else {
                 "command-open-file"
             };
-            let inner = dialog(frame, bounds, (62, 7), &language.text(title));
+            let inner = dialog(frame, (62, 7), &language.text(title), border);
             label(
                 frame,
                 row(inner, 0),
@@ -110,11 +266,13 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
                 TextLine {
                     text: input.as_str(),
                     start: 0,
+                    line_byte_offset: 0,
+                    column_origin: 0,
                     has_ending: false,
                     selection: input.selection().as_ref(),
                     syntax: &[],
                     left: *left,
-                    background: BAR,
+                    base: style(TEXT, BAR),
                 }
                 .draw(frame, screen.path_input);
                 frame.set_cursor_position((
@@ -130,18 +288,26 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
                 &mut screen,
             );
         }
-        Overlay::ConfirmQuit => {
-            let inner = dialog(frame, bounds, (62, 7), &language.text("quit-title"));
+        Overlay::ConfirmDiscard(action) => {
+            let question = match *action {
+                DiscardAction::Quit => Message::new("quit-question"),
+                DiscardAction::CloseTab(index) => Message::new("close-tab-question").with(
+                    "file",
+                    file_name(&app.tabs[index].document.path).into_owned(),
+                ),
+                DiscardAction::CloseAllTabs => Message::new("close-all-tabs-question"),
+            };
+            let inner = dialog(frame, (76, 7), &language.text("discard-title"), border);
             label(
                 frame,
                 row(inner, 0),
-                &language.text("quit-question"),
+                &question.render(language),
                 style(WARNING, PANE),
             );
             label(
                 frame,
                 row(inner, 1),
-                &language.text("quit-hint"),
+                &language.text("discard-hint"),
                 style(MUTED, PANE),
             );
             buttons(
@@ -152,16 +318,74 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
                 &mut screen,
             );
         }
+        Overlay::Git(git) => source_control::draw_dialog(frame, git, language, border, &mut screen),
         Overlay::None => {}
     }
     screen
 }
 
+/// Keeps enough rows for both panes unless the user expands the lower one.
+fn split_panel(area: Rect, visible: bool, expanded: bool, requested: Option<u16>) -> (Rect, Rect) {
+    if !visible || area.is_empty() {
+        return (area, Rect::ZERO);
+    }
+    let height = if expanded {
+        area.height
+    } else {
+        let max = area.height.saturating_sub(3);
+        requested.unwrap_or(area.height / 2).clamp(max.min(5), max)
+    };
+    let upper = Rect {
+        height: area.height - height,
+        ..area
+    };
+    let lower = Rect {
+        y: upper.bottom(),
+        height,
+        ..area
+    };
+    (upper, lower)
+}
+
+fn buttons_in_row<A: Copy>(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    items: impl IntoIterator<Item = (A, impl AsRef<str>)>,
+    targets: &mut Vec<(A, Rect)>,
+) {
+    let mut x = area.x;
+    for (action, title) in items {
+        let title = title.as_ref();
+        let width = (display_width(title) as u16).min(area.right() - x);
+        if width == 0 || area.height == 0 {
+            break;
+        }
+        let button = Rect::new(x, area.y, width, 1);
+        label(frame, button, title, style(TEXT, BAR));
+        targets.push((action, button));
+        x += width;
+    }
+}
+
+/// Constrains an explorer resize while leaving room for both panes.
+pub(crate) fn clamp_explorer_width(width: i32, workbench_width: u16) -> u16 {
+    width.clamp(
+        i32::from(MIN_EXPLORER_WIDTH),
+        i32::from(
+            workbench_width
+                .saturating_sub(MIN_EDITOR_WIDTH)
+                .max(MIN_EXPLORER_WIDTH),
+        ),
+    ) as u16
+}
+
 fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let focused = app.focus == Focus::Explorer;
+    let show_scrollbars = app.show_scrollbars(Focus::Explorer, screen.explorer);
     let language = app.language();
     let title = format!(" {} ", language.text("explorer-title"));
-    let block = pane(&title, focused, PANE);
+    let border = workbench_border(app.settings.preferences.border_color, focused);
+    let block = pane(&title, border, TERMINAL_STYLE);
     let inner = block.inner(screen.explorer);
     frame.render_widget(block, screen.explorer);
     screen.explorer_rows = Rect::new(
@@ -175,13 +399,13 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
             frame,
             row(inner, 0),
             &language.text("explorer-no-folder"),
-            style(MUTED, PANE),
+            TERMINAL_STYLE.add_modifier(Modifier::DIM),
         );
         label(
             frame,
             row(inner, 1),
             &language.text("explorer-open-hint"),
-            style(MUTED, PANE),
+            TERMINAL_STYLE.add_modifier(Modifier::DIM),
         );
         return;
     };
@@ -191,17 +415,45 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         frame,
         row(inner, 0),
         &title,
-        style(ACCENT, BAR).add_modifier(Modifier::BOLD),
+        TERMINAL_STYLE.add_modifier(Modifier::BOLD),
     );
+    let rows = screen.explorer_rows;
+    let vertical_space = if rows.width >= 4 { 2 } else { 0 };
+    screen.explorer_rows.width -= vertical_space;
+    let width = usize::from(screen.explorer_rows.width);
+    let left_limit = explorer.content_width.saturating_sub(width);
+    let has_horizontal = left_limit > 0 && rows.height >= 2 && width >= 2;
+    screen.explorer_left_limit = left_limit;
+    screen.explorer_rows.height -= u16::from(has_horizontal);
+    explorer.left = explorer.left.min(left_limit);
     let area = screen.explorer_rows;
     let height = usize::from(area.height);
     explorer.prepare_view(height);
+    let last = explorer.rows.len().saturating_sub(height.max(1));
+    if show_scrollbars && last > 0 && height >= 2 && vertical_space > 0 {
+        screen.explorer_scroll = pane_scrollbar(
+            frame,
+            Rect::new(area.right(), area.y, 1, area.height),
+            Axis::Vertical,
+            explorer.top,
+            last,
+        );
+    }
+    if show_scrollbars && has_horizontal {
+        screen.explorer_horizontal = pane_scrollbar(
+            frame,
+            Rect::new(area.x, area.bottom(), area.width, 1),
+            Axis::Horizontal,
+            explorer.left,
+            left_limit,
+        );
+    }
     if explorer.rows.is_empty() {
         label(
             frame,
             row(area, 0),
             &language.text("explorer-empty"),
-            style(MUTED, PANE),
+            TERMINAL_STYLE.add_modifier(Modifier::DIM),
         );
         return;
     }
@@ -213,36 +465,34 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         .enumerate()
     {
         let selected = explorer.top + line == explorer.selected;
-        let color = if entry.directory { ACCENT } else { TEXT };
         let row_style = if selected && focused {
-            style(BACKGROUND, ACCENT)
+            style(INK, ACCENT)
+        } else if entry.directory {
+            TERMINAL_STYLE.add_modifier(Modifier::BOLD)
         } else {
-            style(color, PANE)
+            TERMINAL_STYLE
         };
-        let indent = " ".repeat(
-            entry
-                .depth
-                .saturating_mul(2)
-                .min(usize::from(area.width.saturating_sub(3))),
-        );
-        let marker = match (entry.directory, entry.expanded) {
-            (true, true) => "v ",
-            (true, false) => "> ",
-            (false, _) => "  ",
-        };
-        let text = format!(" {indent}{marker}{}", file_name(&entry.path));
+        let text = clip_line(&entry.label(), explorer.left, width);
         label(frame, row(area, line as u16), &text, row_style);
     }
 }
 
-fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
+fn draw_editor(
+    frame: &mut Frame<'_>,
+    app: &mut App,
+    screen: &mut Screen,
+    syntax_budget: Option<Duration>,
+) {
     let focused = app.focus == Focus::Editor;
+    let show_scrollbars = app.show_scrollbars(Focus::Editor, screen.editor);
+    let wrap = app.settings.preferences.wrap_lines;
     let language = app.language();
     let title = format!(" {} ", language.text("editor-title"));
-    let block = pane(&title, focused, BACKGROUND);
+    let border = workbench_border(app.settings.preferences.border_color, focused);
+    let block = pane(&title, border, TERMINAL_STYLE);
     let inner = block.inner(screen.editor);
     frame.render_widget(block, screen.editor);
-    draw_tabs(frame, app, row(inner, 0), screen);
+    tabs::draw(frame, app, row(inner, 0), screen);
 
     let show_cursor = focused && matches!(app.overlay, Overlay::None);
     let Some(tab) = app.active_tab_mut() else {
@@ -250,13 +500,13 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
             frame,
             row(inner, 2),
             &language.text("editor-empty"),
-            style(TEXT, BACKGROUND),
+            TERMINAL_STYLE,
         );
         label(
             frame,
             row(inner, 3),
             &language.text("editor-open-hint"),
-            style(MUTED, BACKGROUND),
+            TERMINAL_STYLE.add_modifier(Modifier::DIM),
         );
         return;
     };
@@ -264,48 +514,111 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let total = tab.document.buffer.line_count();
     let digits = total.ilog10() as u16 + 1;
     let gutter = (digits + 2).min(inner.width.saturating_sub(1));
+    let available = inner.width.saturating_sub(gutter);
+    // The space stays reserved while the bars are hidden so text doesn't reflow on hover.
+    let vertical_space = if available >= 3 { 2 } else { 0 };
+    let text_width = available - vertical_space;
+    let width = usize::from(text_width);
+    tab.viewport
+        .update(&tab.document.buffer, (wrap && width > 0).then_some(width));
+    let left_limit = tab.viewport.content_width.saturating_sub(width);
+    let available_height = inner.height.saturating_sub(1);
+    let has_horizontal = left_limit > 0 && available_height >= 2 && width >= 2;
+    let text_height = available_height - u16::from(has_horizontal);
+    let height = usize::from(text_height);
+    let last = tab.viewport.row_count.saturating_sub(height.max(1));
+    screen.editor_left_limit = left_limit;
     screen.editor_text = Rect::new(
         inner.x + gutter,
         inner.y.saturating_add(1),
-        inner.width.saturating_sub(gutter),
-        inner.height.saturating_sub(1),
+        text_width,
+        text_height,
     );
     let text_area = screen.editor_text;
-    let height = usize::from(text_area.height);
-    let width = usize::from(text_area.width);
-    tab.prepare_view(height, width);
-    let syntax = tab.syntax.as_mut().filter(|_| height > 0 && width > 0);
-    let syntax = syntax.and_then(|syntax| {
-        syntax
-            .prepare(&mut tab.document.buffer, tab.top + height)
-            .then_some(&*syntax)
-    });
-    let (cursor_row, cursor_column) = tab.document.buffer.position();
-    let buffer = &tab.document.buffer;
-    let selection = buffer.selection();
-    for (index, (start, line)) in buffer.lines().skip(tab.top).take(height).enumerate() {
-        let row_index = tab.top + index;
-        let active_row = focused && cursor_row == row_index;
-        let background = if active_row { PANE } else { BACKGROUND };
-        let number_area = Rect::new(inner.x, text_area.y + index as u16, gutter, 1);
-        let number = format!("{:>width$}  ", row_index + 1, width = usize::from(digits));
-        label(
-            frame,
-            number_area,
-            &number,
-            style(if active_row { ACCENT } else { MUTED }, background),
-        );
-        TextLine {
-            text: line,
-            start,
-            has_ending: row_index + 1 < total,
-            selection: selection.as_ref(),
-            syntax: syntax.map_or(&[], |syntax| syntax.line(row_index)),
-            left: tab.left,
-            background,
-        }
-        .draw(frame, row(text_area, index as u16));
+    if height > 0 {
+        tab.top = tab.top.min(last);
     }
+    tab.left = tab.left.min(left_limit);
+    tab.prepare_view(height, width);
+    if show_scrollbars && last > 0 && height >= 2 && vertical_space > 0 {
+        screen.editor_scroll = pane_scrollbar(
+            frame,
+            Rect::new(text_area.right(), text_area.y, 1, text_height),
+            Axis::Vertical,
+            tab.top,
+            last,
+        );
+    }
+    if show_scrollbars && has_horizontal {
+        screen.editor_horizontal = pane_scrollbar(
+            frame,
+            Rect::new(text_area.x, text_area.bottom(), text_area.width, 1),
+            Axis::Horizontal,
+            tab.left,
+            left_limit,
+        );
+    }
+    let end = tab.top.saturating_add(height).min(tab.viewport.row_count);
+    let through_line = tab.viewport.row(end.saturating_sub(1)).line + 1;
+    if let Some(syntax) = tab.syntax.as_mut().filter(|_| height > 0 && width > 0) {
+        screen.pending_highlight =
+            syntax.prepare(&mut tab.document.buffer, through_line, syntax_budget);
+    }
+    let syntax = tab.syntax.as_ref();
+    let buffer = &tab.document.buffer;
+    let (cursor_line, cursor_column) = buffer.position();
+    let (cursor_row, cursor_column) = tab.viewport.caret(cursor_line, cursor_column);
+    let selection = buffer.selection();
+    let first_line = tab.viewport.row(tab.top).line;
+    let mut lines = buffer.lines_from(first_line).peekable();
+    let mut logical = first_line;
+    for row_index in tab.top..end {
+        let visual = tab.viewport.row(row_index);
+        if visual.line != logical {
+            lines.next();
+            logical = visual.line;
+        }
+        let Some(&(start, line)) = lines.peek() else {
+            break;
+        };
+        let active_row = focused && cursor_row == row_index;
+        let mut area = row(text_area, (row_index - tab.top) as u16);
+        if visual.start == 0 {
+            let number_style = TERMINAL_STYLE.add_modifier(if active_row {
+                Modifier::BOLD
+            } else {
+                Modifier::DIM
+            });
+            let number_area = Rect::new(inner.x, area.y, gutter, 1);
+            let number = format!("{:>width$}  ", visual.line + 1, width = usize::from(digits));
+            label(frame, number_area, &number, number_style);
+        }
+        let indent = visual.indent as u16;
+        area.x += indent;
+        area.width -= indent;
+        if visual.continues {
+            area.width = area
+                .width
+                .min((visual.end - visual.start).min(usize::from(u16::MAX)) as u16);
+        }
+        TextLine {
+            text: &line[visual.byte_start..],
+            start: start + visual.byte_start,
+            line_byte_offset: visual.byte_start,
+            column_origin: visual.start,
+            has_ending: !visual.continues && visual.line + 1 < total,
+            selection: selection.as_ref(),
+            syntax: syntax.map_or(&[], |syntax| syntax.line(visual.line)),
+            left: if wrap { visual.start } else { tab.left },
+            base: TERMINAL_STYLE,
+        }
+        .draw(frame, area);
+    }
+    let cursor_column = if wrap {
+        cursor_column.min(width.saturating_sub(1))
+    } else {
+        cursor_column
+    };
     if show_cursor
         && let (Some(x), Some(y)) = (
             cursor_column.checked_sub(tab.left),
@@ -318,105 +631,26 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     }
 }
 
-fn draw_tabs(frame: &mut Frame<'_>, app: &App, area: Rect, screen: &mut Screen) {
-    frame.render_widget(Block::default().style(style(TEXT, BAR)), area);
-    let Some(active) = app.active.filter(|_| area.width > 0 && area.height > 0) else {
-        return;
-    };
-    let labels: Vec<_> = app
-        .tabs
-        .iter()
-        .map(|tab| {
-            let marker = match (tab.document.disk_conflict, tab.document.is_dirty()) {
-                (true, true) => "!*",
-                (true, false) => "! ",
-                (false, true) => "* ",
-                (false, false) => "  ",
-            };
-            format!("{marker}{} ", file_name(&tab.document.path))
-        })
-        .collect();
-    let widths: Vec<_> = labels
-        .iter()
-        .map(|text| {
-            display_width(text)
-                .clamp(6, 26)
-                .min(usize::from(area.width)) as u16
-        })
-        .collect();
-
-    // Fit earlier tabs around the active one without hiding it on narrow screens.
-    let mut start = active;
-    let mut used = widths[active];
-    while start > 0 && widths[start - 1] <= area.width - used {
-        start -= 1;
-        used += widths[start];
-    }
-    let mut x = area.x;
-    for index in start..app.tabs.len() {
-        let available = area.right().saturating_sub(x);
-        if available == 0 {
-            break;
-        }
-        let width = widths[index].min(available);
-        let tab = Rect::new(x, area.y, width, 1);
-        let tab_style = if index == active {
-            style(BACKGROUND, ACCENT).add_modifier(Modifier::BOLD)
-        } else {
-            style(TEXT, BAR)
-        };
-        label(frame, tab, &labels[index], tab_style);
-        screen.tabs.push((index, tab));
-        x += width;
-    }
+fn pane_scrollbar(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    axis: Axis,
+    origin: usize,
+    last: usize,
+) -> ScrollTarget {
+    scrollbar::draw(
+        frame,
+        area,
+        axis,
+        origin,
+        last,
+        TERMINAL_STYLE.fg(SCROLL_THUMB),
+        TERMINAL_STYLE.fg(SCROLL_TRACK),
+    )
 }
 
-fn draw_status(frame: &mut Frame<'_>, app: &App, area: Rect) {
-    frame.render_widget(Block::default().style(style(TEXT, BAR)), area);
-    let language = app.language();
-    let detail = app.active_tab().map_or_else(
-        || language.text("status-idle-hint").into_owned(),
-        |tab| {
-            let (row, column) = tab.document.buffer.position();
-            let position = Message::new("status-position")
-                .with("row", row + 1)
-                .with("column", column + 1)
-                .render(language);
-            if tab.document.disk_conflict {
-                format!("{}  |  {position}", language.text("status-disk-changed"))
-            } else {
-                position.into_owned()
-            }
-        },
-    );
-    let width = (display_width(&detail) + 2).min(usize::from(area.width / 2)) as u16;
-    let [message, position] =
-        Layout::horizontal([Constraint::Min(0), Constraint::Length(width)]).areas(area);
-    label(
-        frame,
-        message,
-        &format!(" {}", app.status.render(language)),
-        style(TEXT, BAR),
-    );
-    label(
-        frame,
-        position,
-        &format!(" {detail} "),
-        style(
-            if app
-                .active_tab()
-                .is_some_and(|tab| tab.document.disk_conflict)
-            {
-                WARNING
-            } else {
-                ACCENT
-            },
-            BAR,
-        ),
-    );
-}
-
-fn dialog(frame: &mut Frame<'_>, bounds: Rect, size: (u16, u16), title: &str) -> Rect {
+fn dialog(frame: &mut Frame<'_>, size: (u16, u16), title: &str, border: Color) -> Rect {
+    let bounds = frame.area();
     let width = bounds.width.min(size.0);
     let height = bounds.height.min(size.1);
     let area = Rect::new(
@@ -425,34 +659,82 @@ fn dialog(frame: &mut Frame<'_>, bounds: Rect, size: (u16, u16), title: &str) ->
         width,
         height,
     );
+    popup(frame, area, title, border)
+}
+
+fn settings_dialog(
+    frame: &mut Frame<'_>,
+    size: (u16, u16),
+    language: Language,
+    section: &'static str,
+    border: Color,
+) -> Rect {
+    let title = Message::new("settings-page")
+        .with("section", language.text(section))
+        .render(language);
+    popup_content(dialog(frame, size, &title, border))
+}
+
+fn popup(frame: &mut Frame<'_>, area: Rect, title: &str, border: Color) -> Rect {
     frame.render_widget(Clear, area);
     let title = format!(" {title} ");
-    let block = pane(&title, true, PANE);
+    let border = Style::new().fg(border);
+    let block = pane(&title, border, style(TEXT, PANE))
+        .border_type(BorderType::Rounded)
+        .title_style(border.add_modifier(Modifier::BOLD));
     let inner = block.inner(area);
     frame.render_widget(block, area);
     inner
 }
 
+fn popup_content(area: Rect) -> Rect {
+    area.inner(Margin::new(if area.width >= 32 { 2 } else { 0 }, 0))
+}
+
 fn buttons(frame: &mut Frame<'_>, area: Rect, accept: &str, cancel: &str, screen: &mut Screen) {
     let accept = format!(" {accept} ");
     let cancel = format!(" {cancel} ");
-    let [accept_area, cancel_area, _] = Layout::horizontal([
+    let [accept_area, _, cancel_area, _] = Layout::horizontal([
         Constraint::Length(display_width(&accept) as u16),
+        Constraint::Length(1),
         Constraint::Length(display_width(&cancel) as u16),
         Constraint::Min(0),
     ])
     .areas(area);
     screen.accept = accept_area;
     screen.cancel = cancel_area;
-    label(frame, accept_area, &accept, style(BACKGROUND, ACCENT));
+    label(frame, accept_area, &accept, style(INK, ACCENT));
     label(frame, cancel_area, &cancel, style(TEXT, BAR));
 }
 
-fn pane(title: &str, focused: bool, background: Color) -> Block<'_> {
+fn pane(title: &str, border: Style, base: Style) -> Block<'_> {
     Block::bordered()
         .title(title)
-        .border_style(Style::new().fg(if focused { ACCENT } else { BORDER }))
-        .style(style(TEXT, background))
+        .border_style(border)
+        .style(base)
+}
+
+fn workbench_border(color: BorderColor, focused: bool) -> Style {
+    let border = Style::new().fg(border_color(color));
+    if focused {
+        border
+    } else {
+        border.add_modifier(Modifier::DIM)
+    }
+}
+
+fn border_color(color: BorderColor) -> Color {
+    match color {
+        BorderColor::Gray => ACCENT,
+        BorderColor::Pink => Color::Rgb(244, 155, 204),
+        BorderColor::Green => Color::Rgb(132, 219, 150),
+        BorderColor::Red => Color::Rgb(244, 119, 119),
+        BorderColor::Blue => Color::Rgb(121, 177, 250),
+        BorderColor::Purple => Color::Rgb(190, 149, 249),
+        BorderColor::Orange => Color::Rgb(247, 163, 98),
+        BorderColor::Yellow => Color::Rgb(246, 214, 113),
+        BorderColor::Cyan => Color::Rgb(105, 215, 222),
+    }
 }
 
 fn row(area: Rect, index: u16) -> Rect {
