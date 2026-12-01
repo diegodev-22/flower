@@ -4,6 +4,8 @@
 mod editing;
 #[path = "app/general.rs"]
 mod general;
+#[path = "app/panels.rs"]
+mod panels;
 #[path = "app/scroll.rs"]
 mod scroll;
 #[path = "app/tabs.rs"]

@@ -6,7 +6,8 @@
 [![Windows Terminal](https://img.shields.io/badge/Windows%20Terminal-1D4ED8?style=flat-square)](https://learn.microsoft.com/windows/terminal/)
 
 Noria is an early-stage code editor written in Rust for Windows Terminal.
-The workbench has File and Settings menus, a project explorer, and a tabbed editor.
+The workbench has a project explorer, a tabbed editor, integrated terminals,
+and a Git source control panel.
 
 See the [changelog](CHANGELOG.md) for notable changes.
 
@@ -46,11 +47,11 @@ open another from the File menu.
 
 | Shortcut | Action |
 | --- | --- |
-| `F10` | Open the menu bar. Use `Left` / `Right` to switch between File and Settings, `Up` / `Down` to select an item, and `Enter` to open it. |
+| `F10` | Open the menu bar. Use `Left` / `Right` to switch menus, `Up` / `Down` to select an item, and `Enter` to open it. |
 | `Ctrl+O` / `Ctrl+Shift+O` | Open a file / folder. Enter an absolute path or a path relative to the workspace (or launch directory). |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save the active file / all modified files. |
 | `Ctrl+W` / `Ctrl+Shift+F4` | Close the active tab / all tabs. Confirm first if the tabs being closed have unsaved changes. |
-| `F6` | Switch focus between the editor and explorer. |
+| `F6` | Cycle focus through the explorer, editor, and any open panels. |
 | `F7` / `F8` | Switch to the previous / next tab. |
 | `F5` | Refresh the explorer and the active file. |
 | `Ctrl+A` | Select all text in the editor or path field. |
@@ -107,6 +108,37 @@ The explorer and active file check for external changes while Noria is open.
 Clean buffers reload automatically. A tab marked `!` has an external change
 or an unavailable file. Noria keeps unsaved edits in memory and refuses to
 overwrite the changed file.
+
+## Integrated terminal
+
+Use **Terminal > New Terminal** to open PowerShell below the editor, in the
+current project or the active file's folder. **Split Terminal** opens a second
+shell beside the selected one. Use the list on the right to switch sessions
+and `×` to close one. Closing a terminal stops its processes; hiding the panel
+with **Show or Hide Terminal** or `` Ctrl+` `` leaves them running. Drag the
+panel's top border to resize it. `Ctrl+Shift+V` pastes into the focused shell,
+while `Ctrl+C` reaches the shell as an interrupt.
+
+## Git and GitHub
+
+With [Git](https://git-scm.com/downloads) on `PATH`, select **Git / GitHub >
+Show or Hide Source Control**. The panel discovers the repository containing
+the open project or active file. Drag the top border to resize it, use `↗` /
+`↘` to expand or restore it, and `×` to hide it. The current branch is shown
+at the bottom; click it to switch branches.
+
+Click a changed file for its diff, `+` to stage it, or `−` to unstage it.
+Type a commit message and select **Commit** to commit the staged changes.
+Select a commit in the history to inspect it. The menu also offers branch
+creation, fetch, pull, push, publish, and sync. Pull and sync use fast-forward
+updates only; sync pushes after a successful pull. Publish lets you choose one
+of the repository's configured remotes.
+
+The account and pull request commands require [GitHub CLI](https://cli.github.com/)
+on `PATH`. Sign in from the Git / GitHub menu, then use **GitHub Account** to
+check the active account. The repository and pull request actions open in the
+browser. Git uses its own credentials unless you choose **Use GitHub CLI
+Credentials for Git**.
 
 ## Settings
 

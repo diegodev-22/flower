@@ -70,7 +70,12 @@ pub(super) fn dropdown(
 ) {
     let bounds = frame.area();
     let items = menu.items();
-    let width = bounds.width.min(if menu == Menu::File { 42 } else { 34 });
+    let width = bounds.width.min(match menu {
+        Menu::File => 42,
+        Menu::Settings => 34,
+        Menu::Terminal => 50,
+        Menu::Git => 58,
+    });
     let x = screen
         .menu_buttons
         .iter()

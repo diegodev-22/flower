@@ -32,8 +32,19 @@ impl Pane {
 /// Keeps the mouse attached to one thumb until the left button is released.
 #[derive(Clone, Copy)]
 pub(super) enum ScrollDrag {
-    Bar { pane: Pane, axis: Axis, offset: u16 },
-    Divider { offset: i32, resized: bool },
+    Bar {
+        pane: Pane,
+        axis: Axis,
+        offset: u16,
+    },
+    Divider {
+        offset: i32,
+        resized: bool,
+    },
+    Panel {
+        panel: crate::ui::Panel,
+        bottom: u16,
+    },
 }
 
 impl App {
@@ -57,6 +68,7 @@ impl App {
         let pane = match focus {
             Focus::Explorer => Pane::Explorer,
             Focus::Editor => Pane::Editor,
+            Focus::Terminal | Focus::Git => return false,
         };
         matches!(self.overlay, Overlay::None)
             && (self.pointer.is_some_and(|point| area.contains(point))
@@ -74,6 +86,12 @@ impl App {
         match kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.scroll_drag = None;
+                if matches!(self.overlay, Overlay::None)
+                    && let Some((panel, bottom)) = screen.panel_divider_at(point)
+                {
+                    self.scroll_drag = Some(ScrollDrag::Panel { panel, bottom });
+                    return true;
+                }
                 if matches!(self.overlay, Overlay::None) && screen.pane_divider.contains(point) {
                     let offset = i32::from(point.x) - i32::from(screen.editor.x);
                     self.scroll_drag = Some(ScrollDrag::Divider {
@@ -120,6 +138,18 @@ impl App {
                         if let Some(tab) = self.active_tab_mut() {
                             tab.reveal_cursor = true;
                         }
+                    }
+                }
+                Some(ScrollDrag::Panel { panel, bottom }) => {
+                    let height = Some(bottom.saturating_sub(point.y));
+                    match panel {
+                        crate::ui::Panel::Terminal => {
+                            self.consoles.height = height;
+                            if let Some(tab) = self.active_tab_mut() {
+                                tab.reveal_cursor = true;
+                            }
+                        }
+                        crate::ui::Panel::Git => self.git.height = height,
                     }
                 }
                 None => return false,

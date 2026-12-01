@@ -4,12 +4,14 @@
 //! Invoking a command through a shortcut, menu, or mouse uses the same code.
 
 mod clipboard;
+mod consoles;
 mod explorer;
 mod general;
 mod input;
 mod menu;
 mod project;
 mod scroll;
+mod source_control;
 #[cfg(test)]
 #[path = "../../tests/unit/app.rs"]
 mod tests;
@@ -27,15 +29,19 @@ use crate::{
     settings::{Preferences, Settings},
 };
 use clipboard::Clipboard;
+pub(crate) use consoles::{ConsoleAction, Consoles};
 use explorer::Explorer;
 pub(crate) use general::{General, GeneralField};
 pub(crate) use menu::{Menu, MenuItem, ShortcutRow, shortcut_count, shortcuts};
+pub(crate) use source_control::{GitAction, GitDialog, Repository};
 
 /// Controls which pane receives unmodified keys and shows a focused border.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Focus {
     Explorer,
     Editor,
+    Terminal,
+    Git,
 }
 
 /// Commands that operate on the workspace or editor tabs.
@@ -84,6 +90,7 @@ pub(crate) enum Overlay {
         left: usize,
     },
     ConfirmDiscard(DiscardAction),
+    Git(Box<GitDialog>),
 }
 
 /// The operation pending confirmation when it would discard unsaved edits.
@@ -143,6 +150,8 @@ pub(crate) struct App {
     pub(crate) status: Option<Message>,
     pub(crate) pointer: Option<Position>,
     pub(crate) explorer_width: Option<u16>,
+    pub(crate) consoles: Consoles,
+    pub(crate) git: source_control::SourceControl,
     scroll_drag: Option<scroll::ScrollDrag>,
     selecting_text: bool,
     pub(crate) should_exit: bool,
@@ -162,6 +171,8 @@ impl App {
             status: None,
             pointer: None,
             explorer_width: None,
+            consoles: Consoles::default(),
+            git: source_control::SourceControl::default(),
             scroll_drag: None,
             selecting_text: false,
             should_exit: false,
@@ -208,6 +219,8 @@ impl App {
                     wrap_lines: self.settings.preferences.wrap_lines,
                 };
             }
+            MenuItem::Terminal(action) => self.console_action(action),
+            MenuItem::Git(action) => self.git_action(action),
         }
     }
 
@@ -279,6 +292,7 @@ impl App {
             let _ = explorer.refresh();
         }
         self.refresh_active();
+        self.refresh_source_control(false);
     }
 
     fn refresh_active(&mut self) {
@@ -312,6 +326,7 @@ impl App {
         self.tabs[index].document.buffer.break_typing();
         self.tabs[index].reveal_cursor = true;
         self.refresh_active();
+        self.refresh_source_control(false);
     }
 
     fn command(&mut self, command: Command) {
@@ -332,6 +347,7 @@ impl App {
                 }
             }
             Command::CloseAllTabs => self.request_discard(DiscardAction::CloseAllTabs),
+            Command::Quit if self.git.busy() => self.status = Some(Message::new("git-working")),
             Command::Quit => self.request_discard(DiscardAction::Quit),
         }
     }
@@ -386,6 +402,7 @@ impl App {
         } else {
             Focus::Editor
         };
+        self.refresh_source_control(false);
     }
 
     /// Resolves relative paths from the open workspace or the launch directory.
@@ -436,6 +453,7 @@ impl App {
     fn show_workspace(&mut self, explorer: Explorer) {
         self.explorer = Some(explorer);
         self.focus = Focus::Explorer;
+        self.refresh_source_control(false);
     }
 
     /// Reuses a tab for an already open canonical path to keep edits together.
@@ -455,6 +473,7 @@ impl App {
             self.active = Some(self.tabs.len() - 1);
             self.focus = Focus::Editor;
             self.status = None;
+            self.refresh_source_control(false);
         }
         Ok(())
     }

@@ -9,7 +9,8 @@ use crossterm::event::{
 use ratatui::layout::Position;
 
 use super::{
-    App, Command, DiscardAction, Focus, Menu, Overlay, clipboard::ClipboardAction, shortcut_count,
+    App, Command, ConsoleAction, DiscardAction, Focus, GitAction, GitDialog, Menu, Overlay,
+    clipboard::ClipboardAction, shortcut_count,
 };
 use crate::{
     editor::text::{Movement, TextBuffer},
@@ -70,6 +71,37 @@ impl App {
     }
 
     fn key(&mut self, key: KeyEvent, screen: &Screen) {
+        if matches!(self.overlay, Overlay::None) {
+            if key.code == KeyCode::Char('`') && key.modifiers == KeyModifiers::CONTROL {
+                self.console_action(ConsoleAction::Toggle);
+                return;
+            }
+            if self.focus == Focus::Terminal
+                && shortcut(key) != Some(Command::Quit)
+                && !(key.modifiers.is_empty() && matches!(key.code, KeyCode::F(6 | 10)))
+            {
+                let result = if matches!(key.code, KeyCode::Char('v' | 'V'))
+                    && key.modifiers == KeyModifiers::CONTROL | KeyModifiers::SHIFT
+                {
+                    self.clipboard
+                        .read()
+                        .map_err(std::io::Error::other)
+                        .and_then(|text| {
+                            self.consoles
+                                .active_mut()
+                                .map_or(Ok(()), |console| console.paste(&text))
+                        })
+                } else {
+                    self.consoles
+                        .active_mut()
+                        .map_or(Ok(()), |console| console.key(key))
+                };
+                if let Err(error) = result {
+                    self.status = Some(Message::error("terminal-error", error));
+                }
+                return;
+            }
+        }
         if let Some(action) = clipboard_shortcut(key) {
             self.clipboard_action(action);
             return;
@@ -83,18 +115,26 @@ impl App {
             return;
         }
         match key.code {
-            KeyCode::F(5) if key.modifiers.is_empty() => self.refresh(),
+            KeyCode::F(5) if key.modifiers.is_empty() => {
+                self.refresh();
+                self.refresh_source_control(true);
+            }
             KeyCode::F(6) if key.modifiers.is_empty() => {
                 self.focus = match self.focus {
                     Focus::Explorer => Focus::Editor,
-                    Focus::Editor => Focus::Explorer,
+                    Focus::Editor if self.consoles.visible => Focus::Terminal,
+                    Focus::Editor | Focus::Terminal if self.git.visible => Focus::Git,
+                    _ => Focus::Explorer,
                 };
             }
             KeyCode::F(7) if key.modifiers.is_empty() => self.cycle_tab(false),
             KeyCode::F(8) if key.modifiers.is_empty() => self.cycle_tab(true),
             KeyCode::F(10) if key.modifiers.is_empty() => self.toggle_menu(Menu::File),
             _ if self.focus == Focus::Editor => self.editor_key(key, screen),
-            _ if key.modifiers.is_empty() => self.explorer_key(key.code, screen),
+            _ if self.focus == Focus::Git => self.git_key(key, screen),
+            _ if self.focus == Focus::Explorer && key.modifiers.is_empty() => {
+                self.explorer_key(key.code, screen)
+            }
             _ => {}
         }
     }
@@ -112,7 +152,7 @@ impl App {
                     *selected = (*selected + menu.items().len() - 1) % menu.items().len()
                 }
                 KeyCode::Left | KeyCode::Right => {
-                    *menu = menu.other();
+                    *menu = menu.adjacent(key.code == KeyCode::Right);
                     *selected = 0;
                 }
                 KeyCode::Enter => {
@@ -168,6 +208,35 @@ impl App {
                 KeyCode::Enter if key.modifiers.is_empty() => self.submit_path(),
                 _ => edit_text(input, key, None),
             },
+            Overlay::Git(dialog) => {
+                if key.code == KeyCode::Enter && key.modifiers.is_empty() {
+                    self.submit_git_dialog();
+                    return;
+                }
+                match dialog.as_mut() {
+                    GitDialog::Branch { input, .. } => edit_text(input, key, None),
+                    GitDialog::Choices {
+                        selected, items, ..
+                    } => {
+                        *selected = scroll_index(*selected, key.code, screen.git_list.height)
+                            .min(items.len().saturating_sub(1));
+                    }
+                    GitDialog::Output {
+                        text, top, left, ..
+                    } => {
+                        *top = scroll_index(*top, key.code, screen.git_list.height).min(
+                            text.lines()
+                                .count()
+                                .saturating_sub(usize::from(screen.git_list.height)),
+                        );
+                        match key.code {
+                            KeyCode::Left => *left = left.saturating_sub(4),
+                            KeyCode::Right => *left = left.saturating_add(4),
+                            _ => {}
+                        }
+                    }
+                }
+            }
             Overlay::ConfirmDiscard(action) if is_text_input(key.modifiers) => match key.code {
                 KeyCode::Char(character)
                     if character.eq_ignore_ascii_case(&yes)
@@ -180,6 +249,28 @@ impl App {
                 _ => {}
             },
             _ => {}
+        }
+    }
+
+    fn git_key(&mut self, key: KeyEvent, screen: &Screen) {
+        if self.git.editing_message {
+            match key.code {
+                KeyCode::Enter if key.modifiers.is_empty() => self.git_action(GitAction::Commit),
+                KeyCode::Esc => self.git.editing_message = false,
+                _ if !self.git.busy() => edit_text(&mut self.git.message, key, None),
+                _ => {}
+            }
+        } else {
+            match key.code {
+                KeyCode::Enter => self.git.editing_message = true,
+                KeyCode::PageUp | KeyCode::PageDown | KeyCode::Up | KeyCode::Down => {
+                    let delta = scroll_index(self.git.top, key.code, screen.git_list.height)
+                        as isize
+                        - self.git.top as isize;
+                    self.git.scroll(delta, screen.git_list.height);
+                }
+                _ => {}
+            }
         }
     }
 
@@ -320,6 +411,23 @@ impl App {
         self.selecting_text = false;
         match &mut self.overlay {
             Overlay::OpenPath { input, .. } => input.paste_single_line(text),
+            Overlay::Git(dialog) => {
+                if let GitDialog::Branch { input, .. } = dialog.as_mut() {
+                    input.paste_single_line(text);
+                }
+            }
+            Overlay::None
+                if self.focus == Focus::Git && self.git.editing_message && !self.git.busy() =>
+            {
+                self.git.message.paste_single_line(text);
+            }
+            Overlay::None if self.focus == Focus::Terminal => {
+                if let Some(console) = self.consoles.active_mut()
+                    && let Err(error) = console.paste(text)
+                {
+                    self.status = Some(Message::error("terminal-error", error));
+                }
+            }
             Overlay::None if self.focus == Focus::Editor => {
                 if let Some(tab) = self.active_tab_mut() {
                     tab.document.buffer.paste(text);
@@ -334,6 +442,15 @@ impl App {
     fn clipboard_action(&mut self, action: ClipboardAction) {
         let result = match &mut self.overlay {
             Overlay::OpenPath { input, .. } => action.apply(&mut self.clipboard, input, true),
+            Overlay::Git(dialog) => match dialog.as_mut() {
+                GitDialog::Branch { input, .. } => action.apply(&mut self.clipboard, input, true),
+                _ => return,
+            },
+            Overlay::None
+                if self.focus == Focus::Git && self.git.editing_message && !self.git.busy() =>
+            {
+                action.apply(&mut self.clipboard, &mut self.git.message, true)
+            }
             Overlay::None if self.focus == Focus::Editor => {
                 let Some(tab) = self.active.and_then(|index| self.tabs.get_mut(index)) else {
                     return;
@@ -344,7 +461,7 @@ impl App {
                 }
                 result
             }
-            Overlay::None if action == ClipboardAction::Copy => {
+            Overlay::None if self.focus == Focus::Explorer && action == ClipboardAction::Copy => {
                 let Some(entry) = self
                     .explorer
                     .as_ref()
@@ -383,10 +500,65 @@ impl App {
                 _ => {}
             }
         }
+        if self.panel_wheel(mouse.kind, point, screen) {
+            return;
+        }
         if !self.handle_scroll(mouse.kind, mouse.modifiers, point, screen)
             && mouse.kind == MouseEventKind::Down(MouseButton::Left)
         {
             self.click(point, screen, mouse.modifiers.contains(KeyModifiers::SHIFT));
+        }
+    }
+
+    fn panel_wheel(&mut self, kind: MouseEventKind, point: Position, screen: &Screen) -> bool {
+        let delta = match kind {
+            MouseEventKind::ScrollUp => -3,
+            MouseEventKind::ScrollDown => 3,
+            _ => return false,
+        };
+        match &mut self.overlay {
+            Overlay::Menu { menu, selected } => {
+                *selected = selected
+                    .saturating_add_signed(delta)
+                    .min(menu.items().len() - 1);
+                true
+            }
+            Overlay::Git(dialog) => {
+                match dialog.as_mut() {
+                    GitDialog::Output { text, top, .. } => {
+                        *top = top.saturating_add_signed(delta).min(
+                            text.lines()
+                                .count()
+                                .saturating_sub(usize::from(screen.git_list.height)),
+                        );
+                    }
+                    GitDialog::Choices {
+                        items, selected, ..
+                    } => {
+                        *selected = selected.saturating_add_signed(delta).min(items.len() - 1);
+                    }
+                    _ => {}
+                }
+                true
+            }
+            Overlay::None if screen.git_panel.contains(point) => {
+                self.git.scroll(delta, screen.git_list.height);
+                true
+            }
+            Overlay::None if screen.terminal_panel.contains(point) => {
+                if screen.console_list.contains(point) {
+                    self.consoles.scroll_list(delta, screen.console_list.height);
+                } else if let Some(&(index, _)) = screen
+                    .console_grids
+                    .iter()
+                    .find(|(_, area)| area.contains(point))
+                    && let Some(session) = self.consoles.sessions.get_mut(index)
+                {
+                    session.console.scroll(-delta);
+                }
+                true
+            }
+            _ => false,
         }
     }
 
@@ -506,10 +678,60 @@ impl App {
                 }
                 return;
             }
+            Overlay::Git(dialog) => {
+                if screen.cancel.contains(point) {
+                    self.overlay = Overlay::None;
+                } else if screen.accept.contains(point) {
+                    self.submit_git_dialog();
+                } else if let GitDialog::Choices { selected, .. } = dialog.as_mut()
+                    && let Some(&(index, _)) = screen
+                        .git_choices
+                        .iter()
+                        .find(|(_, area)| area.contains(point))
+                {
+                    *selected = index;
+                    self.submit_git_dialog();
+                } else if let GitDialog::Branch { input, left } = dialog.as_mut()
+                    && screen.git_input.contains(point)
+                {
+                    input.move_to(0, *left + usize::from(point.x - screen.git_input.x), extend);
+                }
+                return;
+            }
             Overlay::None => {}
         }
 
-        if let Some(tab) = screen.tab_at(point) {
+        if screen.terminal_panel.contains(point) {
+            if let Some(&(action, _)) = screen
+                .console_buttons
+                .iter()
+                .find(|(_, area)| area.contains(point))
+            {
+                self.console_action(action);
+            } else if let Some(&(index, _)) = screen
+                .console_grids
+                .iter()
+                .find(|(_, area)| area.contains(point))
+            {
+                self.console_action(ConsoleAction::Select(index));
+            }
+        } else if screen.git_panel.contains(point) {
+            self.focus = Focus::Git;
+            self.git.editing_message = screen.git_input.contains(point);
+            if self.git.editing_message {
+                self.git.message.move_to(
+                    0,
+                    self.git.message_left + usize::from(point.x - screen.git_input.x),
+                    extend,
+                );
+            } else if let Some(&(action, _)) = screen
+                .git_buttons
+                .iter()
+                .find(|(_, area)| area.contains(point))
+            {
+                self.git_action(action);
+            }
+        } else if let Some(tab) = screen.tab_at(point) {
             if tab.close.contains(point) {
                 self.request_discard(DiscardAction::CloseTab(tab.index));
             } else {
@@ -535,6 +757,19 @@ impl App {
                 tab.document.buffer.clear_selection();
             }
         }
+    }
+}
+
+fn scroll_index(index: usize, key: KeyCode, height: u16) -> usize {
+    let page = usize::from(height).max(1);
+    match key {
+        KeyCode::Up => index.saturating_sub(1),
+        KeyCode::Down => index.saturating_add(1),
+        KeyCode::PageUp => index.saturating_sub(page),
+        KeyCode::PageDown => index.saturating_add(page),
+        KeyCode::Home => 0,
+        KeyCode::End => usize::MAX,
+        _ => index,
     }
 }
 

@@ -3,6 +3,8 @@
 //! A session guard records each attempted setup step. Cleanup still runs if
 //! a later setup step, input read, or render fails.
 
+pub(crate) mod console;
+
 use std::{
     io::{self, Stdout, Write},
     time::{Duration, Instant},
@@ -28,6 +30,7 @@ const EDIT_IDLE: Duration = Duration::from_millis(45);
 const HIGHLIGHT_SLICE: Duration = Duration::from_millis(4);
 const HIGHLIGHT_INTERVAL: Duration = Duration::from_millis(12);
 const SELECTION_SCROLL_INTERVAL: Duration = Duration::from_millis(45);
+const PANEL_POLL_INTERVAL: Duration = Duration::from_millis(20);
 
 /// Runs the editor in a real terminal and restores the shell before returning.
 pub(crate) fn run(app: &mut App) -> io::Result<()> {
@@ -55,6 +58,7 @@ fn drive(app: &mut App, stdout: Stdout, session: &mut Session) -> io::Result<()>
     let mut redraw = true;
     while !app.should_exit {
         let now = Instant::now();
+        redraw |= app.consoles.drain() | app.poll_source_control();
         if now >= next_refresh {
             app.refresh();
             next_refresh = Instant::now() + REFRESH_INTERVAL;
@@ -89,6 +93,8 @@ fn drive(app: &mut App, stdout: Stdout, session: &mut Session) -> io::Result<()>
             Some(next_refresh),
             screen.pending_highlight.then_some(next_highlight),
             selection_scroll,
+            (!app.consoles.sessions.is_empty() || app.git.needs_poll())
+                .then(|| now + PANEL_POLL_INTERVAL),
         ]
         .into_iter()
         .flatten()

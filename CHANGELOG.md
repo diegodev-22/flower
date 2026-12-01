@@ -48,6 +48,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   after release, and holding the pointer beyond the text area scrolls it.
 - Undo and redo edits per tab with `Ctrl+Z`, `Ctrl+Y`, or `Ctrl+Shift+Z`.
   Delete by word with `Ctrl+Backspace` or `Ctrl+Delete`.
+- Run interactive shells inside a resizable terminal panel below the editor.
+  Switch sessions from the right-hand list, split a group side by side, or
+  close sessions to stop their processes.
+- Use the resizable Git panel below the explorer to review changes and diffs,
+  stage files, read commit history, commit, manage branches, and publish or
+  synchronize with a remote. GitHub CLI integration adds account sign-in and
+  browser actions for repositories and pull requests.
 
 ### Changed
 

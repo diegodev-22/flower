@@ -3,10 +3,12 @@
 //! Layout and input share the same rectangles, including when terminals are
 //! resized or the explorer, tab strip, and editor are scrolled.
 
+mod consoles;
 mod general;
 mod menus;
 mod scrollbar;
 mod shortcuts;
+mod source_control;
 mod status;
 mod tabs;
 mod text;
@@ -22,8 +24,8 @@ use ratatui::{
 
 use crate::{
     app::{
-        App, Command, DiscardAction, Focus, GeneralField, Menu, MenuItem, Overlay, file_name,
-        reveal,
+        App, Command, ConsoleAction, DiscardAction, Focus, GeneralField, GitAction, Menu, MenuItem,
+        Overlay, file_name, reveal,
     },
     editor::text::{clip_line, display_width},
     i18n::{Language, Message},
@@ -73,6 +75,24 @@ pub(crate) struct Screen {
     pub(crate) accept: Rect,
     pub(crate) cancel: Rect,
     pub(crate) wrap_toggle: Rect,
+    pub(crate) terminal_panel: Rect,
+    pub(crate) console_grid_divider: Rect,
+    pub(crate) console_buttons: Vec<(ConsoleAction, Rect)>,
+    pub(crate) console_grids: Vec<(usize, Rect)>,
+    pub(crate) console_list: Rect,
+    pub(crate) git_panel: Rect,
+    pub(crate) git_divider: Rect,
+    pub(crate) git_buttons: Vec<(GitAction, Rect)>,
+    pub(crate) git_input: Rect,
+    pub(crate) git_list: Rect,
+    pub(crate) git_choices: Vec<(usize, Rect)>,
+}
+
+/// A vertically resizable panel and its enclosing column.
+#[derive(Clone, Copy)]
+pub(crate) enum Panel {
+    Terminal,
+    Git,
 }
 
 /// A rendered tab and its separate close button, if visible.
@@ -93,6 +113,21 @@ pub(crate) struct GeneralTarget {
 impl Screen {
     pub(crate) fn tab_at(&self, point: Position) -> Option<&TabTarget> {
         self.tabs.iter().find(|tab| tab.area.contains(point))
+    }
+
+    pub(crate) fn panel_divider_at(&self, point: Position) -> Option<(Panel, u16)> {
+        [
+            (
+                Panel::Terminal,
+                self.console_grid_divider,
+                self.terminal_panel,
+            ),
+            (Panel::Git, self.git_divider, self.git_panel),
+        ]
+        .into_iter()
+        .find_map(|(panel, divider, area)| {
+            divider.contains(point).then_some((panel, area.bottom()))
+        })
     }
 }
 
@@ -131,6 +166,10 @@ pub(crate) fn draw(
     let [explorer, editor] =
         Layout::horizontal([Constraint::Length(explorer_width), Constraint::Min(0)])
             .areas(workbench);
+    let (explorer, git_panel) =
+        split_panel(explorer, app.git.visible, app.git.expanded, app.git.height);
+    let (editor, terminal_panel) =
+        split_panel(editor, app.consoles.visible, false, app.consoles.height);
     let mut screen = Screen {
         explorer,
         editor,
@@ -139,12 +178,22 @@ pub(crate) fn draw(
         } else {
             Rect::ZERO
         },
+        terminal_panel,
+        console_grid_divider: row(terminal_panel, 0),
+        git_panel,
+        git_divider: if app.git.expanded {
+            Rect::ZERO
+        } else {
+            row(git_panel, 0)
+        },
         ..Screen::default()
     };
 
     menus::bar(frame, header, language, &app.overlay, &mut screen);
     draw_explorer(frame, app, &mut screen);
     draw_editor(frame, app, &mut screen, syntax_budget);
+    consoles::draw(frame, app, &mut screen);
+    source_control::draw(frame, app, &mut screen);
     if let Some(point) = app.divider_pointer(screen.pane_divider) {
         screen.resize_pointer = true;
         let highlight = Style::new()
@@ -269,9 +318,53 @@ pub(crate) fn draw(
                 &mut screen,
             );
         }
+        Overlay::Git(git) => source_control::draw_dialog(frame, git, language, border, &mut screen),
         Overlay::None => {}
     }
     screen
+}
+
+/// Keeps enough rows for both panes unless the user expands the lower one.
+fn split_panel(area: Rect, visible: bool, expanded: bool, requested: Option<u16>) -> (Rect, Rect) {
+    if !visible || area.is_empty() {
+        return (area, Rect::ZERO);
+    }
+    let height = if expanded {
+        area.height
+    } else {
+        let max = area.height.saturating_sub(3);
+        requested.unwrap_or(area.height / 2).clamp(max.min(5), max)
+    };
+    let upper = Rect {
+        height: area.height - height,
+        ..area
+    };
+    let lower = Rect {
+        y: upper.bottom(),
+        height,
+        ..area
+    };
+    (upper, lower)
+}
+
+fn buttons_in_row<A: Copy>(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    items: impl IntoIterator<Item = (A, impl AsRef<str>)>,
+    targets: &mut Vec<(A, Rect)>,
+) {
+    let mut x = area.x;
+    for (action, title) in items {
+        let title = title.as_ref();
+        let width = (display_width(title) as u16).min(area.right() - x);
+        if width == 0 || area.height == 0 {
+            break;
+        }
+        let button = Rect::new(x, area.y, width, 1);
+        label(frame, button, title, style(TEXT, BAR));
+        targets.push((action, button));
+        x += width;
+    }
 }
 
 /// Constrains an explorer resize while leaving room for both panes.

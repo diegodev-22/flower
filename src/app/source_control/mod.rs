@@ -1,0 +1,559 @@
+//! Coordinates the source control panel and serializes background Git jobs.
+//!
+//! The open project takes precedence over the active file as a repository
+//! context. Results from a previous project never replace the current view.
+
+mod git;
+
+use std::{
+    path::{Path, PathBuf},
+    sync::mpsc::{self, Receiver, TryRecvError},
+    thread,
+    time::{Duration, Instant},
+};
+
+use crate::{editor::text::TextBuffer, i18n::Message};
+
+use super::{App, Focus, Overlay};
+use git::Operation;
+pub(crate) use git::Repository;
+
+/// A source control action selected from a menu, list, or button.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GitAction {
+    Toggle,
+    Expand,
+    Refresh,
+    Init,
+    StageAll,
+    UnstageAll,
+    Commit,
+    CreateBranch,
+    SwitchBranch,
+    Fetch,
+    Pull,
+    Push,
+    Sync,
+    Publish,
+    GithubAccount,
+    GithubLogin,
+    GithubCredentials,
+    GithubRepo,
+    GithubPullRequests,
+    GithubNewPullRequest,
+    Output,
+    Stage(usize),
+    Unstage(usize),
+    Diff(usize),
+    ShowCommit(usize),
+}
+
+impl GitAction {
+    /// Returns the localized action's message identifier.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Toggle => "git-toggle",
+            Self::Expand => "git-expand",
+            Self::Refresh => "git-refresh",
+            Self::Init => "git-init",
+            Self::StageAll => "git-stage-all",
+            Self::UnstageAll => "git-unstage-all",
+            Self::Commit => "git-commit",
+            Self::CreateBranch => "git-create-branch",
+            Self::SwitchBranch => "git-switch-branch",
+            Self::Fetch => "git-fetch",
+            Self::Pull => "git-pull",
+            Self::Push => "git-push",
+            Self::Sync => "git-sync",
+            Self::Publish => "git-publish",
+            Self::GithubAccount => "github-account",
+            Self::GithubLogin => "github-login",
+            Self::GithubCredentials => "github-credentials",
+            Self::GithubRepo => "github-repo",
+            Self::GithubPullRequests => "github-pull-requests",
+            Self::GithubNewPullRequest => "github-new-pull-request",
+            Self::Output => "git-output",
+            Self::Stage(_) => "git-stage",
+            Self::Unstage(_) => "git-unstage",
+            Self::Diff(_) => "git-diff",
+            Self::ShowCommit(_) => "git-commit-details",
+        }
+    }
+}
+
+/// The active repository chooser, branch input, or command output dialog.
+pub(crate) enum GitDialog {
+    Branch {
+        input: TextBuffer,
+        left: usize,
+    },
+    Choices {
+        action: GitAction,
+        items: Vec<String>,
+        selected: usize,
+    },
+    Output {
+        title: &'static str,
+        text: String,
+        top: usize,
+        left: usize,
+    },
+}
+
+/// Owns the docked panel view and pending Git and GitHub operations.
+pub(crate) struct SourceControl {
+    pub(crate) visible: bool,
+    pub(crate) expanded: bool,
+    pub(crate) height: Option<u16>,
+    pub(crate) top: usize,
+    pub(crate) editing_message: bool,
+    pub(crate) message: TextBuffer,
+    pub(crate) message_left: usize,
+    pub(crate) repo: Option<Repository>,
+    pub(crate) notice: Option<Message>,
+    context: Option<PathBuf>,
+    job: Option<Job>,
+    queued: Option<(GitAction, Operation)>,
+    next_refresh: Option<Instant>,
+    last_output: Option<(&'static str, String)>,
+}
+
+impl Default for SourceControl {
+    fn default() -> Self {
+        Self {
+            visible: false,
+            expanded: false,
+            height: None,
+            top: 0,
+            editing_message: false,
+            message: TextBuffer::new(String::new()),
+            message_left: 0,
+            repo: None,
+            notice: None,
+            context: None,
+            job: None,
+            queued: None,
+            next_refresh: None,
+            last_output: None,
+        }
+    }
+}
+
+struct Job {
+    context: PathBuf,
+    operation: Option<GitAction>,
+    completion: Receiver<Completion>,
+}
+
+struct Completion {
+    operation: Option<Result<String, String>>,
+    snapshot: Option<Result<Option<Repository>, String>>,
+}
+
+impl SourceControl {
+    /// Returns whether a user command is running or waiting on a status read.
+    pub(crate) fn busy(&self) -> bool {
+        self.queued.is_some() || self.job.as_ref().is_some_and(|job| job.operation.is_some())
+    }
+
+    /// Returns whether the event loop should check for a worker result.
+    pub(crate) fn needs_poll(&self) -> bool {
+        self.job.is_some()
+    }
+
+    fn set_context(&mut self, context: &Path) {
+        if self.context.as_deref() != Some(context) {
+            self.context = Some(context.to_path_buf());
+            self.repo = None;
+            self.notice = None;
+            self.top = 0;
+            self.message = TextBuffer::new(String::new());
+            self.message_left = 0;
+            self.last_output = None;
+            self.queued = None;
+            self.next_refresh = None;
+        }
+    }
+
+    fn start(&mut self, action: Option<(GitAction, Operation)>) {
+        if let Some(job) = &self.job {
+            // Finish reading the previous snapshot before mutating the index.
+            // Mouse actions already captured their path or ref, not a row index.
+            if job.operation.is_none() && self.queued.is_none() {
+                self.queued = action;
+            }
+            return;
+        }
+        let Some(context) = self.context.clone() else {
+            return;
+        };
+        let directory = self
+            .repo
+            .as_ref()
+            .map_or_else(|| context.clone(), |repo| repo.root.clone());
+        let operation = action.as_ref().map(|(action, _)| *action);
+        let update = action
+            .as_ref()
+            .is_none_or(|(_, operation)| operation.view().is_none());
+        let (send, completion) = mpsc::channel();
+        let snapshot_path = context.clone();
+        match thread::Builder::new().spawn(move || {
+            let operation = action.map(|(_, operation)| git::execute(&directory, operation));
+            let snapshot = update.then(|| git::inspect(&snapshot_path));
+            let _ = send.send(Completion {
+                operation,
+                snapshot,
+            });
+        }) {
+            Ok(_) => {
+                self.next_refresh = Some(Instant::now() + Duration::from_secs(3));
+                self.job = Some(Job {
+                    context,
+                    operation,
+                    completion,
+                })
+            }
+            Err(error) => self.notice = Some(Message::error("git-error", error)),
+        }
+    }
+
+    /// Scrolls through the change and commit rows by `delta` terminal rows.
+    pub(crate) fn scroll(&mut self, delta: isize, height: u16) {
+        let len = self
+            .repo
+            .as_ref()
+            .map_or(0, |repo| repo.files.len() + repo.commits.len() + 2);
+        self.top = self
+            .top
+            .saturating_add_signed(delta)
+            .min(len.saturating_sub(usize::from(height)));
+    }
+}
+
+impl App {
+    /// Uses the open project, then the active file's folder, then the launch directory.
+    pub(super) fn workspace_directory(&self) -> &Path {
+        self.explorer
+            .as_ref()
+            .map(|explorer| explorer.root.as_path())
+            .or_else(|| self.active_tab().and_then(|tab| tab.document.path.parent()))
+            .unwrap_or(&self.cwd)
+    }
+
+    pub(super) fn refresh_source_control(&mut self, force: bool) {
+        if self.git.visible {
+            let context = self.workspace_directory().to_path_buf();
+            self.git.set_context(&context);
+            if force
+                || self
+                    .git
+                    .next_refresh
+                    .is_none_or(|deadline| Instant::now() >= deadline)
+            {
+                self.git.start(None);
+            }
+        }
+    }
+
+    /// Integrates a completed job without blocking the editor or replacing a newer view.
+    pub(crate) fn poll_source_control(&mut self) -> bool {
+        let Some(job) = &self.git.job else {
+            return false;
+        };
+        let result = job.completion.try_recv();
+        if matches!(result, Err(TryRecvError::Empty)) {
+            return false;
+        }
+        let job_context = job.context.clone();
+        let action = job.operation;
+        self.git.job = None;
+        if job_context != self.workspace_directory() {
+            self.git.queued = None;
+            self.refresh_source_control(true);
+            return true;
+        }
+        let Ok(result) = result else {
+            self.git.notice = Some(Message::new("git-worker-closed"));
+            self.git.queued = None;
+            return true;
+        };
+        if let Some(snapshot) = result.snapshot {
+            match snapshot {
+                Ok(repo) => {
+                    self.git.repo = repo;
+                    self.git.scroll(0, 0);
+                }
+                Err(error) => {
+                    self.git.repo = None;
+                    self.git.notice = Some(Message::error("git-error", error));
+                }
+            }
+        }
+        if let (Some(action), Some(operation)) = (action, result.operation) {
+            match operation {
+                Ok(text)
+                    if matches!(
+                        action,
+                        GitAction::Diff(_) | GitAction::ShowCommit(_) | GitAction::GithubAccount
+                    ) =>
+                {
+                    self.show_git_output(action.label(), text);
+                }
+                Ok(text) => {
+                    self.git.notice = Some(Message::new("git-done"));
+                    if !text.is_empty() {
+                        self.git.last_output = Some((action.label(), text));
+                    }
+                    if action == GitAction::Commit {
+                        self.git.message = TextBuffer::new(String::new());
+                        self.git.message_left = 0;
+                    }
+                    self.refresh_active();
+                }
+                Err(error) => {
+                    self.git.notice = Some(Message::error("git-error", &error));
+                    self.show_git_output(action.label(), error);
+                }
+            }
+        }
+        if let Some(action) = self.git.queued.take() {
+            self.git.start(Some(action));
+        }
+        true
+    }
+
+    /// Starts a user-selected Git or GitHub action, or opens its input dialog.
+    pub(super) fn git_action(&mut self, action: GitAction) {
+        self.overlay = Overlay::None;
+        match action {
+            GitAction::Toggle => {
+                self.git.visible = !self.git.visible;
+                if self.git.visible {
+                    self.focus = Focus::Git;
+                    self.git.editing_message = false;
+                    self.refresh_source_control(true);
+                } else if self.focus == Focus::Git {
+                    self.focus = Focus::Explorer;
+                }
+                return;
+            }
+            GitAction::Expand => {
+                self.git.expanded = !self.git.expanded;
+                return;
+            }
+            GitAction::Refresh => {
+                self.git.notice = None;
+                self.git.visible = true;
+                self.refresh_source_control(true);
+                return;
+            }
+            GitAction::GithubLogin => {
+                self.launch_console(
+                    false,
+                    Some((
+                        "gh",
+                        &["auth", "login", "--hostname", "github.com", "--web"],
+                    )),
+                );
+                return;
+            }
+            GitAction::Output => {
+                if let Some((title, text)) = self.git.last_output.clone() {
+                    self.show_git_output(title, text);
+                }
+                return;
+            }
+            _ => {}
+        }
+        if self.git.busy() {
+            return;
+        }
+        let context = self.workspace_directory().to_path_buf();
+        self.git.set_context(&context);
+        self.git.notice = None;
+        let operation = match action {
+            GitAction::GithubAccount => Operation::GithubAccount,
+            GitAction::GithubCredentials => Operation::GithubCredentials,
+            GitAction::GithubRepo => Operation::GithubRepo,
+            GitAction::GithubPullRequests => Operation::GithubPullRequests,
+            GitAction::GithubNewPullRequest => Operation::GithubNewPullRequest,
+            GitAction::Init if self.git.repo.is_none() && !self.git.needs_poll() => Operation::Init,
+            _ => {
+                let Some(repo) = &self.git.repo else {
+                    self.git.visible = true;
+                    self.refresh_source_control(true);
+                    return;
+                };
+                match action {
+                    GitAction::Commit => {
+                        let message = self.git.message.as_str().trim();
+                        if message.is_empty() || !repo.files.iter().any(git::Change::staged) {
+                            self.git.notice = Some(Message::new(if message.is_empty() {
+                                "git-message-required"
+                            } else {
+                                "git-stage-required"
+                            }));
+                            return;
+                        }
+                        self.git.editing_message = false;
+                        Operation::Commit(message.to_owned())
+                    }
+                    GitAction::CreateBranch => {
+                        self.overlay = Overlay::Git(Box::new(GitDialog::Branch {
+                            input: TextBuffer::new(String::new()),
+                            left: 0,
+                        }));
+                        return;
+                    }
+                    GitAction::SwitchBranch | GitAction::Publish => {
+                        let items = if action == GitAction::SwitchBranch {
+                            repo.branches
+                                .iter()
+                                .filter(|name| Some(*name) != repo.branch.as_ref())
+                                .cloned()
+                                .collect()
+                        } else {
+                            repo.remotes.clone()
+                        };
+                        if items.is_empty() || action == GitAction::Publish && repo.branch.is_none()
+                        {
+                            self.git.notice = Some(Message::new("git-no-choices"));
+                        } else {
+                            self.overlay = Overlay::Git(Box::new(GitDialog::Choices {
+                                action,
+                                items,
+                                selected: 0,
+                            }));
+                        }
+                        return;
+                    }
+                    GitAction::StageAll => Operation::StageAll,
+                    GitAction::UnstageAll => Operation::UnstageAll,
+                    GitAction::Stage(index)
+                    | GitAction::Unstage(index)
+                    | GitAction::Diff(index) => {
+                        let Some(file) = repo.files.get(index) else {
+                            return;
+                        };
+                        match action {
+                            GitAction::Stage(_) => Operation::Stage(file.path.clone()),
+                            GitAction::Unstage(_) => Operation::Unstage(file.path.clone()),
+                            _ => Operation::Diff {
+                                path: file.path.clone(),
+                                untracked: file.index == '?',
+                            },
+                        }
+                    }
+                    GitAction::ShowCommit(index) => {
+                        let Some(commit) = repo.commits.get(index) else {
+                            return;
+                        };
+                        Operation::ShowCommit(commit.hash.clone())
+                    }
+                    GitAction::Fetch => Operation::Fetch,
+                    GitAction::Pull | GitAction::Sync => {
+                        if !repo.upstream {
+                            self.git.notice = Some(Message::new("git-upstream-required"));
+                            return;
+                        }
+                        if self.git_has_dirty_documents() {
+                            return;
+                        }
+                        if action == GitAction::Pull {
+                            Operation::Pull
+                        } else {
+                            Operation::Sync
+                        }
+                    }
+                    GitAction::Push if repo.upstream => Operation::Push,
+                    GitAction::Push => {
+                        self.git.notice = Some(Message::new("git-upstream-required"));
+                        return;
+                    }
+                    _ => return,
+                }
+            }
+        };
+        self.git.start(Some((action, operation)));
+    }
+
+    pub(super) fn submit_git_dialog(&mut self) {
+        let Overlay::Git(dialog) = &self.overlay else {
+            return;
+        };
+        let (action, operation) = match dialog.as_ref() {
+            GitDialog::Branch { input, .. } => {
+                let branch = input.as_str().trim();
+                if branch.is_empty() || branch.starts_with('-') {
+                    return;
+                }
+                (
+                    GitAction::CreateBranch,
+                    Operation::CreateBranch(branch.to_owned()),
+                )
+            }
+            GitDialog::Choices {
+                action: GitAction::SwitchBranch,
+                items,
+                selected,
+            } => (
+                GitAction::SwitchBranch,
+                Operation::SwitchBranch(items[*selected].clone()),
+            ),
+            GitDialog::Choices {
+                action: GitAction::Publish,
+                items,
+                selected,
+            } => {
+                let Some(branch) = self.git.repo.as_ref().and_then(|repo| repo.branch.clone())
+                else {
+                    return;
+                };
+                (
+                    GitAction::Publish,
+                    Operation::Publish {
+                        branch,
+                        remote: items[*selected].clone(),
+                    },
+                )
+            }
+            _ => {
+                self.overlay = Overlay::None;
+                return;
+            }
+        };
+        if action == GitAction::SwitchBranch && self.git_has_dirty_documents() {
+            self.overlay = Overlay::None;
+            return;
+        }
+        if self.git.context.as_deref() == Some(self.workspace_directory()) {
+            self.git.start(Some((action, operation)));
+        }
+        self.overlay = Overlay::None;
+    }
+
+    fn git_has_dirty_documents(&mut self) -> bool {
+        let dirty = self.tabs.iter().any(|tab| tab.document.is_dirty());
+        if dirty {
+            self.git.notice = Some(Message::new("git-save-first"));
+        }
+        dirty
+    }
+
+    fn show_git_output(&mut self, title: &'static str, text: String) {
+        self.git.last_output = Some((title, text.clone()));
+        if matches!(self.overlay, Overlay::None) {
+            let text = if text.trim().is_empty() {
+                self.language().text("git-empty-output").into_owned()
+            } else {
+                text
+            };
+            self.overlay = Overlay::Git(Box::new(GitDialog::Output {
+                title,
+                text,
+                top: 0,
+                left: 0,
+            }));
+        }
+    }
+}
