@@ -22,11 +22,13 @@ pub(crate) enum MenuItem {
     Shortcuts,
 }
 
-const FILE_ITEMS: [MenuItem; 5] = [
+const FILE_ITEMS: [MenuItem; 7] = [
     MenuItem::File(Command::OpenFolder),
     MenuItem::File(Command::OpenFile),
     MenuItem::File(Command::Save),
     MenuItem::File(Command::SaveAll),
+    MenuItem::File(Command::CloseTab),
+    MenuItem::File(Command::CloseAllTabs),
     MenuItem::File(Command::Quit),
 ];
 

@@ -1,6 +1,6 @@
 ## Workbench and dialogs
 
-brand = Noria  /  Editor de terminal
+brand = Noria
 app-name = Noria, editor de terminal
 cli-usage = Uso: noria [ARCHIVO | CARPETA]
 cli-interactive = Ejecuta Noria en una terminal interactiva
@@ -29,9 +29,11 @@ editor-title = Editor
 editor-empty = Abre un archivo para empezar a editar.
 editor-open-hint = Ctrl+O: { command-open-file }  |  F10: Menú
 path-hint = Ruta absoluta o relativa al proyecto:
-quit-title = Cambios sin guardar
+discard-title = Cambios sin guardar
+discard-hint = S para descartar; N o Esc para seguir editando.
 quit-question = ¿Salir y descartar los cambios sin guardar?
-quit-hint = S para descartar; N o Esc para seguir editando.
+close-tab-question = ¿Cerrar { $file } y descartar los cambios sin guardar?
+close-all-tabs-question = ¿Cerrar todas las pestañas y descartar los cambios sin guardar?
 
 ## Commands and keyboard reference
 
@@ -39,6 +41,8 @@ command-open-folder = Abrir carpeta
 command-open-file = Abrir archivo
 command-save = Guardar
 command-save-all = Guardar todo
+command-close-tab = Cerrar pestaña
+command-close-all-tabs = Cerrar todas las pestañas
 command-quit = Salir
 shortcut-menu = Abrir o cerrar la barra de menús
 shortcut-menu-switch = Alternar entre Archivo y Configuración
@@ -79,11 +83,8 @@ status-disk-conflict = El archivo cambió en disco o no está disponible. Se con
 status-disk-changed = Cambio en disco
 status-enter-path = Introduce una ruta.
 status-path-error = No se pudo abrir la ruta: { $error }
-status-folder-opened = Carpeta abierta.
-status-project-restored = Se volvió a abrir el último proyecto.
 status-project-restore-error = No se pudo volver a abrir el último proyecto: { $error }
 status-project-not-saved = Carpeta abierta. No se pudo recordar: { $error }
-status-file-opened = Archivo abierto.
 status-no-active-file = No hay un archivo activo.
 status-no-changes = No hay cambios que guardar.
 status-file-saved = Archivo guardado.

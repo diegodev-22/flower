@@ -49,13 +49,12 @@ pub(super) fn bar(
         screen.menu_buttons.push((menu, target));
         x += width;
     }
-    let branding = Rect::new(x, area.y, area.right().saturating_sub(x), area.height);
-    label(
-        frame,
-        branding,
-        &format!(" {}", language.text("brand")),
-        style(MUTED, BAR),
-    );
+    let brand = language.text("brand");
+    let width = display_width(&brand) as u16 + 1;
+    if width <= area.right().saturating_sub(x) {
+        let branding = Rect::new(area.right() - width, area.y, width, area.height);
+        label(frame, branding, &brand, style(MUTED, BAR));
+    }
 }
 
 pub(super) fn dropdown(

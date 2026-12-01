@@ -49,6 +49,7 @@ open another from the File menu.
 | `F10` | Open the menu bar. Use `Left` / `Right` to switch between File and Settings, `Up` / `Down` to select an item, and `Enter` to open it. |
 | `Ctrl+O` / `Ctrl+Shift+O` | Open a file / folder. Enter an absolute path or a path relative to the workspace (or launch directory). |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save the active file / all modified files. |
+| `Ctrl+W` / `Ctrl+Shift+F4` | Close the active tab / all tabs. Confirm first if the tabs being closed have unsaved changes. |
 | `F6` | Switch focus between the editor and explorer. |
 | `F7` / `F8` | Switch to the previous / next tab. |
 | `F5` | Refresh the explorer and the active file. |
@@ -64,7 +65,10 @@ collapse folders, and `Enter` to open the highlighted item. In the editor, use
 the arrow keys, `Home`, `End`, `Page Up`, and `Page Down` to move the cursor.
 You can also click menu commands, files, folders, and tabs, click the editor
 to position the cursor, Shift-click to extend a selection, and scroll either
-pane with the mouse wheel.
+pane with the mouse wheel. Click the `x` on the active tab or hover over another
+tab to close it. To close every tab with the mouse, choose **File > Close All Tabs**.
+The bottom bar shows the active file's path or, with no files open, the project
+folder.
 
 ### Windows Terminal shortcut conflicts
 

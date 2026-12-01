@@ -1,5 +1,7 @@
 //! Exercises commands through the same input and layout used by the terminal.
 
+#[path = "app/tabs.rs"]
+mod tabs;
 #[path = "app/workspace.rs"]
 mod workspace;
 
@@ -10,7 +12,7 @@ use crossterm::event::{
 };
 use ratatui::{Terminal, backend::TestBackend};
 
-use super::{App, Command, Menu, MenuItem, Overlay};
+use super::{App, Command, DiscardAction, Menu, MenuItem, Overlay};
 use crate::{
     i18n::Language,
     settings::Settings,
@@ -59,12 +61,17 @@ fn opens_from_the_file_menu_and_saves_other_tabs_after_a_conflict() -> io::Resul
     assert_eq!(fs::read_to_string(first)?, "external");
     assert!(
         app.status
+            .as_ref()
+            .expect("save report")
             .render(app.language())
             .starts_with("Saved: 1 | Failed: 1")
     );
 
     key(&mut app, &screen, KeyCode::Char('q'), KeyModifiers::CONTROL);
-    assert!(matches!(app.overlay, Overlay::ConfirmQuit));
+    assert!(matches!(
+        app.overlay,
+        Overlay::ConfirmDiscard(DiscardAction::Quit)
+    ));
     key(&mut app, &screen, KeyCode::Esc, KeyModifiers::NONE);
     assert!(!app.should_exit);
     Ok(())

@@ -1,0 +1,160 @@
+//! Exercises tab hit targets, close commands, and the workbench path display.
+
+use std::{fs, io, path::Path};
+
+use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
+use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+
+use super::{
+    App, Command, DiscardAction, Menu, MenuItem, Overlay, Screen, Settings, click, key,
+    menu_target, render, screen_contains,
+};
+
+#[test]
+fn closes_tabs_by_mouse_and_keyboard_and_tracks_the_current_path() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let cwd = folder.path();
+    let project = cwd.join("Sample Project");
+    fs::create_dir_all(project.join("nested"))?;
+    for file in ["first.txt", "nested/second.txt", "third.txt"] {
+        fs::write(project.join(file), file)?;
+    }
+    let settings = || Settings::at(cwd.join("config"), cwd.join("state"));
+    App::start(cwd.to_path_buf(), settings(), Some(&project));
+    let mut app = App::start(cwd.to_path_buf(), settings(), None);
+    let mut terminal = Terminal::new(TestBackend::new(110, 20)).expect("test backend initializes");
+    render(&mut terminal, &mut app);
+    let header = (0..110)
+        .map(|column| terminal.backend().buffer()[(column, 0)].symbol())
+        .collect::<String>();
+    assert!(header.starts_with(" File  Settings "));
+    assert!(header.ends_with(" Noria "));
+    assert!(!header.contains("Terminal Editor"));
+    assert!(footer(&terminal).contains("Sample Project"));
+    assert!(!footer(&terminal).contains("reopened"));
+
+    open_file(&mut app, "first.txt");
+    open_file(&mut app, "nested/second.txt");
+    open_file(&mut app, "third.txt");
+    let screen = render(&mut terminal, &mut app);
+    click(&mut app, &screen, screen.tabs[1].area);
+    let screen = render(&mut terminal, &mut app);
+    let current = |file: &str| project.join(file).canonicalize();
+    assert_eq!(
+        app.current_path(),
+        Some(current("nested/second.txt")?.as_path())
+    );
+    let expected = Path::new("nested").join("second.txt");
+    assert!(footer(&terminal).contains(expected.to_str().expect("Unicode path")));
+    assert!(!footer(&terminal).contains(r"\\?\"));
+
+    let background = screen.tabs[0].area;
+    assert!(screen.tabs[0].close.is_empty());
+    hover(&mut app, &screen, background);
+    let screen = render(&mut terminal, &mut app);
+    let button = screen.tabs[0].close;
+    assert_eq!(
+        terminal.backend().buffer()[(button.x + 1, button.y)].symbol(),
+        "x"
+    );
+    click(&mut app, &screen, button);
+    assert_eq!(app.tabs.len(), 2);
+    assert_eq!(
+        app.current_path(),
+        Some(current("nested/second.txt")?.as_path())
+    );
+
+    let screen = render(&mut terminal, &mut app);
+    key(&mut app, &screen, KeyCode::Char('w'), KeyModifiers::CONTROL);
+    assert_eq!(app.current_path(), Some(current("third.txt")?.as_path()));
+    let screen = render(&mut terminal, &mut app);
+    key(
+        &mut app,
+        &screen,
+        KeyCode::F(4),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    assert!(app.tabs.is_empty());
+    assert_eq!(app.current_path(), Some(project.canonicalize()?.as_path()));
+    render(&mut terminal, &mut app);
+    assert!(footer(&terminal).contains("Sample Project"));
+    Ok(())
+}
+
+#[test]
+fn keeps_unsaved_edits_until_the_user_confirms_closing() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let cwd = folder.path();
+    fs::write(cwd.join("dirty.txt"), "original")?;
+    fs::write(cwd.join("clean.txt"), "clean")?;
+    let mut app = App::new(cwd.to_path_buf());
+    let mut terminal = Terminal::new(TestBackend::new(100, 20)).expect("test backend initializes");
+    open_file(&mut app, "dirty.txt");
+    app.handle(Event::Paste(String::from("unsaved ")), &Screen::default());
+    open_file(&mut app, "clean.txt");
+
+    let screen = render(&mut terminal, &mut app);
+    hover(&mut app, &screen, screen.tabs[0].area);
+    let screen = render(&mut terminal, &mut app);
+    click(&mut app, &screen, screen.tabs[0].close);
+    assert!(matches!(
+        app.overlay,
+        Overlay::ConfirmDiscard(DiscardAction::CloseTab(0))
+    ));
+    let screen = render(&mut terminal, &mut app);
+    assert!(screen_contains(
+        &terminal,
+        "Close dirty.txt and discard unsaved changes?"
+    ));
+    click(&mut app, &screen, screen.cancel);
+    assert_eq!(app.tabs[0].document.buffer.as_str(), "unsaved original");
+    assert_eq!(app.active, Some(1));
+
+    let screen = render(&mut terminal, &mut app);
+    click(&mut app, &screen, menu_target(&screen, Menu::File));
+    let screen = render(&mut terminal, &mut app);
+    let (_, close_all) = screen
+        .menu_rows
+        .iter()
+        .find(|(item, _)| *item == MenuItem::File(Command::CloseAllTabs))
+        .expect("Close All Tabs is available from the File menu");
+    click(&mut app, &screen, *close_all);
+    assert!(matches!(
+        app.overlay,
+        Overlay::ConfirmDiscard(DiscardAction::CloseAllTabs)
+    ));
+    assert_eq!(app.tabs.len(), 2);
+    let screen = render(&mut terminal, &mut app);
+    click(&mut app, &screen, screen.accept);
+    assert!(app.tabs.is_empty());
+    assert!(app.active.is_none());
+    assert!(!app.should_exit);
+    assert_eq!(fs::read_to_string(cwd.join("dirty.txt"))?, "original");
+    Ok(())
+}
+
+fn open_file(app: &mut App, path: &str) {
+    let screen = Screen::default();
+    key(app, &screen, KeyCode::Char('o'), KeyModifiers::CONTROL);
+    app.handle(Event::Paste(path.to_owned()), &screen);
+    key(app, &screen, KeyCode::Enter, KeyModifiers::NONE);
+}
+
+fn hover(app: &mut App, screen: &Screen, area: Rect) {
+    assert!(app.handle(
+        Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: area.x,
+            row: area.y,
+            modifiers: KeyModifiers::NONE,
+        }),
+        screen,
+    ));
+}
+
+fn footer(terminal: &Terminal<TestBackend>) -> String {
+    let buffer = terminal.backend().buffer();
+    (0..buffer.area.width)
+        .map(|column| buffer[(column, buffer.area.bottom() - 1)].symbol())
+        .collect()
+}

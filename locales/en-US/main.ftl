@@ -1,6 +1,6 @@
 ## Workbench and dialogs
 
-brand = Noria  /  Terminal Editor
+brand = Noria
 app-name = Noria terminal editor
 cli-usage = Usage: noria [FILE | FOLDER]
 cli-interactive = Run Noria in an interactive terminal
@@ -29,9 +29,11 @@ editor-title = Editor
 editor-empty = Open a file to start editing.
 editor-open-hint = Ctrl+O: { command-open-file }  |  F10: Menu
 path-hint = Absolute path or relative to workspace:
-quit-title = Unsaved Changes
+discard-title = Unsaved Changes
+discard-hint = Y to discard; N or Esc to keep editing.
 quit-question = Quit and discard unsaved changes?
-quit-hint = Y to discard; N or Esc to keep editing.
+close-tab-question = Close { $file } and discard unsaved changes?
+close-all-tabs-question = Close all tabs and discard unsaved changes?
 
 ## Commands and keyboard reference
 
@@ -39,6 +41,8 @@ command-open-folder = Open Folder
 command-open-file = Open File
 command-save = Save
 command-save-all = Save All
+command-close-tab = Close Tab
+command-close-all-tabs = Close All Tabs
 command-quit = Quit
 shortcut-menu = Open or close the menu bar
 shortcut-menu-switch = Switch between File and Settings in the menu bar
@@ -79,11 +83,8 @@ status-disk-conflict = Disk changed or is unavailable. The open buffer was kept.
 status-disk-changed = Disk changed
 status-enter-path = Enter a path.
 status-path-error = Cannot open path: { $error }
-status-folder-opened = Folder opened.
-status-project-restored = Last project reopened.
 status-project-restore-error = Could not reopen the last project: { $error }
 status-project-not-saved = Folder opened. Could not remember it: { $error }
-status-file-opened = File opened.
 status-no-active-file = No active file.
 status-no-changes = No changes to save.
 status-file-saved = File saved.

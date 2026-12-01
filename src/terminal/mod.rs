@@ -12,10 +12,7 @@ use std::{
 use crossterm::event::{DisableBracketedPaste, EnableBracketedPaste};
 use crossterm::{
     cursor::Show,
-    event::{
-        self, DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture,
-        Event, MouseEventKind,
-    },
+    event::{self, DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture},
     execute,
     terminal::{
         EnterAlternateScreen, LeaveAlternateScreen, disable_raw_mode, enable_raw_mode,
@@ -53,12 +50,7 @@ fn drive(app: &mut App, stdout: Stdout) -> io::Result<()> {
             redraw = false;
         }
         if event::poll(next_refresh.saturating_duration_since(Instant::now()))? {
-            let input = event::read()?;
-            // Mouse reporting includes motion even when no control is active.
-            if !matches!(&input, Event::Mouse(mouse) if mouse.kind == MouseEventKind::Moved) {
-                app.handle(input, &screen);
-                redraw = true;
-            }
+            redraw = app.handle(event::read()?, &screen);
         }
     }
     Ok(())

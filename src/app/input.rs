@@ -8,7 +8,9 @@ use crossterm::event::{
 };
 use ratatui::layout::Position;
 
-use super::{App, Command, Focus, Menu, Overlay, clipboard::ClipboardAction, shortcut_count};
+use super::{
+    App, Command, DiscardAction, Focus, Menu, Overlay, clipboard::ClipboardAction, shortcut_count,
+};
 use crate::{
     editor::text::{Movement, TextBuffer},
     i18n::{Language, Message},
@@ -18,10 +20,17 @@ use crate::{
 const SCROLL_LINES: isize = 3;
 
 impl App {
-    /// Handles presses and repeats, excluding the release events sent by Windows.
-    pub(crate) fn handle(&mut self, event: Event, screen: &Screen) {
+    /// Handles input and returns whether the workbench needs to be redrawn.
+    pub(crate) fn handle(&mut self, event: Event, screen: &Screen) -> bool {
         match event {
             Event::Key(key) if key.kind != KeyEventKind::Release => self.key(key, screen),
+            Event::Mouse(mouse) if mouse.kind == MouseEventKind::Moved => {
+                let point = Position::new(mouse.column, mouse.row);
+                let previous_tab = self.pointer.and_then(|point| screen.tab_at(point));
+                self.pointer = Some(point);
+                let current_tab = screen.tab_at(point);
+                return previous_tab.map(|tab| tab.index) != current_tab.map(|tab| tab.index);
+            }
             Event::Mouse(mouse) => self.mouse(mouse, screen),
             Event::Paste(text) => self.paste(&text),
             Event::Resize(..) => {
@@ -33,8 +42,10 @@ impl App {
                 }
             }
             Event::FocusGained => self.refresh(),
-            _ => {}
+            Event::FocusLost => self.pointer = None,
+            _ => return false,
         }
+        true
     }
 
     fn key(&mut self, key: KeyEvent, screen: &Screen) {
@@ -125,12 +136,13 @@ impl App {
                 KeyCode::Enter if key.modifiers.is_empty() => self.submit_path(),
                 _ => edit_text(input, key, None),
             },
-            Overlay::ConfirmQuit if is_text_input(key.modifiers) => match key.code {
+            Overlay::ConfirmDiscard(action) if is_text_input(key.modifiers) => match key.code {
                 KeyCode::Char(character)
                     if character.eq_ignore_ascii_case(&yes)
                         || character.eq_ignore_ascii_case(&'y') =>
                 {
-                    self.should_exit = true;
+                    let action = *action;
+                    self.discard(action);
                 }
                 KeyCode::Char('n' | 'N') | KeyCode::Enter => self.overlay = Overlay::None,
                 _ => {}
@@ -174,7 +186,7 @@ impl App {
                         && !entry.expanded
                         && let Err(error) = explorer.set_expanded(true)
                     {
-                        self.status = Message::error("status-expand-error", error);
+                        self.status = Some(Message::error("status-expand-error", error));
                     }
                 }
             }
@@ -184,7 +196,7 @@ impl App {
                     .is_some_and(|entry| entry.expanded)
                 {
                     if let Err(error) = explorer.set_expanded(false) {
-                        self.status = Message::error("status-collapse-error", error);
+                        self.status = Some(Message::error("status-collapse-error", error));
                     }
                 } else {
                     explorer.select_parent();
@@ -203,7 +215,7 @@ impl App {
         };
         if entry.directory {
             if let Err(error) = explorer.set_expanded(!entry.expanded) {
-                self.status = Message::error("status-folder-error", error);
+                self.status = Some(Message::error("status-folder-error", error));
             }
         } else {
             let result = entry
@@ -211,7 +223,7 @@ impl App {
                 .canonicalize()
                 .and_then(|path| self.open_file(path));
             if let Err(error) = result {
-                self.status = Message::error("status-file-error", error);
+                self.status = Some(Message::error("status-file-error", error));
             }
         }
     }
@@ -289,12 +301,13 @@ impl App {
             _ => return,
         };
         if let Err(error) = result {
-            self.status = Message::error("status-clipboard-error", error);
+            self.status = Some(Message::error("status-clipboard-error", error));
         }
     }
 
     fn mouse(&mut self, mouse: MouseEvent, screen: &Screen) {
         let point = Position::new(mouse.column, mouse.row);
+        self.pointer = Some(point);
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.click(point, screen, mouse.modifiers.contains(KeyModifiers::SHIFT));
@@ -378,9 +391,10 @@ impl App {
                 }
                 return;
             }
-            Overlay::ConfirmQuit => {
+            Overlay::ConfirmDiscard(action) => {
                 if screen.accept.contains(point) {
-                    self.should_exit = true;
+                    let action = *action;
+                    self.discard(action);
                 } else if screen.cancel.contains(point) {
                     self.overlay = Overlay::None;
                 }
@@ -389,8 +403,12 @@ impl App {
             Overlay::None => {}
         }
 
-        if let Some((index, _)) = screen.tabs.iter().find(|(_, area)| area.contains(point)) {
-            self.activate(*index);
+        if let Some(tab) = screen.tab_at(point) {
+            if tab.close.contains(point) {
+                self.request_discard(DiscardAction::CloseTab(tab.index));
+            } else {
+                self.activate(tab.index);
+            }
         } else if screen.explorer.contains(point) {
             self.focus = Focus::Explorer;
             if screen.explorer_rows.contains(point)
@@ -496,13 +514,17 @@ fn movement(code: KeyCode, control: bool, extend: bool, page: Option<isize>) -> 
 }
 
 fn shortcut(key: KeyEvent) -> Option<Command> {
+    let modifiers = key.modifiers;
+    if key.code == KeyCode::F(4) && modifiers == KeyModifiers::CONTROL | KeyModifiers::SHIFT {
+        return Some(Command::CloseAllTabs);
+    }
     let KeyCode::Char(character) = key.code else {
         return None;
     };
-    let modifiers = key.modifiers;
     match (character.to_ascii_lowercase(), modifiers) {
         ('o', KeyModifiers::CONTROL) => Some(Command::OpenFile),
         ('s', KeyModifiers::CONTROL) => Some(Command::Save),
+        ('w', KeyModifiers::CONTROL) => Some(Command::CloseTab),
         ('q', KeyModifiers::CONTROL) => Some(Command::Quit),
         ('o', modifiers) if modifiers == KeyModifiers::CONTROL | KeyModifiers::SHIFT => {
             Some(Command::OpenFolder)

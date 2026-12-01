@@ -4,17 +4,19 @@
 //! resized or the explorer, tab strip, and editor are scrolled.
 
 mod menus;
+mod status;
+mod tabs;
 mod text;
 
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Rect},
+    layout::{Constraint, Layout, Position, Rect},
     style::{Color, Modifier, Style},
     widgets::{Block, Clear, Paragraph},
 };
 
 use crate::{
-    app::{App, Command, Focus, Menu, MenuItem, Overlay, file_name, reveal},
+    app::{App, Command, DiscardAction, Focus, Menu, MenuItem, Overlay, file_name, reveal},
     editor::text::{clip_line, display_width},
     i18n::{Language, Message},
 };
@@ -39,13 +41,26 @@ pub(crate) struct Screen {
     pub(crate) explorer_rows: Rect,
     pub(crate) editor: Rect,
     pub(crate) editor_text: Rect,
-    pub(crate) tabs: Vec<(usize, Rect)>,
+    pub(crate) tabs: Vec<TabTarget>,
     pub(crate) menu_rows: Vec<(MenuItem, Rect)>,
     pub(crate) language_rows: Vec<(Language, Rect)>,
     pub(crate) shortcut_rows: Rect,
     pub(crate) path_input: Rect,
     pub(crate) accept: Rect,
     pub(crate) cancel: Rect,
+}
+
+/// A rendered tab and its separate close button, if visible.
+pub(crate) struct TabTarget {
+    pub(crate) index: usize,
+    pub(crate) area: Rect,
+    pub(crate) close: Rect,
+}
+
+impl Screen {
+    pub(crate) fn tab_at(&self, point: Position) -> Option<&TabTarget> {
+        self.tabs.iter().find(|tab| tab.area.contains(point))
+    }
 }
 
 /// Draws the workbench, then layers the current menu or dialog above it.
@@ -76,7 +91,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
     menus::bar(frame, header, language, &app.overlay, &mut screen);
     draw_explorer(frame, app, &mut screen);
     draw_editor(frame, app, &mut screen);
-    draw_status(frame, app, footer);
+    status::draw(frame, app, footer);
 
     match &mut app.overlay {
         Overlay::Menu { menu, selected } => {
@@ -130,18 +145,26 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
                 &mut screen,
             );
         }
-        Overlay::ConfirmQuit => {
-            let inner = dialog(frame, bounds, (62, 7), &language.text("quit-title"));
+        Overlay::ConfirmDiscard(action) => {
+            let question = match *action {
+                DiscardAction::Quit => Message::new("quit-question"),
+                DiscardAction::CloseTab(index) => Message::new("close-tab-question").with(
+                    "file",
+                    file_name(&app.tabs[index].document.path).into_owned(),
+                ),
+                DiscardAction::CloseAllTabs => Message::new("close-all-tabs-question"),
+            };
+            let inner = dialog(frame, bounds, (76, 7), &language.text("discard-title"));
             label(
                 frame,
                 row(inner, 0),
-                &language.text("quit-question"),
+                &question.render(language),
                 style(WARNING, PANE),
             );
             label(
                 frame,
                 row(inner, 1),
-                &language.text("quit-hint"),
+                &language.text("discard-hint"),
                 style(MUTED, PANE),
             );
             buttons(
@@ -242,7 +265,7 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let block = pane(&title, focused, BACKGROUND);
     let inner = block.inner(screen.editor);
     frame.render_widget(block, screen.editor);
-    draw_tabs(frame, app, row(inner, 0), screen);
+    tabs::draw(frame, app, row(inner, 0), screen);
 
     let show_cursor = focused && matches!(app.overlay, Overlay::None);
     let Some(tab) = app.active_tab_mut() else {
@@ -316,104 +339,6 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     {
         frame.set_cursor_position((text_area.x + x as u16, text_area.y + y as u16));
     }
-}
-
-fn draw_tabs(frame: &mut Frame<'_>, app: &App, area: Rect, screen: &mut Screen) {
-    frame.render_widget(Block::default().style(style(TEXT, BAR)), area);
-    let Some(active) = app.active.filter(|_| area.width > 0 && area.height > 0) else {
-        return;
-    };
-    let labels: Vec<_> = app
-        .tabs
-        .iter()
-        .map(|tab| {
-            let marker = match (tab.document.disk_conflict, tab.document.is_dirty()) {
-                (true, true) => "!*",
-                (true, false) => "! ",
-                (false, true) => "* ",
-                (false, false) => "  ",
-            };
-            format!("{marker}{} ", file_name(&tab.document.path))
-        })
-        .collect();
-    let widths: Vec<_> = labels
-        .iter()
-        .map(|text| {
-            display_width(text)
-                .clamp(6, 26)
-                .min(usize::from(area.width)) as u16
-        })
-        .collect();
-
-    // Fit earlier tabs around the active one without hiding it on narrow screens.
-    let mut start = active;
-    let mut used = widths[active];
-    while start > 0 && widths[start - 1] <= area.width - used {
-        start -= 1;
-        used += widths[start];
-    }
-    let mut x = area.x;
-    for index in start..app.tabs.len() {
-        let available = area.right().saturating_sub(x);
-        if available == 0 {
-            break;
-        }
-        let width = widths[index].min(available);
-        let tab = Rect::new(x, area.y, width, 1);
-        let tab_style = if index == active {
-            style(BACKGROUND, ACCENT).add_modifier(Modifier::BOLD)
-        } else {
-            style(TEXT, BAR)
-        };
-        label(frame, tab, &labels[index], tab_style);
-        screen.tabs.push((index, tab));
-        x += width;
-    }
-}
-
-fn draw_status(frame: &mut Frame<'_>, app: &App, area: Rect) {
-    frame.render_widget(Block::default().style(style(TEXT, BAR)), area);
-    let language = app.language();
-    let detail = app.active_tab().map_or_else(
-        || language.text("status-idle-hint").into_owned(),
-        |tab| {
-            let (row, column) = tab.document.buffer.position();
-            let position = Message::new("status-position")
-                .with("row", row + 1)
-                .with("column", column + 1)
-                .render(language);
-            if tab.document.disk_conflict {
-                format!("{}  |  {position}", language.text("status-disk-changed"))
-            } else {
-                position.into_owned()
-            }
-        },
-    );
-    let width = (display_width(&detail) + 2).min(usize::from(area.width / 2)) as u16;
-    let [message, position] =
-        Layout::horizontal([Constraint::Min(0), Constraint::Length(width)]).areas(area);
-    label(
-        frame,
-        message,
-        &format!(" {}", app.status.render(language)),
-        style(TEXT, BAR),
-    );
-    label(
-        frame,
-        position,
-        &format!(" {detail} "),
-        style(
-            if app
-                .active_tab()
-                .is_some_and(|tab| tab.document.disk_conflict)
-            {
-                WARNING
-            } else {
-                ACCENT
-            },
-            BAR,
-        ),
-    );
 }
 
 fn dialog(frame: &mut Frame<'_>, bounds: Rect, size: (u16, u16), title: &str) -> Rect {
