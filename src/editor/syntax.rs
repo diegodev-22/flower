@@ -1,4 +1,4 @@
-//! Highlights recognized file types using bundled Sublime Text grammars.
+//! Detects and highlights file types using the bundled syntect grammars.
 //!
 //! Grammar state flows across lines so strings and comments remain accurate
 //! when they begin above the viewport. The cache parses only as far as needed
@@ -20,7 +20,7 @@ const CHECKPOINT_INTERVAL: usize = 64;
 const MAX_HIGHLIGHT_BYTES: usize = 512 * 1024;
 const MAX_LINE_BYTES: usize = 8 * 1024;
 
-static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(SyntaxSet::load_defaults_newlines);
+static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_newlines);
 static THEME: LazyLock<Theme> = LazyLock::new(build_theme);
 static HIGHLIGHTER: LazyLock<Highlighter<'static>> = LazyLock::new(|| Highlighter::new(&THEME));
 
@@ -52,26 +52,54 @@ impl Checkpoint {
 
 /// Stores relative color runs and periodic restart points for one file.
 pub(crate) struct SyntaxHighlight {
+    name: &'static str,
     checkpoints: Vec<Checkpoint>,
     next: Checkpoint,
     lines: Vec<Vec<SyntaxRun>>,
 }
 
 impl SyntaxHighlight {
-    /// Chooses a grammar by filename or extension; unknown files stay plain.
-    pub(crate) fn for_path(path: &Path) -> Option<Self> {
+    /// Chooses a grammar by filename, extension, or a recognized first line.
+    ///
+    /// Uses the open buffer so first-line detection does not reread the file.
+    /// Unknown files and files explicitly recognized as plain text stay plain.
+    pub(crate) fn for_file(path: &Path, text: &str) -> Option<Self> {
         let syntax = path
             .file_name()
             .and_then(|name| name.to_str())
             .and_then(|name| SYNTAXES.find_syntax_by_extension(name))
-            .or_else(|| SYNTAXES.find_syntax_by_extension(path.extension()?.to_str()?))
+            .or_else(|| {
+                let extension = path.extension()?.to_str()?;
+                SYNTAXES.find_syntax_by_extension(extension).or_else(|| {
+                    let alias = match extension.to_ascii_lowercase().as_str() {
+                        "mjs" | "cjs" | "jsx" => "js",
+                        "mts" | "cts" => "ts",
+                        _ => return None,
+                    };
+                    SYNTAXES.find_syntax_by_extension(alias)
+                })
+            })
+            .or_else(|| {
+                let first = text.lines().next()?;
+                if first.len() <= MAX_LINE_BYTES {
+                    SYNTAXES.find_syntax_by_first_line(first)
+                } else {
+                    None
+                }
+            })
             .filter(|syntax| syntax.name != "Plain Text")?;
         let next = Checkpoint::new(syntax);
         Some(Self {
+            name: &syntax.name,
             checkpoints: vec![next.clone()],
             next,
             lines: Vec::new(),
         })
+    }
+
+    /// Returns the grammar's display name even if the buffer is too large to color.
+    pub(crate) fn name(&self) -> &'static str {
+        self.name
     }
 
     /// Prepares the requested rows. Very large buffers stay in plain text.
@@ -144,6 +172,11 @@ fn build_theme() -> Theme {
         (
             "entity.name.type, entity.name.struct, support.type",
             [157, 202, 253],
+        ),
+        ("entity.name.tag, markup.heading", [209, 170, 250]),
+        (
+            "entity.other.attribute-name, support.type.property-name",
+            [139, 217, 232],
         ),
         (
             "comment, comment string, comment keyword, comment storage, comment constant, comment markup",

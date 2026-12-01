@@ -65,8 +65,9 @@ collapse folders, and `Enter` to open the highlighted item. In the editor, use
 the arrow keys, `Home`, `End`, `Page Up`, and `Page Down` to move the cursor.
 You can also click menu commands, files, folders, and tabs, click the editor
 to position the cursor, Shift-click to extend a selection, and scroll either
-pane with the mouse wheel. Click the `×` on the active tab or hover over another
-tab to close it. To close every tab with the mouse, choose **File > Close All Tabs**.
+pane with the mouse wheel or by dragging its scrollbar. Click the `×` on the
+active tab or hover over another tab to close it. To close every tab with the
+mouse, choose **File > Close All Tabs**.
 The bottom bar shows the active file's path or, with no files open, the project
 folder.
 
@@ -90,9 +91,13 @@ Windows Terminal with `Ctrl+Shift+V` if that binding is enabled.
 
 See [Unbind keys in Windows Terminal](https://learn.microsoft.com/windows/terminal/customize-settings/actions#unbind-keys-disable-keybindings).
 
-Source files with a recognized syntax show colored tokens and light-gray
-comments. Large files and unrecognized formats display as plain text.
-The editor currently opens UTF-8 text files up to 8 MiB.
+The status bar shows the active file's syntax next to its cursor position.
+Noria detects syntax from the filename, extension, or a recognized first line.
+It highlights languages and formats such as Rust, Python, JavaScript,
+TypeScript, HTML, TOML, and Dockerfiles. Large files keep their syntax label
+but skip highlighting. Unknown formats appear as plain text. When no file is
+open, Noria can infer project languages from manifests or source filenames at
+the project root. The editor currently opens UTF-8 text files up to 8 MiB.
 
 The explorer and active file check for external changes while Noria is open.
 Clean buffers reload automatically. A tab marked `!` has an external change
@@ -108,7 +113,7 @@ overwrite the changed file.
   is currently set to **System**, which inherits the terminal's background,
   including any transparency configured there.
 - **Keyboard Shortcuts** groups commands by task. Scroll with the arrow keys,
-  `Page Up` / `Page Down`, or the mouse wheel, and press `Esc` to close.
+  `Page Up` / `Page Down`, the mouse wheel, or the scrollbar. Press `Esc` to close.
 
 ## Contributing
 
@@ -119,3 +124,7 @@ conventions, and local checks.
 
 Licensed under either the [MIT License](LICENSE-MIT) or the
 [Apache License, Version 2.0](LICENSE-APACHE), at your option.
+
+The bundled syntax definitions are provided by [two-face](https://crates.io/crates/two-face);
+see its [syntax and theme acknowledgements](https://codeberg.org/CosmicHarper/two-face/src/branch/main/generated/acknowledgements_full.md)
+for the embedded assets' individual licenses.

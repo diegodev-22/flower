@@ -35,6 +35,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Choose and save a border color for the explorer and editor in General
   settings, with nine presets including gray, pink, green, red, blue, and purple.
 - A subtle vertical scrollbar shows the current position in long files.
+- Scroll the editor, explorer, and keyboard shortcut list with the mouse wheel
+  or by clicking and dragging their scrollbars.
+- The status bar shows the active file's detected syntax or, when no file is
+  open, the languages inferred from the project root.
 
 ### Changed
 
@@ -48,5 +52,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Settings keeps descriptions and navigation instructions out of the menus
   and dialogs, with Esc shown on the Cancel and Close buttons.
 - The Settings menu uses the same compact row spacing as the File menu.
+- Syntax highlighting recognizes more formats, including TypeScript, TOML,
+  and Dockerfiles, and detects scripts from recognized first lines.
 
 [Unreleased]: https://github.com/diegodev-22/noria/compare/main...develop

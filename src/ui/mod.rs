@@ -5,6 +5,7 @@
 
 mod general;
 mod menus;
+mod scrollbar;
 mod shortcuts;
 mod status;
 mod tabs;
@@ -14,9 +15,7 @@ use ratatui::{
     Frame,
     layout::{Constraint, Layout, Margin, Position, Rect},
     style::{Color, Modifier, Style},
-    widgets::{
-        Block, BorderType, Clear, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState,
-    },
+    widgets::{Block, BorderType, Clear, Paragraph},
 };
 
 use crate::{
@@ -28,6 +27,7 @@ use crate::{
     i18n::{Language, Message},
     settings::BorderColor,
 };
+pub(crate) use scrollbar::ScrollTarget;
 use text::TextLine;
 
 // Use the terminal's default colors on the workbench, including its background
@@ -49,12 +49,15 @@ pub(crate) struct Screen {
     pub(crate) menu_buttons: Vec<(Menu, Rect)>,
     pub(crate) explorer: Rect,
     pub(crate) explorer_rows: Rect,
+    pub(crate) explorer_scroll: ScrollTarget,
     pub(crate) editor: Rect,
     pub(crate) editor_text: Rect,
+    pub(crate) editor_scroll: ScrollTarget,
     pub(crate) tabs: Vec<TabTarget>,
     pub(crate) menu_rows: Vec<(MenuItem, Rect)>,
     pub(crate) general_fields: Vec<GeneralTarget>,
     pub(crate) shortcut_rows: Rect,
+    pub(crate) shortcut_scroll: ScrollTarget,
     pub(crate) path_input: Rect,
     pub(crate) accept: Rect,
     pub(crate) cancel: Rect,
@@ -234,9 +237,22 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         &title,
         TERMINAL_STYLE.add_modifier(Modifier::BOLD),
     );
-    let area = screen.explorer_rows;
-    let height = usize::from(area.height);
+    let height = usize::from(screen.explorer_rows.height);
     explorer.prepare_view(height);
+    let last = explorer.rows.len().saturating_sub(height.max(1));
+    if last > 0 && height >= 2 && screen.explorer_rows.width >= 4 {
+        screen.explorer_rows.width -= 2;
+        let rows = screen.explorer_rows;
+        screen.explorer_scroll = scrollbar::draw(
+            frame,
+            Rect::new(rows.right(), rows.y, 1, rows.height),
+            explorer.top,
+            last,
+            TERMINAL_STYLE.fg(SCROLL_THUMB),
+            TERMINAL_STYLE.fg(SCROLL_TRACK),
+        );
+    }
+    let area = screen.explorer_rows;
     if explorer.rows.is_empty() {
         label(
             frame,
@@ -328,7 +344,7 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     }
     tab.prepare_view(height, width);
     if show_scrollbar {
-        vertical_scrollbar(
+        screen.editor_scroll = scrollbar::draw(
             frame,
             Rect::new(text_area.right(), text_area.y, 1, text_height),
             tab.top,
@@ -420,28 +436,6 @@ fn popup(frame: &mut Frame<'_>, area: Rect, title: &str, border: Color) -> Rect 
 
 fn popup_content(area: Rect) -> Rect {
     area.inner(Margin::new(if area.width >= 32 { 2 } else { 0 }, 0))
-}
-
-/// Renders a vertical scrollbar without arrow buttons.
-///
-/// `top` and `last` are zero-based viewport origins, measured in rows.
-fn vertical_scrollbar(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    top: usize,
-    last: usize,
-    thumb: Style,
-    track: Style,
-) {
-    let bar = Scrollbar::new(ScrollbarOrientation::VerticalRight)
-        .begin_symbol(None)
-        .end_symbol(None)
-        .thumb_style(thumb)
-        .track_style(track);
-    let mut state = ScrollbarState::new(last + 1)
-        .position(top)
-        .viewport_content_length(usize::from(area.height));
-    frame.render_stateful_widget(bar, area, &mut state);
 }
 
 fn buttons(frame: &mut Frame<'_>, area: Rect, accept: &str, cancel: &str, screen: &mut Screen) {

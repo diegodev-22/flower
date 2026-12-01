@@ -2,6 +2,8 @@
 
 #[path = "app/general.rs"]
 mod general;
+#[path = "app/scroll.rs"]
+mod scroll;
 #[path = "app/tabs.rs"]
 mod tabs;
 #[path = "app/workspace.rs"]

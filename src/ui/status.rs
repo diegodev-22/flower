@@ -1,6 +1,6 @@
 //! Displays the current file or project path alongside editor status.
 
-use std::path::Path;
+use std::{borrow::Cow, path::Path};
 
 use ratatui::{
     Frame,
@@ -22,10 +22,23 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let tab = app.active_tab();
     let conflict = tab.is_some_and(|tab| tab.document.disk_conflict);
     let detail = tab.map_or_else(
-        || language.text("status-idle-hint").into_owned(),
+        || {
+            app.explorer
+                .as_ref()
+                .filter(|explorer| !explorer.languages.is_empty())
+                .map_or_else(
+                    || language.text("status-idle-hint").into_owned(),
+                    |explorer| explorer.languages.join(", "),
+                )
+        },
         |tab| {
+            let syntax = tab.syntax.as_ref().map_or_else(
+                || language.text("status-plain-text"),
+                |syntax| Cow::Borrowed(syntax.name()),
+            );
             let (row, column) = tab.document.buffer.position();
             let position = Message::new("status-position")
+                .with("syntax", syntax)
                 .with("row", row + 1)
                 .with("column", column + 1)
                 .render(language);
@@ -36,7 +49,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
             }
         },
     );
-    let width = (display_width(&detail) + 2).min(usize::from(area.width / 2)) as u16;
+    let width = (display_width(&detail) + 2).min(usize::from(area.width) * 2 / 3) as u16;
     let [summary, position] =
         Layout::horizontal([Constraint::Min(0), Constraint::Length(width)]).areas(area);
 

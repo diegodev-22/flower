@@ -11,6 +11,8 @@ use std::{
 
 use crate::editor::{SAVE_PREFIX, SAVE_SUFFIX};
 
+use super::project;
+
 /// A file or directory in the flattened tree, with its indentation level.
 pub(crate) struct Entry {
     pub(crate) path: PathBuf,
@@ -26,6 +28,7 @@ pub(crate) struct Explorer {
     pub(crate) top: usize,
     pub(crate) reveal_selection: bool,
     pub(crate) rows: Vec<Entry>,
+    pub(crate) languages: Vec<&'static str>,
     expanded: HashSet<PathBuf>,
 }
 
@@ -38,6 +41,7 @@ impl Explorer {
             top: 0,
             reveal_selection: true,
             rows: Vec::new(),
+            languages: Vec::new(),
             expanded: HashSet::new(),
         };
         explorer.refresh()?;
@@ -47,6 +51,12 @@ impl Explorer {
     /// Rebuilds the visible tree without following symlinks or junctions.
     pub(super) fn refresh(&mut self) -> io::Result<()> {
         let mut pending = children(&self.root, 0, &self.expanded)?;
+        self.languages = project::languages(
+            pending
+                .iter()
+                .filter(|entry| !entry.directory)
+                .map(|entry| entry.path.as_path()),
+        );
         let mut rows = Vec::new();
         let mut expanded = HashSet::new();
         while let Some(mut entry) = pending.pop() {
@@ -75,8 +85,9 @@ impl Explorer {
         Ok(())
     }
 
-    /// Makes the selected row visible after keyboard navigation or a resize.
+    /// Clamps the viewport and reveals the selection after keyboard navigation.
     pub(crate) fn prepare_view(&mut self, height: usize) {
+        self.top = self.top.min(self.rows.len().saturating_sub(height.max(1)));
         if self.reveal_selection && height > 0 {
             self.top = self.top.min(self.selected);
             if self.selected - self.top >= height {

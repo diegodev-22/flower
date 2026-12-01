@@ -8,6 +8,8 @@ mod explorer;
 mod general;
 mod input;
 mod menu;
+mod project;
+mod scroll;
 #[cfg(test)]
 #[path = "../../tests/unit/app.rs"]
 mod tests;
@@ -131,6 +133,7 @@ pub(crate) struct App {
     pub(crate) overlay: Overlay,
     pub(crate) status: Option<Message>,
     pub(crate) pointer: Option<Position>,
+    scroll_drag: Option<scroll::ScrollDrag>,
     pub(crate) should_exit: bool,
 }
 
@@ -147,6 +150,7 @@ impl App {
             overlay: Overlay::None,
             status: None,
             pointer: None,
+            scroll_drag: None,
             should_exit: false,
         }
     }
@@ -253,6 +257,8 @@ impl App {
         let already_conflicted = tab.document.disk_conflict;
         match tab.document.refresh() {
             DiskChange::Reloaded => {
+                tab.syntax =
+                    SyntaxHighlight::for_file(&tab.document.path, tab.document.buffer.as_str());
                 tab.reveal_cursor = true;
                 self.status = Some(Message::new("status-reloaded"));
             }
@@ -405,7 +411,7 @@ impl App {
         } else {
             let document = Document::open(path)?;
             self.tabs.push(Tab {
-                syntax: SyntaxHighlight::for_path(&document.path),
+                syntax: SyntaxHighlight::for_file(&document.path, document.buffer.as_str()),
                 document,
                 top: 0,
                 left: 0,

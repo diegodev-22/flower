@@ -17,13 +17,14 @@ use crate::{
     ui::Screen,
 };
 
-const SCROLL_LINES: isize = 3;
-
 impl App {
     /// Handles input and returns whether the workbench needs to be redrawn.
     pub(crate) fn handle(&mut self, event: Event, screen: &Screen) -> bool {
         match event {
-            Event::Key(key) if key.kind != KeyEventKind::Release => self.key(key, screen),
+            Event::Key(key) if key.kind != KeyEventKind::Release => {
+                self.scroll_drag = None;
+                self.key(key, screen);
+            }
             Event::Mouse(mouse) if mouse.kind == MouseEventKind::Moved => {
                 let point = Position::new(mouse.column, mouse.row);
                 let hover_target = |point| {
@@ -38,6 +39,7 @@ impl App {
             Event::Mouse(mouse) => self.mouse(mouse, screen),
             Event::Paste(text) => self.paste(&text),
             Event::Resize(..) => {
+                self.scroll_drag = None;
                 if let Some(tab) = self.active_tab_mut() {
                     tab.reveal_cursor = true;
                 }
@@ -46,7 +48,10 @@ impl App {
                 }
             }
             Event::FocusGained => self.refresh(),
-            Event::FocusLost => self.pointer = None,
+            Event::FocusLost => {
+                self.pointer = None;
+                self.scroll_drag = None;
+            }
             _ => return false,
         }
         true
@@ -315,28 +320,10 @@ impl App {
     fn mouse(&mut self, mouse: MouseEvent, screen: &Screen) {
         let point = Position::new(mouse.column, mouse.row);
         self.pointer = Some(point);
-        match mouse.kind {
-            MouseEventKind::Down(MouseButton::Left) => {
-                self.click(point, screen, mouse.modifiers.contains(KeyModifiers::SHIFT));
-            }
-            MouseEventKind::ScrollUp | MouseEventKind::ScrollDown => {
-                let delta = if mouse.kind == MouseEventKind::ScrollUp {
-                    -SCROLL_LINES
-                } else {
-                    SCROLL_LINES
-                };
-                match &mut self.overlay {
-                    Overlay::Shortcuts { top } if screen.shortcut_rows.contains(point) => {
-                        let page = usize::from(screen.shortcut_rows.height).max(1);
-                        *top = top
-                            .saturating_add_signed(delta)
-                            .min(shortcut_count().saturating_sub(page));
-                    }
-                    Overlay::None => self.scroll(point, delta, screen),
-                    _ => {}
-                }
-            }
-            _ => {}
+        if !self.handle_scroll(mouse.kind, point, screen)
+            && mouse.kind == MouseEventKind::Down(MouseButton::Left)
+        {
+            self.click(point, screen, mouse.modifiers.contains(KeyModifiers::SHIFT));
         }
     }
 
@@ -442,30 +429,6 @@ impl App {
                 tab.document.buffer.move_to(row, column, extend);
                 tab.reveal_cursor = true;
             }
-        }
-    }
-
-    fn scroll(&mut self, point: Position, delta: isize, screen: &Screen) {
-        if screen.explorer.contains(point)
-            && let Some(explorer) = &mut self.explorer
-        {
-            let last = explorer
-                .rows
-                .len()
-                .saturating_sub(usize::from(screen.explorer_rows.height).max(1));
-            explorer.top = explorer.top.saturating_add_signed(delta).min(last);
-            explorer.reveal_selection = false;
-        }
-        if screen.editor.contains(point)
-            && let Some(tab) = self.active_tab_mut()
-        {
-            let last = tab
-                .document
-                .buffer
-                .line_count()
-                .saturating_sub(usize::from(screen.editor_text.height).max(1));
-            tab.top = tab.top.saturating_add_signed(delta).min(last);
-            tab.reveal_cursor = false;
         }
     }
 }

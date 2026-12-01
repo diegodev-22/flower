@@ -15,8 +15,7 @@ use crate::{
 };
 
 use super::{
-    ACCENT, BAR, INK, MUTED, PANE, Screen, TEXT, label, row, settings_dialog, style,
-    vertical_scrollbar,
+    ACCENT, BAR, INK, MUTED, PANE, Screen, TEXT, label, row, scrollbar, settings_dialog, style,
 };
 
 pub(super) fn draw(
@@ -75,7 +74,7 @@ pub(super) fn draw(
     }
 
     if has_scrollbar {
-        vertical_scrollbar(
+        screen.shortcut_scroll = scrollbar::draw(
             frame,
             track,
             *top,
