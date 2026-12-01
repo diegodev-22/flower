@@ -1,4 +1,4 @@
-//! Renders the menu bar, dropdowns, and settings dialogs.
+//! Renders the menu bar and its dropdowns.
 //!
 //! Hit targets are recorded from actual terminal cells after localization
 //! and clipping. Keyboard navigation remains available in narrow terminals
@@ -7,18 +7,18 @@
 use ratatui::{
     Frame,
     layout::Rect,
-    style::{Modifier, Style},
-    widgets::{Block, Clear},
+    style::{Color, Modifier, Style},
+    widgets::Block,
 };
 
 use crate::{
-    app::{Command, Menu, MenuItem, Overlay, shortcut_count, shortcuts},
+    app::{Command, Menu, MenuItem, Overlay},
     editor::text::{clip_line, display_width},
-    i18n::{Language, Message},
+    i18n::Language,
 };
 
 use super::{
-    ACCENT, BAR, INK, MUTED, PANE, Screen, TERMINAL_STYLE, TEXT, dialog, label, pane, row, style,
+    ACCENT, INK, MUTED, PANE, Screen, TERMINAL_STYLE, TEXT, label, popup, popup_content, row, style,
 };
 
 pub(super) fn bar(
@@ -67,11 +67,17 @@ pub(super) fn dropdown(
     menu: Menu,
     selected: usize,
     language: Language,
+    border: Color,
     screen: &mut Screen,
 ) {
     let bounds = frame.area();
     let items = menu.items();
-    let width = bounds.width.min(if menu == Menu::File { 42 } else { 28 });
+    let width = bounds.width.min(42);
+    let height = if menu == Menu::File {
+        items.len() as u16 + 2
+    } else {
+        9
+    };
     let x = screen
         .menu_buttons
         .iter()
@@ -82,17 +88,19 @@ pub(super) fn dropdown(
         x,
         bounds.y.saturating_add(1),
         width,
-        bounds.height.saturating_sub(1).min(items.len() as u16 + 2),
+        bounds.height.saturating_sub(1).min(height),
     );
-    frame.render_widget(Clear, area);
-    let title = format!(" {} ", language.text(menu.label()));
-    let block = pane(&title, Style::new().fg(ACCENT), style(TEXT, PANE));
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
-    let height = usize::from(inner.height);
+    let inner = popup(frame, area, &language.text(menu.label()), border);
+    let detailed = menu == Menu::Settings && inner.height >= 6 && inner.width >= 32;
+    let (inner, height, stride, offset) = if detailed {
+        (popup_content(inner), items.len(), 3, 1)
+    } else {
+        (inner, usize::from(inner.height), 1, 0)
+    };
     let start = (selected + 1).saturating_sub(height);
     for (index, &item) in items.iter().enumerate().skip(start).take(height) {
-        let target = row(inner, (index - start) as u16);
+        let line = ((index - start) * stride + offset) as u16;
+        let mut target = row(inner, line);
         let (title, shortcut) = item.details();
         let suffix = if matches!(
             item,
@@ -105,76 +113,21 @@ pub(super) fn dropdown(
         let title = format!(" {}{suffix}", language.text(title));
         let text = columns(&title, shortcut, target.width, 16);
         label(frame, target, &text, option_style(selected == index));
+        if detailed {
+            let detail = if item == MenuItem::General {
+                "settings-general-description"
+            } else {
+                "settings-shortcuts-description"
+            };
+            label(
+                frame,
+                row(inner, line + 1),
+                &format!(" {}", language.text(detail)),
+                style(MUTED, PANE),
+            );
+            target.height += 1;
+        }
         screen.menu_rows.push((item, target));
-    }
-}
-
-pub(super) fn shortcut_list(
-    frame: &mut Frame<'_>,
-    language: Language,
-    top: &mut usize,
-    screen: &mut Screen,
-) {
-    let inner = dialog(
-        frame,
-        frame.area(),
-        (86, 27),
-        &language.text("settings-shortcuts"),
-    );
-    let reserved = if inner.height >= 5 { 4 } else { 0 };
-    let heading = u16::from(reserved > 0) * 2;
-    let area = Rect::new(
-        inner.x,
-        inner.y + heading,
-        inner.width,
-        inner.height.saturating_sub(reserved),
-    );
-    screen.shortcut_rows = area;
-    let page = usize::from(area.height);
-    let total = shortcut_count();
-    *top = (*top).min(total.saturating_sub(page.max(1)));
-    if reserved > 0 {
-        label(
-            frame,
-            row(inner, 0),
-            &language.text("settings-shortcuts-help"),
-            style(MUTED, PANE),
-        );
-        let header = columns(
-            &language.text("settings-action-column"),
-            &language.text("settings-keys-column"),
-            inner.width,
-            23,
-        );
-        label(frame, row(inner, 1), &header, style(ACCENT, BAR));
-    }
-    for (index, (action, keys)) in shortcuts(language).skip(*top).take(page).enumerate() {
-        let text = columns(&language.text(action), keys, area.width, 23);
-        let background = if index.is_multiple_of(2) { PANE } else { BAR };
-        label(
-            frame,
-            row(area, index as u16),
-            &text,
-            style(TEXT, background),
-        );
-    }
-    if reserved > 0 {
-        let position = Message::new("settings-shortcuts-position")
-            .with("first", *top + 1)
-            .with("last", (*top + page).min(total))
-            .with("total", total)
-            .render(language);
-        label(
-            frame,
-            row(inner, inner.height - 2),
-            &position,
-            style(MUTED, PANE),
-        );
-        let close = format!(" {} [Esc] ", language.text("button-close"));
-        let mut target = row(inner, inner.height - 1);
-        target.width = target.width.min(display_width(&close) as u16);
-        label(frame, target, &close, style(INK, ACCENT));
-        screen.cancel = target;
     }
 }
 
@@ -191,7 +144,7 @@ fn columns(title: &str, keys: &str, width: u16, desired_keys: usize) -> String {
     format!("{text}{:gap$}{}", "", clip_line(keys, 0, keys_width))
 }
 
-fn option_style(selected: bool) -> ratatui::style::Style {
+fn option_style(selected: bool) -> Style {
     if selected {
         style(INK, ACCENT)
     } else {

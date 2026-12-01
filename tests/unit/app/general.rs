@@ -2,7 +2,7 @@
 
 use std::{fs, io};
 
-use crossterm::event::{KeyCode, KeyModifiers};
+use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
 use ratatui::{
     Terminal,
     backend::TestBackend,
@@ -14,7 +14,7 @@ use crate::{
     settings::{BorderColor, Preferences},
 };
 
-use super::{App, Language, Screen, Settings, click, key, render, screen_contains};
+use super::{App, Language, Overlay, Screen, Settings, click, key, render, screen_contains};
 
 #[test]
 fn chooses_border_colors_and_inherits_the_terminal_background() -> io::Result<()> {
@@ -42,13 +42,20 @@ fn chooses_border_colors_and_inherits_the_terminal_background() -> io::Result<()
 
     open_general(&mut app);
     let screen = render(&mut terminal, &mut app);
-    for label in ["Border color", "Theme color", "System"] {
+    for label in [
+        "Settings › General",
+        "Border color",
+        "Theme color",
+        "System",
+    ] {
         assert!(screen_contains(&terminal, label));
     }
+    assert!(screen.general_fields[0].area.bottom() < screen.general_fields[1].area.y);
     key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
     key(&mut app, &screen, KeyCode::Left, KeyModifiers::NONE);
     render(&mut terminal, &mut app);
     assert!(screen_contains(&terminal, "Cyan"));
+    assert_popup_border(&terminal, Color::Rgb(105, 215, 222));
     key(&mut app, &screen, KeyCode::Esc, KeyModifiers::NONE);
     assert_eq!(app.settings.preferences.border_color, BorderColor::Gray);
 
@@ -62,6 +69,7 @@ fn chooses_border_colors_and_inherits_the_terminal_background() -> io::Result<()
     click(&mut app, &screen, color.next);
     let screen = render(&mut terminal, &mut app);
     assert!(screen_contains(&terminal, "Pink"));
+    assert_popup_border(&terminal, Color::Rgb(244, 155, 204));
     click(&mut app, &screen, screen.accept);
     assert_eq!(settings().preferences.border_color, BorderColor::Pink);
     let screen = render(&mut terminal, &mut app);
@@ -72,6 +80,57 @@ fn chooses_border_colors_and_inherits_the_terminal_background() -> io::Result<()
     assert_eq!(explorer.fg, editor.fg);
     assert!(explorer.modifier.contains(Modifier::DIM));
     assert!(!editor.modifier.contains(Modifier::DIM));
+    Ok(())
+}
+
+#[test]
+fn colors_both_menus_and_their_dialogs_and_scrolls_grouped_shortcuts() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let mut app = App::new(folder.path().to_path_buf());
+    app.settings.preferences.border_color = BorderColor::Blue;
+    let blue = Color::Rgb(121, 177, 250);
+    let mut terminal = Terminal::new(TestBackend::new(100, 20)).expect("test backend initializes");
+    let screen = Screen::default();
+
+    key(&mut app, &screen, KeyCode::F(10), KeyModifiers::NONE);
+    render(&mut terminal, &mut app);
+    assert_popup_border(&terminal, blue);
+    key(&mut app, &screen, KeyCode::Esc, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Char('o'), KeyModifiers::CONTROL);
+    render(&mut terminal, &mut app);
+    assert_popup_border(&terminal, blue);
+    key(&mut app, &screen, KeyCode::Esc, KeyModifiers::NONE);
+
+    key(&mut app, &screen, KeyCode::F(10), KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Right, KeyModifiers::NONE);
+    let screen = render(&mut terminal, &mut app);
+    assert_popup_border(&terminal, blue);
+    assert!(screen_contains(&terminal, "Language and appearance"));
+    let mut description = screen.menu_rows[1].1;
+    description.y += 1;
+    click(&mut app, &screen, description);
+
+    let screen = render(&mut terminal, &mut app);
+    assert_popup_border(&terminal, blue);
+    assert!(screen_contains(&terminal, "Settings › Keyboard Shortcuts"));
+    for heading in ["Interface", "Files and tabs"] {
+        assert!(screen_contains(&terminal, heading));
+    }
+    app.handle(
+        Event::Mouse(MouseEvent {
+            kind: MouseEventKind::ScrollDown,
+            column: screen.shortcut_rows.x,
+            row: screen.shortcut_rows.y,
+            modifiers: KeyModifiers::NONE,
+        }),
+        &screen,
+    );
+    assert!(matches!(app.overlay, Overlay::Shortcuts { top } if top > 0));
+    key(&mut app, &screen, KeyCode::End, KeyModifiers::NONE);
+    let screen = render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "Insert a line break"));
+    click(&mut app, &screen, screen.cancel);
+    assert!(matches!(app.overlay, Overlay::None));
     Ok(())
 }
 
@@ -106,4 +165,15 @@ fn open_general(app: &mut App) {
     for code in [KeyCode::F(10), KeyCode::Right, KeyCode::Enter] {
         key(app, &Screen::default(), code, KeyModifiers::NONE);
     }
+}
+
+fn assert_popup_border(terminal: &Terminal<TestBackend>, color: Color) {
+    let corner = terminal
+        .backend()
+        .buffer()
+        .content
+        .iter()
+        .find(|cell| cell.symbol() == "╭")
+        .expect("the popup has a rounded border");
+    assert_eq!(corner.fg, color);
 }

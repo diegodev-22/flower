@@ -27,7 +27,7 @@ use crate::{
 use clipboard::Clipboard;
 use explorer::Explorer;
 pub(crate) use general::{General, GeneralField};
-pub(crate) use menu::{Menu, MenuItem, shortcut_count, shortcuts};
+pub(crate) use menu::{Menu, MenuItem, ShortcutRow, shortcut_count, shortcuts};
 
 /// Controls which pane receives unmodified keys and shows a focused border.
 #[derive(Clone, Copy, PartialEq, Eq)]

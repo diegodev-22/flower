@@ -3,6 +3,7 @@
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Rect},
+    style::Modifier,
 };
 
 use crate::{
@@ -11,8 +12,8 @@ use crate::{
 };
 
 use super::{
-    ACCENT, BAR, GeneralTarget, INK, MUTED, PANE, Screen, TEXT, border_color, buttons, dialog,
-    label, row, style,
+    ACCENT, BAR, GeneralTarget, INK, MUTED, PANE, Screen, TEXT, border_color, buttons, label, row,
+    settings_dialog, style,
 };
 
 pub(super) fn draw(
@@ -21,20 +22,32 @@ pub(super) fn draw(
     general: &General,
     screen: &mut Screen,
 ) {
-    let inner = dialog(
-        frame,
-        frame.area(),
-        (68, 9),
-        &language.text("settings-general"),
-    );
-    let heading_width = (inner.width / 2).min(23);
-    for (index, field) in GeneralField::ALL.into_iter().enumerate() {
-        let area = row(inner, index as u16);
-        let [heading, previous, value, next] = Layout::horizontal([
+    let border = border_color(general.preferences.border_color);
+    let inner = settings_dialog(frame, (68, 13), language, "settings-general", border);
+    let [
+        language_row,
+        border_row,
+        theme_row,
+        theme_help_row,
+        hint_row,
+        actions_row,
+    ] = if inner.height >= 11 {
+        [1, 3, 5, 6, 8, 9]
+    } else {
+        [0, 1, 2, 3, 4, 5]
+    };
+    let heading_width = (inner.width / 2).min(24);
+    for (field, line) in GeneralField::ALL
+        .into_iter()
+        .zip([language_row, border_row])
+    {
+        let area = row(inner, line);
+        let [heading, previous, value, next, _] = Layout::horizontal([
             Constraint::Length(heading_width),
             Constraint::Length(3),
-            Constraint::Min(0),
+            Constraint::Length(inner.width.saturating_sub(heading_width + 6).min(22)),
             Constraint::Length(3),
+            Constraint::Min(0),
         ])
         .areas(area);
         let (title, choice, swatch) = match field {
@@ -43,40 +56,49 @@ pub(super) fn draw(
                 general.preferences.language.name_key(),
                 None,
             ),
-            GeneralField::BorderColor => {
-                let color = general.preferences.border_color;
-                (
-                    "settings-border-color",
-                    color.details().1,
-                    Some(border_color(color)),
-                )
-            }
+            GeneralField::BorderColor => (
+                "settings-border-color",
+                general.preferences.border_color.details().1,
+                Some(border),
+            ),
         };
-        let value_style = if general.field == field {
+        let focused = general.field == field;
+        let heading_style = if focused {
+            style(border, PANE).add_modifier(Modifier::BOLD)
+        } else {
+            style(TEXT, PANE)
+        };
+        let arrow_style = if focused {
             style(INK, ACCENT)
         } else {
             style(TEXT, BAR)
         };
-        label(
-            frame,
-            heading,
-            &format!(" {}", language.text(title)),
-            style(TEXT, PANE),
-        );
-        label(frame, previous, " ‹ ", style(TEXT, BAR));
+        let value_style = if focused {
+            style(TEXT, BAR).add_modifier(Modifier::BOLD)
+        } else {
+            style(TEXT, BAR)
+        };
+        label(frame, heading, &language.text(title), heading_style);
+        label(frame, previous, " ‹ ", arrow_style);
+        let show_swatch = value.width >= 9;
+        let inset = if swatch.is_some() && show_swatch {
+            "    "
+        } else {
+            " "
+        };
         label(
             frame,
             value,
-            &format!("    {}", language.text(choice)),
+            &format!("{inset}{}", language.text(choice)),
             value_style,
         );
         if let Some(color) = swatch
-            && value.width >= 3
+            && show_swatch
         {
             let sample = Rect::new(value.x + 1, value.y, 2, value.height);
             label(frame, sample, "  ", style(INK, color));
         }
-        label(frame, next, " › ", style(TEXT, BAR));
+        label(frame, next, " › ", arrow_style);
         screen.general_fields.push(GeneralTarget {
             field,
             area,
@@ -87,36 +109,47 @@ pub(super) fn draw(
 
     let [heading, value] =
         Layout::horizontal([Constraint::Length(heading_width), Constraint::Min(0)])
-            .areas(row(inner, 2));
+            .areas(row(inner, theme_row));
     label(
         frame,
         heading,
-        &format!(" {}", language.text("settings-theme-color")),
+        &language.text("settings-theme-color"),
         style(TEXT, PANE),
     );
     label(
         frame,
         value,
-        &format!(" {}", language.text("theme-system")),
-        style(TEXT, PANE),
+        &language.text("theme-system"),
+        style(TEXT, PANE).add_modifier(Modifier::BOLD),
     );
     label(
         frame,
-        row(inner, 3),
+        row(inner, theme_help_row),
         &language.text("theme-system-help"),
         style(MUTED, PANE),
     );
     label(
         frame,
-        row(inner, 5),
+        row(inner, hint_row),
         &language.text("settings-general-help"),
         style(MUTED, PANE),
     );
-    buttons(
-        frame,
-        row(inner, 6),
-        &language.text("button-apply"),
-        &language.text("button-cancel"),
-        screen,
-    );
+    if inner.height >= 4 {
+        // In short panes keep the controls visible and let the last row
+        // replace the explanatory text.
+        let actions = row(inner, actions_row.min(inner.height - 1));
+        let apply = language.text("button-apply");
+        let cancel = language.text("button-cancel");
+        if inner.width >= 38 {
+            buttons(
+                frame,
+                actions,
+                &format!("{apply} [Enter]"),
+                &format!("{cancel} [Esc]"),
+                screen,
+            );
+        } else {
+            buttons(frame, actions, &apply, &cancel, screen);
+        }
+    }
 }

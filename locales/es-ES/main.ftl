@@ -8,10 +8,13 @@ menu-file = Archivo
 menu-settings = Configuración
 settings-general = General
 settings-shortcuts = Atajos de teclado
+settings-page = { menu-settings } › { $section }
+settings-general-description = Idioma y apariencia
+settings-shortcuts-description = Consulta los atajos por función
 settings-language = Idioma de la interfaz
 settings-border-color = Color de los bordes
 settings-theme-color = Color del tema
-settings-general-help = ↑/↓ elige un ajuste, ←/→ cámbialo, Enter aplica.
+settings-general-help = ↑/↓ Elegir un ajuste  ·  ←/→ Cambiar su valor
 theme-system = Sistema
 theme-system-help = Usa el fondo de la terminal y su transparencia.
 color-gray = Gris
@@ -23,10 +26,7 @@ color-purple = Morado
 color-orange = Naranja
 color-yellow = Amarillo
 color-cyan = Cian
-settings-shortcuts-help = Usa las flechas, Re Pág, Av Pág o la rueda del ratón.
-settings-shortcuts-position = Entradas { $first }–{ $last } de { $total }
-settings-action-column = Comando
-settings-keys-column = Teclas
+settings-shortcuts-help = ↑/↓  ·  Re Pág / Av Pág  ·  Rueda del ratón
 language-en = English
 language-es = Español
 button-apply = Aplicar
@@ -50,6 +50,10 @@ close-all-tabs-question = ¿Cerrar todas las pestañas y descartar los cambios s
 
 ## Commands and keyboard reference
 
+shortcuts-section-interface = Interfaz
+shortcuts-section-files = Archivos y pestañas
+shortcuts-section-explorer = Explorador
+shortcuts-section-editor = Edición
 command-open-folder = Abrir carpeta
 command-open-file = Abrir archivo
 command-save = Guardar

@@ -8,10 +8,13 @@ menu-file = File
 menu-settings = Settings
 settings-general = General
 settings-shortcuts = Keyboard Shortcuts
+settings-page = { menu-settings } › { $section }
+settings-general-description = Language and appearance
+settings-shortcuts-description = Browse shortcuts by task
 settings-language = Interface language
 settings-border-color = Border color
 settings-theme-color = Theme color
-settings-general-help = ↑/↓ select a setting, ←/→ change it, Enter apply.
+settings-general-help = ↑/↓ Choose a setting  ·  ←/→ Change its value
 theme-system = System
 theme-system-help = Uses the terminal background and its transparency.
 color-gray = Gray
@@ -23,10 +26,7 @@ color-purple = Purple
 color-orange = Orange
 color-yellow = Yellow
 color-cyan = Cyan
-settings-shortcuts-help = Use the arrow keys, Page Up, Page Down, or the mouse wheel.
-settings-shortcuts-position = Entries { $first }–{ $last } of { $total }
-settings-action-column = Command
-settings-keys-column = Keys
+settings-shortcuts-help = ↑/↓  ·  Page Up / Down  ·  Mouse wheel
 language-en = English
 language-es = Español
 button-apply = Apply
@@ -50,6 +50,10 @@ close-all-tabs-question = Close all tabs and discard unsaved changes?
 
 ## Commands and keyboard reference
 
+shortcuts-section-interface = Interface
+shortcuts-section-files = Files and tabs
+shortcuts-section-explorer = Explorer
+shortcuts-section-editor = Editing
 command-open-folder = Open Folder
 command-open-file = Open File
 command-save = Save

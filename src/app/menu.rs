@@ -68,52 +68,86 @@ impl MenuItem {
     }
 }
 
-/// The read-only keyboard reference in display order.
-pub(crate) fn shortcuts(language: Language) -> impl Iterator<Item = (&'static str, &'static str)> {
-    [
-        ("shortcut-menu", "F10"),
-        ("shortcut-menu-switch", "← / →"),
-        ("shortcut-menu-select", "↑ / ↓"),
-        ("shortcut-confirm", "Enter"),
-        ("shortcut-cancel", "Esc"),
-        (
-            "shortcut-discard",
-            match language {
-                Language::English => "Y",
-                Language::Spanish => "S",
-            },
-        ),
-    ]
-    .into_iter()
-    .chain(FILE_ITEMS.into_iter().map(MenuItem::details))
-    .chain([
-        ("shortcut-refresh", "F5"),
-        ("shortcut-focus", "F6"),
-        ("shortcut-tab-prev", "F7"),
-        ("shortcut-tab-next", "F8"),
-        ("shortcut-explorer-select", "↑ / ↓"),
-        ("shortcut-explorer-toggle", "← / →"),
-        ("shortcut-explorer-open", "Enter"),
-        ("shortcut-arrows", "← / → / ↑ / ↓"),
-        ("shortcut-line-edges", "Home / End"),
-        ("shortcut-file-edges", "Ctrl+Home / End"),
-        ("shortcut-page", "Page Up / Down"),
-        ("shortcut-word", "Ctrl+← / →"),
-        ("shortcut-paragraph", "Ctrl+↑ / ↓"),
-        ("shortcut-select-all", "Ctrl+A"),
-        ("shortcut-select-extend", "Shift+← / → / ↑ / ↓"),
-        ("shortcut-select-word", "Ctrl+Shift+← / →"),
-        ("shortcut-select-line", "Ctrl+Shift+↑ / ↓"),
-        ("shortcut-copy", "Ctrl+C"),
-        ("shortcut-cut", "Ctrl+X"),
-        ("shortcut-paste", "Ctrl+V"),
-        ("shortcut-delete", "Backspace / Delete"),
-        ("shortcut-indent", "Tab"),
-        ("shortcut-newline", "Enter"),
-    ])
+/// One heading or binding in the scrollable keyboard reference.
+pub(crate) enum ShortcutRow {
+    Heading(&'static str),
+    Binding {
+        action: &'static str,
+        keys: &'static str,
+    },
 }
 
-/// Counts reference rows independently of the terminal height.
+/// The keyboard reference in section and display order.
+pub(crate) fn shortcuts(language: Language) -> impl Iterator<Item = ShortcutRow> {
+    shortcut_section(
+        "shortcuts-section-interface",
+        [
+            ("shortcut-menu", "F10"),
+            ("shortcut-menu-switch", "← / →"),
+            ("shortcut-menu-select", "↑ / ↓"),
+            ("shortcut-confirm", "Enter"),
+            ("shortcut-cancel", "Esc"),
+            (
+                "shortcut-discard",
+                match language {
+                    Language::English => "Y",
+                    Language::Spanish => "S",
+                },
+            ),
+            ("shortcut-refresh", "F5"),
+            ("shortcut-focus", "F6"),
+        ],
+    )
+    .chain(shortcut_section(
+        "shortcuts-section-files",
+        FILE_ITEMS
+            .into_iter()
+            .map(MenuItem::details)
+            .chain([("shortcut-tab-prev", "F7"), ("shortcut-tab-next", "F8")]),
+    ))
+    .chain(shortcut_section(
+        "shortcuts-section-explorer",
+        [
+            ("shortcut-explorer-select", "↑ / ↓"),
+            ("shortcut-explorer-toggle", "← / →"),
+            ("shortcut-explorer-open", "Enter"),
+        ],
+    ))
+    .chain(shortcut_section(
+        "shortcuts-section-editor",
+        [
+            ("shortcut-arrows", "← / → / ↑ / ↓"),
+            ("shortcut-line-edges", "Home / End"),
+            ("shortcut-file-edges", "Ctrl+Home / End"),
+            ("shortcut-page", "Page Up / Down"),
+            ("shortcut-word", "Ctrl+← / →"),
+            ("shortcut-paragraph", "Ctrl+↑ / ↓"),
+            ("shortcut-select-all", "Ctrl+A"),
+            ("shortcut-select-extend", "Shift+← / → / ↑ / ↓"),
+            ("shortcut-select-word", "Ctrl+Shift+← / →"),
+            ("shortcut-select-line", "Ctrl+Shift+↑ / ↓"),
+            ("shortcut-copy", "Ctrl+C"),
+            ("shortcut-cut", "Ctrl+X"),
+            ("shortcut-paste", "Ctrl+V"),
+            ("shortcut-delete", "Backspace / Delete"),
+            ("shortcut-indent", "Tab"),
+            ("shortcut-newline", "Enter"),
+        ],
+    ))
+}
+
+fn shortcut_section(
+    heading: &'static str,
+    bindings: impl IntoIterator<Item = (&'static str, &'static str)>,
+) -> impl Iterator<Item = ShortcutRow> {
+    std::iter::once(ShortcutRow::Heading(heading)).chain(
+        bindings
+            .into_iter()
+            .map(|(action, keys)| ShortcutRow::Binding { action, keys }),
+    )
+}
+
+/// Counts headings and bindings independently of the terminal height.
 pub(crate) fn shortcut_count() -> usize {
     shortcuts(Language::English).count()
 }

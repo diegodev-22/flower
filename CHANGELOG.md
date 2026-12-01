@@ -42,5 +42,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - The tab close button has its own background and highlights on hover.
 - The default System theme inherits the terminal background, including its
   color and transparency.
+- Settings uses roomier layouts and groups keyboard shortcuts by task.
+  The selected border color also applies to menus and dialogs.
 
 [Unreleased]: https://github.com/diegodev-22/noria/compare/main...develop

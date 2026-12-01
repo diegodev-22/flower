@@ -102,12 +102,13 @@ overwrite the changed file.
 ## Settings
 
 - **General** lets you choose the interface language and the explorer and
-  editor border color. Use `↑` / `↓` to choose a setting and `←` / `→` to change
-  it, or click the on-screen arrows. Press `Enter` or select **Apply** to save
-  the choices. **Theme Color** is currently set to **System**, which inherits
-  the terminal's background, including any transparency configured there.
-- **Keyboard Shortcuts** lists the available commands. Scroll with the arrow
-  keys, `Page Up` / `Page Down`, or the mouse wheel, and press `Esc` to close.
+  editor border color, which also applies to menus and dialogs. Use `↑` / `↓`
+  to choose a setting and `←` / `→` to change it, or click the on-screen
+  arrows. Press `Enter` or select **Apply** to save the choices. **Theme Color**
+  is currently set to **System**, which inherits the terminal's background,
+  including any transparency configured there.
+- **Keyboard Shortcuts** groups commands by task. Scroll with the arrow keys,
+  `Page Up` / `Page Down`, or the mouse wheel, and press `Esc` to close.
 
 ## Contributing
 

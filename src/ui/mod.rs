@@ -5,15 +5,16 @@
 
 mod general;
 mod menus;
+mod shortcuts;
 mod status;
 mod tabs;
 mod text;
 
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Position, Rect},
+    layout::{Constraint, Layout, Margin, Position, Rect},
     style::{Color, Modifier, Style},
-    widgets::{Block, Clear, Paragraph},
+    widgets::{Block, BorderType, Clear, Paragraph},
 };
 
 use crate::{
@@ -22,7 +23,7 @@ use crate::{
         reveal,
     },
     editor::text::{clip_line, display_width},
-    i18n::Message,
+    i18n::{Language, Message},
     settings::BorderColor,
 };
 use text::TextLine;
@@ -80,6 +81,7 @@ impl Screen {
 pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
     let bounds = frame.area();
     let language = app.language();
+    let border = border_color(app.settings.preferences.border_color);
     frame.render_widget(Block::default().style(TERMINAL_STYLE), bounds);
     let [header, workbench, footer] = Layout::vertical([
         Constraint::Length(1),
@@ -108,10 +110,10 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
 
     match &mut app.overlay {
         Overlay::Menu { menu, selected } => {
-            menus::dropdown(frame, *menu, *selected, language, &mut screen)
+            menus::dropdown(frame, *menu, *selected, language, border, &mut screen)
         }
         Overlay::General(general) => general::draw(frame, language, general, &mut screen),
-        Overlay::Shortcuts { top } => menus::shortcut_list(frame, language, top, &mut screen),
+        Overlay::Shortcuts { top } => shortcuts::draw(frame, language, border, top, &mut screen),
         Overlay::OpenPath {
             command,
             input,
@@ -122,7 +124,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
             } else {
                 "command-open-file"
             };
-            let inner = dialog(frame, bounds, (62, 7), &language.text(title));
+            let inner = dialog(frame, (62, 7), &language.text(title), border);
             label(
                 frame,
                 row(inner, 0),
@@ -165,7 +167,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
                 ),
                 DiscardAction::CloseAllTabs => Message::new("close-all-tabs-question"),
             };
-            let inner = dialog(frame, bounds, (76, 7), &language.text("discard-title"));
+            let inner = dialog(frame, (76, 7), &language.text("discard-title"), border);
             label(
                 frame,
                 row(inner, 0),
@@ -354,7 +356,8 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     }
 }
 
-fn dialog(frame: &mut Frame<'_>, bounds: Rect, size: (u16, u16), title: &str) -> Rect {
+fn dialog(frame: &mut Frame<'_>, size: (u16, u16), title: &str, border: Color) -> Rect {
+    let bounds = frame.area();
     let width = bounds.width.min(size.0);
     let height = bounds.height.min(size.1);
     let area = Rect::new(
@@ -363,19 +366,44 @@ fn dialog(frame: &mut Frame<'_>, bounds: Rect, size: (u16, u16), title: &str) ->
         width,
         height,
     );
+    popup(frame, area, title, border)
+}
+
+fn settings_dialog(
+    frame: &mut Frame<'_>,
+    size: (u16, u16),
+    language: Language,
+    section: &'static str,
+    border: Color,
+) -> Rect {
+    let title = Message::new("settings-page")
+        .with("section", language.text(section))
+        .render(language);
+    popup_content(dialog(frame, size, &title, border))
+}
+
+fn popup(frame: &mut Frame<'_>, area: Rect, title: &str, border: Color) -> Rect {
     frame.render_widget(Clear, area);
     let title = format!(" {title} ");
-    let block = pane(&title, Style::new().fg(ACCENT), style(TEXT, PANE));
+    let border = Style::new().fg(border);
+    let block = pane(&title, border, style(TEXT, PANE))
+        .border_type(BorderType::Rounded)
+        .title_style(border.add_modifier(Modifier::BOLD));
     let inner = block.inner(area);
     frame.render_widget(block, area);
     inner
 }
 
+fn popup_content(area: Rect) -> Rect {
+    area.inner(Margin::new(if area.width >= 32 { 2 } else { 0 }, 0))
+}
+
 fn buttons(frame: &mut Frame<'_>, area: Rect, accept: &str, cancel: &str, screen: &mut Screen) {
     let accept = format!(" {accept} ");
     let cancel = format!(" {cancel} ");
-    let [accept_area, cancel_area, _] = Layout::horizontal([
+    let [accept_area, _, cancel_area, _] = Layout::horizontal([
         Constraint::Length(display_width(&accept) as u16),
+        Constraint::Length(1),
         Constraint::Length(display_width(&cancel) as u16),
         Constraint::Min(0),
     ])
