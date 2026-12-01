@@ -65,6 +65,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Horizontal scrollbars use thinner strokes in the editor and explorer.
 - Typing updates the display before syntax highlighting, and wrapping
   recalculates only edited lines when the viewport width stays the same.
+- Existing syntax colors remain visible while updated highlighting is prepared.
 - Hovering over the explorer divider shows a resize pointer in compatible
   terminals and a double-headed arrow on the divider in Windows Terminal.
 - Syntax highlighting recognizes more formats, including TypeScript, TOML,

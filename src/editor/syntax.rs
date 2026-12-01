@@ -119,7 +119,10 @@ impl SyntaxHighlight {
         let oversized = buffer.as_str().len() > MAX_HIGHLIGHT_BYTES;
         if let Some(changed) = buffer.take_change() {
             let changed = if oversized { 0 } else { changed };
-            self.lines.truncate(buffer.row_at(changed));
+            if oversized {
+                // Oversized files intentionally render without syntax colors.
+                self.lines.clear();
+            }
             if changed < self.next.byte {
                 let keep = self
                     .checkpoints
@@ -150,7 +153,10 @@ impl SyntaxHighlight {
                 self.checkpoints.push(self.next.clone());
             }
             let runs = highlight(line, &mut self.next);
-            if self.next.row == self.lines.len() {
+            if self.next.row < self.lines.len() {
+                // Keep existing colors visible until their replacements are ready.
+                self.lines[self.next.row] = runs;
+            } else if self.next.row == self.lines.len() {
                 self.lines.push(runs);
             }
             self.next.byte += line.len();

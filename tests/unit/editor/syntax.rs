@@ -109,7 +109,14 @@ fn invalidates_downstream_grammar_state_when_a_multiline_comment_is_edited() {
     buffer.navigate(Movement::DocumentStart, false);
     buffer.delete();
     assert!(syntax.prepare(&mut buffer, key_row + 1, Some(std::time::Duration::ZERO)));
-    assert!(syntax.line(key_row).is_empty());
+    assert_eq!(syntax.line(0)[0].foreground, [201, 201, 201]);
+    assert_eq!(syntax.line(key_row)[0].foreground, [201, 201, 201]);
     assert!(!syntax.prepare(&mut buffer, key_row + 1, None));
+    assert!(
+        !syntax
+            .line(0)
+            .iter()
+            .any(|run| run.foreground == [201, 201, 201])
+    );
     assert_eq!(syntax.line(key_row)[0].foreground, [209, 170, 250]);
 }
