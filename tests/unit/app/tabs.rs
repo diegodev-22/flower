@@ -53,9 +53,17 @@ fn closes_tabs_by_mouse_and_keyboard_and_tracks_the_current_path() -> io::Result
     hover(&mut app, &screen, background);
     let screen = render(&mut terminal, &mut app);
     let button = screen.tabs[0].close;
-    assert_eq!(
-        terminal.backend().buffer()[(button.x + 1, button.y)].symbol(),
-        "x"
+    let buffer = terminal.backend().buffer();
+    let button_background = buffer[(button.x, button.y)].bg;
+    assert_eq!(buffer[(button.x + 1, button.y)].symbol(), "×");
+    assert_ne!(button_background, buffer[(background.x, background.y)].bg);
+    assert_eq!(buffer[(button.right() - 1, button.y)].bg, button_background);
+
+    hover(&mut app, &screen, button);
+    let screen = render(&mut terminal, &mut app);
+    assert_ne!(
+        terminal.backend().buffer()[(button.x, button.y)].bg,
+        button_background
     );
     click(&mut app, &screen, button);
     assert_eq!(app.tabs.len(), 2);

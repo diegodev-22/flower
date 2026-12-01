@@ -1,16 +1,21 @@
 //! Renders the tab strip and records its mouse targets in terminal cells.
 
-use ratatui::{Frame, layout::Rect, style::Modifier};
+use ratatui::{
+    Frame,
+    layout::Rect,
+    style::{Color, Modifier},
+};
 
 use crate::{
     app::{App, file_name},
     editor::text::display_width,
 };
 
-use super::{ACCENT, BACKGROUND, BAR, Screen, TEXT, TabTarget, label, style};
+use super::{ACCENT, BACKGROUND, BAR, MUTED, Screen, TEXT, TabTarget, label, style};
 
 const CLOSE_WIDTH: u16 = 3;
 const MIN_TAB_WIDTH: u16 = 6;
+const CLOSE_BACKGROUND: Color = Color::Rgb(76, 76, 76);
 
 pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, screen: &mut Screen) {
     let Some(active) = app.active.filter(|_| area.width > 0 && area.height > 0) else {
@@ -67,7 +72,17 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, screen: &mut Sc
             let button = Rect::new(title.right(), tab.y, CLOSE_WIDTH, 1);
             if index == active || app.pointer.is_some_and(|point| tab.contains(point)) {
                 close = button;
-                label(frame, button, " x ", tab_style);
+                let button_style = if app.pointer.is_some_and(|point| button.contains(point)) {
+                    style(BACKGROUND, MUTED)
+                } else {
+                    style(TEXT, CLOSE_BACKGROUND)
+                };
+                label(
+                    frame,
+                    button,
+                    " × ",
+                    button_style.add_modifier(Modifier::BOLD),
+                );
             } else {
                 label(frame, button, "", tab_style);
             }

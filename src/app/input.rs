@@ -26,10 +26,14 @@ impl App {
             Event::Key(key) if key.kind != KeyEventKind::Release => self.key(key, screen),
             Event::Mouse(mouse) if mouse.kind == MouseEventKind::Moved => {
                 let point = Position::new(mouse.column, mouse.row);
-                let previous_tab = self.pointer.and_then(|point| screen.tab_at(point));
+                let hover_target = |point| {
+                    screen
+                        .tab_at(point)
+                        .map(|tab| (tab.index, tab.close.contains(point)))
+                };
+                let previous = self.pointer.and_then(hover_target);
                 self.pointer = Some(point);
-                let current_tab = screen.tab_at(point);
-                return previous_tab.map(|tab| tab.index) != current_tab.map(|tab| tab.index);
+                return previous != hover_target(point);
             }
             Event::Mouse(mouse) => self.mouse(mouse, screen),
             Event::Paste(text) => self.paste(&text),

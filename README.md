@@ -65,7 +65,7 @@ collapse folders, and `Enter` to open the highlighted item. In the editor, use
 the arrow keys, `Home`, `End`, `Page Up`, and `Page Down` to move the cursor.
 You can also click menu commands, files, folders, and tabs, click the editor
 to position the cursor, Shift-click to extend a selection, and scroll either
-pane with the mouse wheel. Click the `x` on the active tab or hover over another
+pane with the mouse wheel. Click the `×` on the active tab or hover over another
 tab to close it. To close every tab with the mouse, choose **File > Close All Tabs**.
 The bottom bar shows the active file's path or, with no files open, the project
 folder.
