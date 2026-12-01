@@ -118,3 +118,4 @@ status-position = { $syntax }  |  Ln { $row }, Col { $column }  |  UTF-8
 status-plain-text = Plain Text
 status-settings-saved = Settings saved.
 status-settings-not-saved = Settings applied for this session. Could not save every change: { $error }
+status-explorer-width-not-saved = Explorer width changed for this session but could not be saved: { $error }

@@ -171,6 +171,7 @@ impl App {
     /// Opens the explicit startup path or restores the last project if omitted.
     pub(crate) fn start(cwd: PathBuf, settings: Settings, path: Option<&Path>) -> Self {
         let mut app = Self::new(cwd);
+        app.explorer_width = settings.explorer_width;
         app.settings = settings;
         if let Some(path) = path {
             app.open_startup_path(path);

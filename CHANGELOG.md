@@ -41,6 +41,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   open, the languages inferred from the project root.
 - Resize the explorer by dragging its divider, and scroll horizontally when
   file or folder names are too wide.
+- Remember the explorer width between sessions.
 - Settings → Editing controls visual line wrapping, enabled by default.
   Turning it off makes long lines scroll horizontally without changing the file.
 - Select code by dragging the mouse across the editor. The selection stays

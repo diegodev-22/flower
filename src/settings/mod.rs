@@ -4,6 +4,7 @@
 //! machine-local state because an absolute path may not exist elsewhere.
 
 mod border_color;
+mod interface;
 mod workspace;
 
 use std::{
@@ -39,6 +40,7 @@ impl Default for Preferences {
 pub(crate) struct Settings {
     pub(crate) preferences: Preferences,
     saved_preferences: Preferences,
+    pub(crate) explorer_width: Option<u16>,
     config_dir: Option<PathBuf>,
     state_dir: Option<PathBuf>,
 }
@@ -80,6 +82,7 @@ impl Settings {
         Self {
             preferences,
             saved_preferences: preferences,
+            explorer_width: interface::load_explorer_width(&state_dir),
             config_dir: Some(config_dir),
             state_dir: Some(state_dir),
         }
@@ -144,6 +147,20 @@ impl Settings {
             .as_deref()
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
         workspace::save(folder, path)
+    }
+
+    /// Remembers the explorer width for the next session.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the local state directory is unavailable or the
+    /// width cannot be stored. This does not affect the current layout.
+    pub(crate) fn remember_explorer_width(&self, width: u16) -> io::Result<()> {
+        let folder = self
+            .state_dir
+            .as_deref()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        interface::save_explorer_width(folder, width)
     }
 }
 

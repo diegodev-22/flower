@@ -3,6 +3,7 @@
 use crossterm::event::{KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 
+use crate::i18n::Message;
 use crate::ui::{Axis, Screen, ScrollTarget, clamp_explorer_width};
 
 use super::{App, Focus, Overlay, shortcut_count};
@@ -32,7 +33,7 @@ impl Pane {
 #[derive(Clone, Copy)]
 pub(super) enum ScrollDrag {
     Bar { pane: Pane, axis: Axis, offset: u16 },
-    Divider { offset: i32 },
+    Divider { offset: i32, resized: bool },
 }
 
 impl App {
@@ -75,7 +76,10 @@ impl App {
                 self.scroll_drag = None;
                 if matches!(self.overlay, Overlay::None) && screen.pane_divider.contains(point) {
                     let offset = i32::from(point.x) - i32::from(screen.editor.x);
-                    self.scroll_drag = Some(ScrollDrag::Divider { offset });
+                    self.scroll_drag = Some(ScrollDrag::Divider {
+                        offset,
+                        resized: false,
+                    });
                     return true;
                 }
                 let Some(pane) = self.scroll_pane_at(point, screen) else {
@@ -104,11 +108,15 @@ impl App {
                 Some(ScrollDrag::Bar { pane, axis, offset }) => {
                     self.scroll_thumb(pane, pane.scrollbar(axis, screen), point, offset, screen);
                 }
-                Some(ScrollDrag::Divider { offset }) => {
+                Some(ScrollDrag::Divider { offset, .. }) => {
                     let width = i32::from(point.x) - i32::from(screen.explorer.x) - offset;
                     let available = screen.editor.right() - screen.explorer.x;
                     if !screen.pane_divider.is_empty() {
                         self.explorer_width = Some(clamp_explorer_width(width, available));
+                        self.scroll_drag = Some(ScrollDrag::Divider {
+                            offset,
+                            resized: true,
+                        });
                         if let Some(tab) = self.active_tab_mut() {
                             tab.reveal_cursor = true;
                         }
@@ -116,7 +124,18 @@ impl App {
                 }
                 None => return false,
             },
-            MouseEventKind::Up(MouseButton::Left) => return self.scroll_drag.take().is_some(),
+            MouseEventKind::Up(MouseButton::Left) => {
+                let Some(drag) = self.scroll_drag.take() else {
+                    return false;
+                };
+                if matches!(drag, ScrollDrag::Divider { resized: true, .. })
+                    && let Some(width) = self.explorer_width
+                    && let Err(error) = self.settings.remember_explorer_width(width)
+                {
+                    self.status = Some(Message::error("status-explorer-width-not-saved", error));
+                }
+                return true;
+            }
             MouseEventKind::ScrollUp
             | MouseEventKind::ScrollDown
             | MouseEventKind::ScrollLeft

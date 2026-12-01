@@ -121,9 +121,11 @@ fn scrollbars_drag_independently_in_editor_explorer_and_shortcuts() -> io::Resul
 fn explorer_horizontal_bar_tracks_long_names_and_resizing() -> io::Result<()> {
     let fixture = tempfile::tempdir()?;
     let project = fixture.path().join("project");
+    let config = fixture.path().join("config");
+    let state = fixture.path().join("state");
     fs::create_dir_all(project.join("a-very-long-directory-name-ending-in-target"))?;
-    let settings = Settings::at(fixture.path().join("config"), fixture.path().join("state"));
-    let mut app = App::start(project.clone(), settings, Some(&project));
+    let settings = || Settings::at(config.clone(), state.clone());
+    let mut app = App::start(project.clone(), settings(), Some(&project));
     let mut terminal = Terminal::new(TestBackend::new(100, 20)).expect("test backend initializes");
     let screen = render(&mut terminal, &mut app);
     assert!(!screen_contains(&terminal, "ending-in-target"));
@@ -214,6 +216,14 @@ fn explorer_horizontal_bar_tracks_long_names_and_resizing() -> io::Result<()> {
         &terminal,
         "a-very-long-directory-name-ending-in-target"
     ));
+    assert_eq!(
+        fs::read_to_string(state.join("explorer-width"))?,
+        format!("{}\n", resized.explorer.width)
+    );
+
+    let mut reopened = App::start(project.clone(), settings(), Some(&project));
+    let restored = render(&mut terminal, &mut reopened);
+    assert_eq!(restored.explorer.width, resized.explorer.width);
     Ok(())
 }
 

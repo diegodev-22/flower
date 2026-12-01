@@ -118,3 +118,4 @@ status-position = { $syntax }  |  Lín. { $row }, col. { $column }  |  UTF-8
 status-plain-text = Texto plano
 status-settings-saved = Se guardó la configuración.
 status-settings-not-saved = Se aplicó la configuración para esta sesión. No se pudieron guardar todos los cambios: { $error }
+status-explorer-width-not-saved = El ancho del explorador se aplicó en esta sesión, pero no se pudo guardar: { $error }
