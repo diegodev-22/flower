@@ -1,9 +1,13 @@
-//! Verifies wheel and thumb movement through the rendered scrollbar targets.
+//! Verifies scrollbar interaction and wrapped editor rows through the workbench.
 
 use std::{fs, io};
 
 use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
-use ratatui::{Terminal, backend::TestBackend, layout::Position};
+use ratatui::{
+    Terminal,
+    backend::{Backend, TestBackend},
+    layout::Position,
+};
 
 use crate::{app::shortcut_count, ui::ScrollTarget};
 
@@ -133,6 +137,9 @@ fn explorer_horizontal_bar_tracks_long_names_and_resizing() -> io::Result<()> {
     let screen = render(&mut terminal, &mut app);
     let bar = screen.explorer_horizontal;
     assert!(!bar.thumb.is_empty());
+    let buffer = terminal.backend().buffer();
+    assert_eq!(buffer[(bar.thumb.x, bar.thumb.y)].symbol(), "━");
+    assert_eq!(buffer[(bar.track.right() - 1, bar.track.y)].symbol(), "─");
     mouse(
         &mut app,
         &screen,
@@ -156,6 +163,30 @@ fn explorer_horizontal_bar_tracks_long_names_and_resizing() -> io::Result<()> {
     assert!(screen_contains(&terminal, "ending-in-target"));
 
     let divider = screen.pane_divider.as_position();
+    let first = Position::new(divider.x, divider.y + 1);
+    mouse(&mut app, &screen, MouseEventKind::Moved, first);
+    let screen = render(&mut terminal, &mut app);
+    assert!(screen.resize_pointer);
+    assert_eq!(
+        terminal.backend().buffer()[(first.x, first.y)].symbol(),
+        "↔"
+    );
+    let next = Position::new(first.x, first.y + 1);
+    mouse(&mut app, &screen, MouseEventKind::Moved, next);
+    let screen = render(&mut terminal, &mut app);
+    let buffer = terminal.backend().buffer();
+    assert_ne!(buffer[(first.x, first.y)].symbol(), "↔");
+    assert_eq!(buffer[(next.x, next.y)].symbol(), "↔");
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Moved,
+        Position::new(next.x - 1, next.y),
+    );
+    let screen = render(&mut terminal, &mut app);
+    assert!(!screen.resize_pointer);
+    assert_ne!(terminal.backend().buffer()[(next.x, next.y)].symbol(), "↔");
+
     mouse(
         &mut app,
         &screen,
@@ -191,7 +222,7 @@ fn wraps_visually_and_persists_turning_wrap_off() -> io::Result<()> {
     let fixture = tempfile::tempdir()?;
     let cwd = fixture.path();
     let path = cwd.join("long.txt");
-    let source = format!("{}tail\r\nsecond line", "a".repeat(62));
+    let source = format!("    {}tail\r\nsecond line", "a".repeat(62));
     fs::write(&path, &source)?;
     let settings = || Settings::at(cwd.join("config"), cwd.join("state"));
     let mut app = App::start(cwd.to_path_buf(), settings(), Some(&path));
@@ -201,13 +232,24 @@ fn wraps_visually_and_persists_turning_wrap_off() -> io::Result<()> {
     assert!(screen_contains(&terminal, "tail"));
     assert_eq!(
         app.active_tab().expect("file is open").viewport.row_count,
-        3
+        4
     );
+    let (x, y) = (screen.editor_text.x, screen.editor_text.y);
+    let buffer = terminal.backend().buffer();
+    assert_eq!(buffer[(x + 4, y)].symbol(), "a");
+    assert_eq!(buffer[(x + 3, y + 1)].symbol(), " ");
+    assert_eq!(buffer[(x + 4, y + 1)].symbol(), "a");
+    assert_eq!(buffer[(x + 4, y + 2)].symbol(), "a");
     key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
     let tab = app.active_tab().expect("file is open");
     assert_eq!(
         tab.document.buffer.position(),
         (0, usize::from(screen.editor_text.width))
+    );
+    render(&mut terminal, &mut app);
+    assert_eq!(
+        terminal.backend_mut().get_cursor_position(),
+        Ok(Position::new(x + 4, y + 1))
     );
 
     for code in [KeyCode::F(10), KeyCode::Right, KeyCode::Up, KeyCode::Enter] {
@@ -271,11 +313,15 @@ fn wrapped_rows_keep_wide_characters_and_mouse_coordinates_aligned() -> io::Resu
     fs::write(&path, "short")?;
     app.open_startup_path(&path);
     let width = usize::from(render(&mut terminal, &mut app).editor_text.width);
-    fs::write(&path, format!("{}雪Z\r\nnext", "a".repeat(width - 1)))?;
+    fs::write(&path, format!("\t  {}雪Z\r\nnext", "a".repeat(width - 7)))?;
     app.refresh();
 
     let screen = render(&mut terminal, &mut app);
-    let point = Position::new(screen.editor_text.x, screen.editor_text.y + 1);
+    let point = Position::new(screen.editor_text.x + 6, screen.editor_text.y + 1);
+    assert_eq!(
+        terminal.backend().buffer()[(point.x - 1, point.y)].symbol(),
+        " "
+    );
     assert_eq!(
         terminal.backend().buffer()[(point.x, point.y)].symbol(),
         "雪"
@@ -288,10 +334,12 @@ fn wrapped_rows_keep_wide_characters_and_mouse_coordinates_aligned() -> io::Resu
         &mut app,
         &screen,
         MouseEventKind::Down(MouseButton::Left),
-        point,
+        Position::new(point.x - 4, point.y),
     );
     let buffer = &app.active_tab().expect("file is open").document.buffer;
     assert_eq!(buffer.position(), (0, width - 1));
+    render(&mut terminal, &mut app);
+    assert_eq!(terminal.backend_mut().get_cursor_position(), Ok(point));
     key(&mut app, &screen, KeyCode::Right, KeyModifiers::SHIFT);
     let buffer = &app.active_tab().expect("file is open").document.buffer;
     assert_eq!(buffer.selected_text(), Some("雪"));

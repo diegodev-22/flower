@@ -58,7 +58,15 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - The Settings menu uses the same compact row spacing as the File menu.
 - Editor and explorer scrollbars hide while navigating with the keyboard
   and reappear when the mouse moves over the pane.
+- Horizontal scrollbars use thinner strokes in the editor and explorer.
+- Hovering over the explorer divider shows a resize pointer in compatible
+  terminals and a double-headed arrow on the divider in Windows Terminal.
 - Syntax highlighting recognizes more formats, including TypeScript, TOML,
   and Dockerfiles, and detects scripts from recognized first lines.
+
+### Fixed
+
+- Wrapped lines keep the original line's indentation for their continuations
+  without adding spaces to the document.
 
 [Unreleased]: https://github.com/diegodev-22/noria/compare/main...develop

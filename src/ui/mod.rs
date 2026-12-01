@@ -60,6 +60,7 @@ pub(crate) struct Screen {
     pub(crate) editor_horizontal: ScrollTarget,
     pub(crate) editor_left_limit: usize,
     pub(crate) pane_divider: Rect,
+    pub(crate) resize_pointer: bool,
     pub(crate) tabs: Vec<TabTarget>,
     pub(crate) menu_rows: Vec<(MenuItem, Rect)>,
     pub(crate) general_fields: Vec<GeneralTarget>,
@@ -93,7 +94,9 @@ impl Screen {
 }
 
 /// Draws the workbench, then layers the current menu or dialog above it.
-pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
+///
+/// Set `show_divider_hint` when the terminal cannot show a native resize pointer.
+pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool) -> Screen {
     let bounds = frame.area();
     let language = app.language();
     let border = border_color(app.settings.preferences.border_color);
@@ -133,21 +136,23 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
     menus::bar(frame, header, language, &app.overlay, &mut screen);
     draw_explorer(frame, app, &mut screen);
     draw_editor(frame, app, &mut screen);
-    if matches!(app.overlay, Overlay::None)
-        && app
-            .pointer
-            .is_some_and(|point| screen.pane_divider.contains(point))
-    {
+    if let Some(point) = app.divider_pointer(screen.pane_divider) {
+        screen.resize_pointer = true;
+        let highlight = Style::new()
+            .fg(border)
+            .add_modifier(Modifier::BOLD)
+            .remove_modifier(Modifier::DIM);
         // Emphasize the shared edge without adding another column to either panel.
         for y in workbench.y + 1..workbench.bottom().saturating_sub(1) {
             for x in screen.pane_divider.left()..screen.pane_divider.right() {
-                frame.buffer_mut()[(x, y)].set_style(
-                    Style::new()
-                        .fg(border)
-                        .add_modifier(Modifier::BOLD)
-                        .remove_modifier(Modifier::DIM),
-                );
+                frame.buffer_mut()[(x, y)].set_style(highlight);
             }
+        }
+        if show_divider_hint {
+            // Windows Terminal does not support changing the native pointer via OSC 22.
+            frame.buffer_mut()[(point.x, point.y)]
+                .set_symbol("↔")
+                .set_style(highlight);
         }
     }
     status::draw(frame, app, footer);
@@ -482,6 +487,9 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
             let number = format!("{:>width$}  ", visual.line + 1, width = usize::from(digits));
             label(frame, number_area, &number, number_style);
         }
+        let indent = visual.indent as u16;
+        area.x += indent;
+        area.width -= indent;
         if visual.continues {
             area.width = area
                 .width

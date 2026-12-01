@@ -4,7 +4,7 @@
 //! a later setup step, input read, or render fails.
 
 use std::{
-    io::{self, Stdout},
+    io::{self, Stdout, Write},
     time::{Duration, Instant},
 };
 
@@ -28,13 +28,21 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 /// Runs the editor in a real terminal and restores the shell before returning.
 pub(crate) fn run(app: &mut App) -> io::Result<()> {
     let mut stdout = io::stdout();
-    let mut session = Session::default();
+    let mut session = Session {
+        // Older Ghostty releases need the explicit default shape to reset it.
+        pointer_reset: match std::env::var("TERM").as_deref() {
+            Ok("xterm-ghostty") => Some("\x1b]22;default\x1b\\"),
+            Ok("xterm-kitty" | "foot" | "foot-extra") => Some("\x1b]22;\x1b\\"),
+            _ => None,
+        },
+        ..Session::default()
+    };
     session.enter(&mut stdout)?;
-    let result = drive(app, stdout);
+    let result = drive(app, stdout, &mut session);
     result.and(session.restore())
 }
 
-fn drive(app: &mut App, stdout: Stdout) -> io::Result<()> {
+fn drive(app: &mut App, stdout: Stdout, session: &mut Session) -> io::Result<()> {
     let mut terminal = Terminal::new(CrosstermBackend::new(stdout))?;
     let mut next_refresh = Instant::now() + REFRESH_INTERVAL;
     let mut screen = ui::Screen::default();
@@ -46,7 +54,9 @@ fn drive(app: &mut App, stdout: Stdout) -> io::Result<()> {
             redraw = true;
         }
         if redraw {
-            terminal.draw(|frame| screen = ui::draw(frame, app))?;
+            terminal
+                .draw(|frame| screen = ui::draw(frame, app, session.pointer_reset.is_none()))?;
+            session.set_resize_pointer(terminal.backend_mut(), screen.resize_pointer)?;
             redraw = false;
         }
         if event::poll(next_refresh.saturating_duration_since(Instant::now()))? {
@@ -62,6 +72,8 @@ struct Session {
     mouse: bool,
     raw: bool,
     focus: bool,
+    pointer_reset: Option<&'static str>,
+    resize_pointer: bool,
     #[cfg(not(windows))]
     paste: bool,
 }
@@ -91,10 +103,28 @@ impl Session {
         Ok(())
     }
 
+    /// Sends OSC 22 only when a compatible terminal needs a different pointer.
+    fn set_resize_pointer(&mut self, output: &mut impl Write, resize: bool) -> io::Result<()> {
+        let Some(reset) = self.pointer_reset.filter(|_| self.resize_pointer != resize) else {
+            return Ok(());
+        };
+        let sequence = if resize {
+            "\x1b]22;ew-resize\x1b\\"
+        } else {
+            reset
+        };
+        // Record the change before enabling it so a failed write still triggers cleanup.
+        self.resize_pointer |= resize;
+        output.write_all(sequence.as_bytes())?;
+        output.flush()?;
+        self.resize_pointer = resize;
+        Ok(())
+    }
+
     /// Attempts every cleanup step, returning the first error if any fail.
     fn restore(&mut self) -> io::Result<()> {
         let mut stdout = io::stdout();
-        let mut result = Ok(());
+        let mut result = self.set_resize_pointer(&mut stdout, false);
         #[cfg(not(windows))]
         if std::mem::take(&mut self.paste) {
             result = result.and(execute!(stdout, DisableBracketedPaste));

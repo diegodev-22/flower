@@ -285,7 +285,7 @@ fn active_selection(app: &App) -> Option<&str> {
 fn render(terminal: &mut Terminal<TestBackend>, app: &mut App) -> Screen {
     let mut screen = Screen::default();
     terminal
-        .draw(|frame| screen = ui::draw(frame, app))
+        .draw(|frame| screen = ui::draw(frame, app, true))
         .expect("test backend renders");
     screen
 }

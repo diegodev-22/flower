@@ -1,7 +1,8 @@
 //! Maps display rows to logical lines without modifying document bytes.
 //!
 //! Wrap boundaries preserve graphemes and use the original logical tab stops,
-//! so cursor movement, mouse input, highlighting, and rendering agree.
+//! so cursor movement, mouse input, highlighting, and rendering agree. Wrapped
+//! continuations can add visual padding to match the logical line's indentation.
 
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -14,14 +15,18 @@ pub(crate) struct VisualRow {
     pub(crate) start: usize,
     pub(crate) end: usize,
     pub(crate) byte_start: usize,
+    /// Virtual cells before the first grapheme on a continuation.
+    pub(crate) indent: usize,
     pub(crate) continues: bool,
 }
 
 impl VisualRow {
-    /// Converts a display offset to a column inside this row.
+    /// Maps a screen column within the text area to a logical column in this row.
+    ///
+    /// The virtual indent maps to the first grapheme of the continuation.
     pub(crate) fn column(self, offset: usize) -> usize {
         self.start
-            .saturating_add(offset)
+            .saturating_add(offset.saturating_sub(self.indent))
             .min(self.end - usize::from(self.continues))
     }
 }
@@ -41,6 +46,7 @@ struct WrapBreak {
     line: usize,
     column: usize,
     byte: usize,
+    indent: usize,
 }
 
 impl Viewport {
@@ -78,6 +84,7 @@ impl Viewport {
             line: index - count,
             start: start.map_or(0, |entry| entry.column),
             byte_start: start.map_or(0, |entry| entry.byte),
+            indent: start.map_or(0, |entry| entry.indent),
             end: end.map_or(usize::MAX, |entry| entry.column),
             continues: end.is_some(),
         }
@@ -91,7 +98,8 @@ impl Viewport {
         let start = self.breaks[..count]
             .last()
             .filter(|entry| entry.line == line);
-        (line + count, column - start.map_or(0, |entry| entry.column))
+        let screen_column = start.map_or(column, |entry| column - entry.column + entry.indent);
+        (line + count, screen_column)
     }
 
     pub(crate) fn is_wrapped(&self) -> bool {
@@ -99,30 +107,43 @@ impl Viewport {
     }
 
     fn wrap_line(&mut self, line: usize, text: &str, width: usize) {
+        let unindented = text.trim_start_matches([' ', '\t']);
+        let indent = display_width(&text[..text.len() - unindented.len()]);
+        // Leave room for a wide character and avoid padding whitespace-only lines.
+        let indent = if unindented.is_empty() || indent > width.saturating_sub(2) {
+            0
+        } else {
+            indent
+        };
         if single_cell_ascii(text) {
-            for start in (width..text.len()).step_by(width) {
-                self.push_break(line, start, start);
+            for start in (width..text.len()).step_by(width - indent) {
+                self.push_break(line, start, start, indent);
             }
         } else {
             let mut start = 0;
             let mut end = 0;
+            let mut capacity = width;
             for (byte, grapheme) in text.grapheme_indices(true) {
                 let cells = grapheme_width(grapheme, end);
-                if end > start && end - start + cells > width {
+                if end > start && end - start + cells > capacity {
+                    // A tab can need more cells than fit after the padding.
+                    let row_indent = if cells > width - indent { 0 } else { indent };
                     start = end;
-                    self.push_break(line, start, byte);
+                    capacity = width - row_indent;
+                    self.push_break(line, start, byte, row_indent);
                 }
                 end += cells;
             }
         }
     }
 
-    fn push_break(&mut self, line: usize, column: usize, byte: usize) {
+    fn push_break(&mut self, line: usize, column: usize, byte: usize, indent: usize) {
         self.breaks.push(WrapBreak {
             row: line + self.breaks.len() + 1,
             line,
             column,
             byte,
+            indent,
         });
     }
 }

@@ -36,6 +36,21 @@ pub(super) enum ScrollDrag {
 }
 
 impl App {
+    /// Locates the resize indicator while hovering or dragging the divider.
+    pub(crate) fn divider_pointer(&self, divider: Rect) -> Option<Position> {
+        if divider.is_empty() || !matches!(self.overlay, Overlay::None) {
+            return None;
+        }
+        let point = self.pointer?;
+        if matches!(self.scroll_drag, Some(ScrollDrag::Divider { .. })) {
+            return Some(Position::new(
+                point.x.clamp(divider.left(), divider.right() - 1),
+                point.y.clamp(divider.top(), divider.bottom() - 1),
+            ));
+        }
+        divider.contains(point).then_some(point)
+    }
+
     /// Keeps a pane's bars visible only while hovered or while dragging one of them.
     pub(crate) fn show_scrollbars(&self, focus: Focus, area: Rect) -> bool {
         let pane = match focus {

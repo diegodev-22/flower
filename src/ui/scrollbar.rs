@@ -4,7 +4,7 @@ use ratatui::{
     Frame,
     layout::{Position, Rect},
     style::Style,
-    symbols::scrollbar::{DOUBLE_HORIZONTAL, DOUBLE_VERTICAL},
+    symbols::scrollbar::DOUBLE_VERTICAL,
 };
 
 /// Selects the terminal coordinate and extent along a scrollbar.
@@ -38,7 +38,7 @@ impl Axis {
     }
 }
 
-/// The rendered scrollbar and its scroll range in document rows.
+/// The rendered scrollbar and its scroll range along the selected axis.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ScrollTarget {
     pub(crate) track: Rect,
@@ -72,21 +72,22 @@ pub(super) fn draw(
     track_style: Style,
 ) -> ScrollTarget {
     let extent = usize::from(axis.extent(track));
-    // Leave at least one cell of travel even when only one row is hidden.
+    // Leave at least one cell of travel even when only one row or column is hidden.
     let size = scale(extent, extent, extent + last).clamp(1, extent - 1);
     let offset = scale(origin.min(last), extent - size, last) as u16;
     let thumb = axis.segment(track, offset, size as u16);
-    let symbols = match axis {
-        Axis::Vertical => DOUBLE_VERTICAL,
-        Axis::Horizontal => DOUBLE_HORIZONTAL,
+    let (thumb_symbol, track_symbol) = match axis {
+        Axis::Vertical => (DOUBLE_VERTICAL.thumb, DOUBLE_VERTICAL.track),
+        // A centered stroke looks thin without reducing the mouse target.
+        Axis::Horizontal => ("━", "─"),
     };
     for offset in 0..extent as u16 {
         let point = axis.segment(track, offset, 1).as_position();
         let cell = &mut frame.buffer_mut()[(point.x, point.y)];
         if thumb.contains(point) {
-            cell.set_symbol(symbols.thumb).set_style(thumb_style);
+            cell.set_symbol(thumb_symbol).set_style(thumb_style);
         } else {
-            cell.set_symbol(symbols.track).set_style(track_style);
+            cell.set_symbol(track_symbol).set_style(track_style);
         }
     }
     ScrollTarget {
