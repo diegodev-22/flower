@@ -9,7 +9,7 @@ use std::ops::Range;
 use ratatui::{
     Frame,
     layout::Rect,
-    style::Color,
+    style::{Color, Style},
     text::{Line, Span},
     widgets::Paragraph,
 };
@@ -31,7 +31,7 @@ pub(super) struct TextLine<'a> {
     pub(super) selection: Option<&'a Range<usize>>,
     pub(super) syntax: &'a [SyntaxRun],
     pub(super) left: usize,
-    pub(super) background: Color,
+    pub(super) base: Style,
 }
 
 impl TextLine<'_> {
@@ -48,16 +48,18 @@ impl TextLine<'_> {
         let mut syntax = self.syntax.iter().peekable();
         for (offset, symbol) in visible_graphemes(self.text, self.left, width) {
             while syntax.next_if(|run| run.end <= offset).is_some() {}
-            let foreground = syntax.peek().map_or(TEXT, |run| {
+            let foreground = syntax.peek().map(|run| {
                 let [r, g, b] = run.foreground;
                 Color::Rgb(r, g, b)
             });
-            let background = if is_selected(offset) {
-                SELECTION_BG
+            let cell_style = if is_selected(offset) {
+                style(foreground.unwrap_or(TEXT), SELECTION_BG)
+            } else if let Some(color) = foreground {
+                self.base.fg(color)
             } else {
-                self.background
+                self.base
             };
-            append(&mut spans, &symbol, foreground, background);
+            append(&mut spans, &symbol, cell_style);
         }
         if self.has_ending && is_selected(self.text.len()) {
             // A line ending occupies no cells; paint one cell to make selected
@@ -67,18 +69,14 @@ impl TextLine<'_> {
                 .checked_sub(self.left)
                 .is_some_and(|column| column < width)
             {
-                append(&mut spans, " ", TEXT, SELECTION_BG);
+                append(&mut spans, " ", style(TEXT, SELECTION_BG));
             }
         }
-        frame.render_widget(
-            Paragraph::new(Line::from(spans)).style(style(TEXT, self.background)),
-            area,
-        );
+        frame.render_widget(Paragraph::new(Line::from(spans)).style(self.base), area);
     }
 }
 
-fn append(spans: &mut Vec<Span<'static>>, text: &str, foreground: Color, background: Color) {
-    let style = style(foreground, background);
+fn append(spans: &mut Vec<Span<'static>>, text: &str, style: Style) {
     if let Some(last) = spans.last_mut().filter(|last| last.style == style) {
         last.content.to_mut().push_str(text);
     } else {

@@ -16,7 +16,7 @@ use std::{
 
 fn main() -> ExitCode {
     let settings = settings::Settings::load();
-    let language = settings.language;
+    let language = settings.preferences.language;
     let mut args = env::args_os().skip(1);
     let path = args.next();
     if path
@@ -48,7 +48,11 @@ fn main() -> ExitCode {
 fn run(path: Option<PathBuf>, settings: settings::Settings) -> io::Result<()> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err(io::Error::other(
-            settings.language.text("cli-interactive").into_owned(),
+            settings
+                .preferences
+                .language
+                .text("cli-interactive")
+                .into_owned(),
         ));
     }
     let mut app = app::App::start(env::current_dir()?, settings, path.as_deref());

@@ -1,5 +1,7 @@
 //! Exercises commands through the same input and layout used by the terminal.
 
+#[path = "app/general.rs"]
+mod general;
 #[path = "app/tabs.rs"]
 mod tabs;
 #[path = "app/workspace.rs"]
@@ -197,12 +199,10 @@ fn settings_change_and_save_the_language_and_show_localized_shortcuts() -> io::R
     }
     assert!(matches!(
         app.overlay,
-        Overlay::General {
-            language: Language::English
-        }
+        Overlay::General(ref general) if general.preferences.language == Language::English
     ));
     let screen = render(&mut terminal, &mut app);
-    key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Right, KeyModifiers::NONE);
     key(&mut app, &screen, KeyCode::Esc, KeyModifiers::NONE);
     assert_eq!(app.language(), Language::English);
     assert!(!language_file.exists());
@@ -212,13 +212,13 @@ fn settings_change_and_save_the_language_and_show_localized_shortcuts() -> io::R
     let screen = render(&mut terminal, &mut app);
     click(&mut app, &screen, screen.menu_rows[0].1);
     let screen = render(&mut terminal, &mut app);
-    click(&mut app, &screen, screen.language_rows[1].1);
+    click(&mut app, &screen, screen.general_fields[0].next);
     click(&mut app, &screen, screen.accept);
     assert_eq!(app.language(), Language::Spanish);
-    assert_eq!(settings().language, Language::Spanish);
+    assert_eq!(settings().preferences.language, Language::Spanish);
     let screen = render(&mut terminal, &mut app);
     assert!(screen_contains(&terminal, "Archivo  Configuración"));
-    assert!(screen_contains(&terminal, "Se guardó el idioma"));
+    assert!(screen_contains(&terminal, "Se guardó la configuración"));
 
     for code in [
         KeyCode::F(10),
@@ -242,17 +242,15 @@ fn settings_change_and_save_the_language_and_show_localized_shortcuts() -> io::R
     key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
     assert!(matches!(
         app.overlay,
-        Overlay::General {
-            language: Language::Spanish
-        }
+        Overlay::General(ref general) if general.preferences.language == Language::Spanish
     ));
-    key(&mut app, &screen, KeyCode::Up, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Left, KeyModifiers::NONE);
     key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
     assert_eq!(app.language(), Language::English);
     assert_eq!(fs::read_to_string(&language_file)?.trim(), "en-US");
 
     fs::write(&language_file, "unsupported")?;
-    assert_eq!(settings().language, Language::English);
+    assert_eq!(settings().preferences.language, Language::English);
     Ok(())
 }
 

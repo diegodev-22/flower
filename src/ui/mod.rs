@@ -3,6 +3,7 @@
 //! Layout and input share the same rectangles, including when terminals are
 //! resized or the explorer, tab strip, and editor are scrolled.
 
+mod general;
 mod menus;
 mod status;
 mod tabs;
@@ -16,20 +17,24 @@ use ratatui::{
 };
 
 use crate::{
-    app::{App, Command, DiscardAction, Focus, Menu, MenuItem, Overlay, file_name, reveal},
+    app::{
+        App, Command, DiscardAction, Focus, GeneralField, Menu, MenuItem, Overlay, file_name,
+        reveal,
+    },
     editor::text::{clip_line, display_width},
-    i18n::{Language, Message},
+    i18n::Message,
+    settings::BorderColor,
 };
 use text::TextLine;
 
-// Use neutral grays to distinguish surfaces while keeping the editor black.
-// Focus and selection in the workbench chrome use contrast.
-const BACKGROUND: Color = Color::Rgb(0, 0, 0);
+// Use the terminal's default colors on the workbench, including its background
+// images or transparency. Popups and selected controls supply their own colors.
+const TERMINAL_STYLE: Style = Style::new().fg(Color::Reset).bg(Color::Reset);
+const INK: Color = Color::Rgb(0, 0, 0);
 const PANE: Color = Color::Rgb(14, 14, 14);
 const BAR: Color = Color::Rgb(28, 28, 28);
 const TEXT: Color = Color::Rgb(232, 232, 232);
 const MUTED: Color = Color::Rgb(170, 170, 170);
-const BORDER: Color = Color::Rgb(100, 100, 100);
 const ACCENT: Color = Color::Rgb(218, 218, 218);
 const WARNING: Color = Color::Rgb(245, 192, 101);
 
@@ -43,7 +48,7 @@ pub(crate) struct Screen {
     pub(crate) editor_text: Rect,
     pub(crate) tabs: Vec<TabTarget>,
     pub(crate) menu_rows: Vec<(MenuItem, Rect)>,
-    pub(crate) language_rows: Vec<(Language, Rect)>,
+    pub(crate) general_fields: Vec<GeneralTarget>,
     pub(crate) shortcut_rows: Rect,
     pub(crate) path_input: Rect,
     pub(crate) accept: Rect,
@@ -57,6 +62,14 @@ pub(crate) struct TabTarget {
     pub(crate) close: Rect,
 }
 
+/// The regions that focus and change an editable General setting.
+pub(crate) struct GeneralTarget {
+    pub(crate) field: GeneralField,
+    pub(crate) area: Rect,
+    pub(crate) previous: Rect,
+    pub(crate) next: Rect,
+}
+
 impl Screen {
     pub(crate) fn tab_at(&self, point: Position) -> Option<&TabTarget> {
         self.tabs.iter().find(|tab| tab.area.contains(point))
@@ -67,7 +80,7 @@ impl Screen {
 pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
     let bounds = frame.area();
     let language = app.language();
-    frame.render_widget(Block::default().style(style(TEXT, BACKGROUND)), bounds);
+    frame.render_widget(Block::default().style(TERMINAL_STYLE), bounds);
     let [header, workbench, footer] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(0),
@@ -97,9 +110,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
         Overlay::Menu { menu, selected } => {
             menus::dropdown(frame, *menu, *selected, language, &mut screen)
         }
-        Overlay::General { language: selected } => {
-            menus::general(frame, language, *selected, &mut screen)
-        }
+        Overlay::General(general) => general::draw(frame, language, general, &mut screen),
         Overlay::Shortcuts { top } => menus::shortcut_list(frame, language, top, &mut screen),
         Overlay::OpenPath {
             command,
@@ -129,7 +140,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App) -> Screen {
                     selection: input.selection().as_ref(),
                     syntax: &[],
                     left: *left,
-                    background: BAR,
+                    base: style(TEXT, BAR),
                 }
                 .draw(frame, screen.path_input);
                 frame.set_cursor_position((
@@ -184,7 +195,8 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let focused = app.focus == Focus::Explorer;
     let language = app.language();
     let title = format!(" {} ", language.text("explorer-title"));
-    let block = pane(&title, focused, PANE);
+    let border = workbench_border(app.settings.preferences.border_color, focused);
+    let block = pane(&title, border, TERMINAL_STYLE);
     let inner = block.inner(screen.explorer);
     frame.render_widget(block, screen.explorer);
     screen.explorer_rows = Rect::new(
@@ -198,13 +210,13 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
             frame,
             row(inner, 0),
             &language.text("explorer-no-folder"),
-            style(MUTED, PANE),
+            TERMINAL_STYLE.add_modifier(Modifier::DIM),
         );
         label(
             frame,
             row(inner, 1),
             &language.text("explorer-open-hint"),
-            style(MUTED, PANE),
+            TERMINAL_STYLE.add_modifier(Modifier::DIM),
         );
         return;
     };
@@ -214,7 +226,7 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         frame,
         row(inner, 0),
         &title,
-        style(ACCENT, BAR).add_modifier(Modifier::BOLD),
+        TERMINAL_STYLE.add_modifier(Modifier::BOLD),
     );
     let area = screen.explorer_rows;
     let height = usize::from(area.height);
@@ -224,7 +236,7 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
             frame,
             row(area, 0),
             &language.text("explorer-empty"),
-            style(MUTED, PANE),
+            TERMINAL_STYLE.add_modifier(Modifier::DIM),
         );
         return;
     }
@@ -236,11 +248,12 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         .enumerate()
     {
         let selected = explorer.top + line == explorer.selected;
-        let color = if entry.directory { ACCENT } else { TEXT };
         let row_style = if selected && focused {
-            style(BACKGROUND, ACCENT)
+            style(INK, ACCENT)
+        } else if entry.directory {
+            TERMINAL_STYLE.add_modifier(Modifier::BOLD)
         } else {
-            style(color, PANE)
+            TERMINAL_STYLE
         };
         let indent = " ".repeat(
             entry
@@ -262,7 +275,8 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let focused = app.focus == Focus::Editor;
     let language = app.language();
     let title = format!(" {} ", language.text("editor-title"));
-    let block = pane(&title, focused, BACKGROUND);
+    let border = workbench_border(app.settings.preferences.border_color, focused);
+    let block = pane(&title, border, TERMINAL_STYLE);
     let inner = block.inner(screen.editor);
     frame.render_widget(block, screen.editor);
     tabs::draw(frame, app, row(inner, 0), screen);
@@ -273,13 +287,13 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
             frame,
             row(inner, 2),
             &language.text("editor-empty"),
-            style(TEXT, BACKGROUND),
+            TERMINAL_STYLE,
         );
         label(
             frame,
             row(inner, 3),
             &language.text("editor-open-hint"),
-            style(MUTED, BACKGROUND),
+            TERMINAL_STYLE.add_modifier(Modifier::DIM),
         );
         return;
     };
@@ -309,15 +323,14 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     for (index, (start, line)) in buffer.lines().skip(tab.top).take(height).enumerate() {
         let row_index = tab.top + index;
         let active_row = focused && cursor_row == row_index;
-        let background = if active_row { PANE } else { BACKGROUND };
+        let number_style = TERMINAL_STYLE.add_modifier(if active_row {
+            Modifier::BOLD
+        } else {
+            Modifier::DIM
+        });
         let number_area = Rect::new(inner.x, text_area.y + index as u16, gutter, 1);
         let number = format!("{:>width$}  ", row_index + 1, width = usize::from(digits));
-        label(
-            frame,
-            number_area,
-            &number,
-            style(if active_row { ACCENT } else { MUTED }, background),
-        );
+        label(frame, number_area, &number, number_style);
         TextLine {
             text: line,
             start,
@@ -325,7 +338,7 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
             selection: selection.as_ref(),
             syntax: syntax.map_or(&[], |syntax| syntax.line(row_index)),
             left: tab.left,
-            background,
+            base: TERMINAL_STYLE,
         }
         .draw(frame, row(text_area, index as u16));
     }
@@ -352,7 +365,7 @@ fn dialog(frame: &mut Frame<'_>, bounds: Rect, size: (u16, u16), title: &str) ->
     );
     frame.render_widget(Clear, area);
     let title = format!(" {title} ");
-    let block = pane(&title, true, PANE);
+    let block = pane(&title, Style::new().fg(ACCENT), style(TEXT, PANE));
     let inner = block.inner(area);
     frame.render_widget(block, area);
     inner
@@ -369,15 +382,38 @@ fn buttons(frame: &mut Frame<'_>, area: Rect, accept: &str, cancel: &str, screen
     .areas(area);
     screen.accept = accept_area;
     screen.cancel = cancel_area;
-    label(frame, accept_area, &accept, style(BACKGROUND, ACCENT));
+    label(frame, accept_area, &accept, style(INK, ACCENT));
     label(frame, cancel_area, &cancel, style(TEXT, BAR));
 }
 
-fn pane(title: &str, focused: bool, background: Color) -> Block<'_> {
+fn pane(title: &str, border: Style, base: Style) -> Block<'_> {
     Block::bordered()
         .title(title)
-        .border_style(Style::new().fg(if focused { ACCENT } else { BORDER }))
-        .style(style(TEXT, background))
+        .border_style(border)
+        .style(base)
+}
+
+fn workbench_border(color: BorderColor, focused: bool) -> Style {
+    let border = Style::new().fg(border_color(color));
+    if focused {
+        border
+    } else {
+        border.add_modifier(Modifier::DIM)
+    }
+}
+
+fn border_color(color: BorderColor) -> Color {
+    match color {
+        BorderColor::Gray => ACCENT,
+        BorderColor::Pink => Color::Rgb(244, 155, 204),
+        BorderColor::Green => Color::Rgb(132, 219, 150),
+        BorderColor::Red => Color::Rgb(244, 119, 119),
+        BorderColor::Blue => Color::Rgb(121, 177, 250),
+        BorderColor::Purple => Color::Rgb(190, 149, 249),
+        BorderColor::Orange => Color::Rgb(247, 163, 98),
+        BorderColor::Yellow => Color::Rgb(246, 214, 113),
+        BorderColor::Cyan => Color::Rgb(105, 215, 222),
+    }
 }
 
 fn row(area: Rect, index: u16) -> Rect {

@@ -7,7 +7,7 @@
 use ratatui::{
     Frame,
     layout::Rect,
-    style::Modifier,
+    style::{Modifier, Style},
     widgets::{Block, Clear},
 };
 
@@ -18,7 +18,7 @@ use crate::{
 };
 
 use super::{
-    ACCENT, BACKGROUND, BAR, MUTED, PANE, Screen, TEXT, buttons, dialog, label, pane, row, style,
+    ACCENT, BAR, INK, MUTED, PANE, Screen, TERMINAL_STYLE, TEXT, dialog, label, pane, row, style,
 };
 
 pub(super) fn bar(
@@ -28,7 +28,7 @@ pub(super) fn bar(
     overlay: &Overlay,
     screen: &mut Screen,
 ) {
-    frame.render_widget(Block::default().style(style(TEXT, BAR)), area);
+    frame.render_widget(Block::default().style(TERMINAL_STYLE), area);
     let mut x = area.x;
     for menu in Menu::ALL {
         let title = format!(" {} ", language.text(menu.label()));
@@ -36,9 +36,9 @@ pub(super) fn bar(
         let target = Rect::new(x, area.y, width, area.height);
         let active = matches!(overlay, Overlay::Menu { menu: active, .. } if menu == *active);
         let button_style = if active {
-            style(BACKGROUND, ACCENT)
+            style(INK, ACCENT)
         } else {
-            style(TEXT, BAR)
+            TERMINAL_STYLE
         };
         label(
             frame,
@@ -53,7 +53,12 @@ pub(super) fn bar(
     let width = display_width(&brand) as u16 + 1;
     if width <= area.right().saturating_sub(x) {
         let branding = Rect::new(area.right() - width, area.y, width, area.height);
-        label(frame, branding, &brand, style(MUTED, BAR));
+        label(
+            frame,
+            branding,
+            &brand,
+            TERMINAL_STYLE.add_modifier(Modifier::DIM),
+        );
     }
 }
 
@@ -81,7 +86,7 @@ pub(super) fn dropdown(
     );
     frame.render_widget(Clear, area);
     let title = format!(" {} ", language.text(menu.label()));
-    let block = pane(&title, true, PANE);
+    let block = pane(&title, Style::new().fg(ACCENT), style(TEXT, PANE));
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let height = usize::from(inner.height);
@@ -102,50 +107,6 @@ pub(super) fn dropdown(
         label(frame, target, &text, option_style(selected == index));
         screen.menu_rows.push((item, target));
     }
-}
-
-pub(super) fn general(
-    frame: &mut Frame<'_>,
-    language: Language,
-    selected: Language,
-    screen: &mut Screen,
-) {
-    let inner = dialog(
-        frame,
-        frame.area(),
-        (58, 8),
-        &language.text("settings-general"),
-    );
-    label(
-        frame,
-        row(inner, 0),
-        &language.text("settings-language"),
-        style(TEXT, PANE),
-    );
-    for (index, option) in Language::ALL.into_iter().enumerate() {
-        let area = row(inner, index as u16 + 1);
-        let current = if option == language { "*" } else { " " };
-        label(
-            frame,
-            area,
-            &format!(" {current} {}", language.text(option.name_key())),
-            option_style(option == selected),
-        );
-        screen.language_rows.push((option, area));
-    }
-    label(
-        frame,
-        row(inner, 3),
-        &language.text("settings-language-help"),
-        style(MUTED, PANE),
-    );
-    buttons(
-        frame,
-        row(inner, 4),
-        &language.text("button-apply"),
-        &language.text("button-cancel"),
-        screen,
-    );
 }
 
 pub(super) fn shortcut_list(
@@ -212,7 +173,7 @@ pub(super) fn shortcut_list(
         let close = format!(" {} [Esc] ", language.text("button-close"));
         let mut target = row(inner, inner.height - 1);
         target.width = target.width.min(display_width(&close) as u16);
-        label(frame, target, &close, style(BACKGROUND, ACCENT));
+        label(frame, target, &close, style(INK, ACCENT));
         screen.cancel = target;
     }
 }
@@ -232,7 +193,7 @@ fn columns(title: &str, keys: &str, width: u16, desired_keys: usize) -> String {
 
 fn option_style(selected: bool) -> ratatui::style::Style {
     if selected {
-        style(BACKGROUND, ACCENT)
+        style(INK, ACCENT)
     } else {
         style(TEXT, PANE)
     }

@@ -5,6 +5,7 @@
 
 mod clipboard;
 mod explorer;
+mod general;
 mod input;
 mod menu;
 #[cfg(test)]
@@ -21,10 +22,11 @@ use ratatui::layout::Position;
 use crate::{
     editor::{DiskChange, Document, syntax::SyntaxHighlight, text::TextBuffer},
     i18n::{Language, Message},
-    settings::Settings,
+    settings::{Preferences, Settings},
 };
 use clipboard::Clipboard;
 use explorer::Explorer;
+pub(crate) use general::{General, GeneralField};
 pub(crate) use menu::{Menu, MenuItem, shortcut_count, shortcuts};
 
 /// Controls which pane receives unmodified keys and shows a focused border.
@@ -67,9 +69,7 @@ pub(crate) enum Overlay {
         menu: Menu,
         selected: usize,
     },
-    General {
-        language: Language,
-    },
+    General(General),
     Shortcuts {
         top: usize,
     },
@@ -164,7 +164,7 @@ impl App {
     }
 
     pub(crate) fn language(&self) -> Language {
-        self.settings.language
+        self.settings.preferences.language
     }
 
     /// Returns the active file's path, or the project root when no file is open.
@@ -182,19 +182,17 @@ impl App {
         match item {
             MenuItem::File(command) => self.command(command),
             MenuItem::General => {
-                self.overlay = Overlay::General {
-                    language: self.language(),
-                }
+                self.overlay = Overlay::General(General::new(self.settings.preferences));
             }
             MenuItem::Shortcuts => self.overlay = Overlay::Shortcuts { top: 0 },
         }
     }
 
     /// Applies the preference even if the user config directory is unavailable.
-    fn apply_language(&mut self, language: Language) {
-        self.status = Some(match self.settings.set_language(language) {
-            Ok(()) => Message::new("status-language-saved"),
-            Err(error) => Message::error("status-language-not-saved", error),
+    fn apply_general(&mut self, preferences: Preferences) {
+        self.status = Some(match self.settings.apply(preferences) {
+            Ok(()) => Message::new("status-settings-saved"),
+            Err(error) => Message::error("status-settings-not-saved", error),
         });
         self.overlay = Overlay::None;
     }

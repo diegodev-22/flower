@@ -14,10 +14,10 @@ use crate::{
     i18n::Message,
 };
 
-use super::{ACCENT, BAR, TEXT, WARNING, label, style};
+use super::{TERMINAL_STYLE, WARNING, label};
 
 pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
-    frame.render_widget(Block::default().style(style(TEXT, BAR)), area);
+    frame.render_widget(Block::default().style(TERMINAL_STYLE), area);
     let language = app.language();
     let tab = app.active_tab();
     let conflict = tab.is_some_and(|tab| tab.document.disk_conflict);
@@ -58,20 +58,24 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
         } else {
             path
         };
-        label(frame, location, &location_text, style(TEXT, BAR));
+        label(frame, location, &location_text, TERMINAL_STYLE);
         if let Some(notice) = notice {
-            label(frame, message, &format!(" | {notice}"), style(TEXT, BAR));
+            label(frame, message, &format!(" | {notice}"), TERMINAL_STYLE);
         }
     } else {
         let text = notice.unwrap_or_else(|| language.text("status-start"));
-        label(frame, summary, &format!(" {text}"), style(TEXT, BAR));
+        label(frame, summary, &format!(" {text}"), TERMINAL_STYLE);
     }
 
     label(
         frame,
         position,
         &format!(" {detail} "),
-        style(if conflict { WARNING } else { ACCENT }, BAR),
+        if conflict {
+            TERMINAL_STYLE.fg(WARNING)
+        } else {
+            TERMINAL_STYLE
+        },
     );
 }
 

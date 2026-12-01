@@ -1,8 +1,9 @@
 //! Stores preferences and workspace state in the user's platform directories.
 //!
-//! The language is a configuration value. The last project is machine-local
-//! state because an absolute path may not exist on another computer.
+//! Interface preferences use stable identifiers. The last project is
+//! machine-local state because an absolute path may not exist elsewhere.
 
+mod border_color;
 mod workspace;
 
 use std::{
@@ -14,16 +15,25 @@ use std::{
 use directories::ProjectDirs;
 
 use crate::i18n::Language;
+pub(crate) use border_color::BorderColor;
+
+/// The editable choices shown in General settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Preferences {
+    pub(crate) language: Language,
+    pub(crate) border_color: BorderColor,
+}
 
 #[derive(Default)]
 pub(crate) struct Settings {
-    pub(crate) language: Language,
+    pub(crate) preferences: Preferences,
+    saved_preferences: Preferences,
     config_dir: Option<PathBuf>,
     state_dir: Option<PathBuf>,
 }
 
 impl Settings {
-    /// Locates the OS user directories and loads the interface preference.
+    /// Locates the OS user directories and loads the interface preferences.
     pub(crate) fn load() -> Self {
         ProjectDirs::from("", "", "Noria").map_or_else(Self::default, |project| {
             Self::at(
@@ -34,41 +44,61 @@ impl Settings {
     }
 
     pub(crate) fn at(config_dir: PathBuf, state_dir: PathBuf) -> Self {
-        let mut text = String::new();
-        let loaded = fs::File::open(config_dir.join("language"))
-            .and_then(|file| file.take(64).read_to_string(&mut text));
-        let language = loaded
-            .ok()
-            .and_then(|_| {
+        let language = read_preference(&config_dir, "language")
+            .and_then(|text| {
                 Language::ALL
                     .into_iter()
                     .find(|language| language.id() == text.trim())
             })
             .unwrap_or_default();
-        Self {
+        let border_color = read_preference(&config_dir, "border-color")
+            .and_then(|text| {
+                BorderColor::ALL
+                    .into_iter()
+                    .find(|color| color.details().0 == text.trim())
+            })
+            .unwrap_or_default();
+        let preferences = Preferences {
             language,
+            border_color,
+        };
+        Self {
+            preferences,
+            saved_preferences: preferences,
             config_dir: Some(config_dir),
             state_dir: Some(state_dir),
         }
     }
 
-    /// Applies the language immediately and stores it for subsequent sessions.
+    /// Applies the choices immediately and saves each changed preference.
     ///
     /// # Errors
     ///
-    /// Returns an error if the preference cannot be written. The selected
-    /// language still applies for the current session.
-    pub(crate) fn set_language(&mut self, language: Language) -> io::Result<()> {
-        self.language = language;
+    /// Returns the first write error after attempting both preferences.
+    /// Unwritten choices still apply and are retried on the next Apply.
+    pub(crate) fn apply(&mut self, preferences: Preferences) -> io::Result<()> {
+        self.preferences = preferences;
+        let language = if preferences.language != self.saved_preferences.language {
+            self.write_preference("language", preferences.language.id())
+                .map(|()| self.saved_preferences.language = preferences.language)
+        } else {
+            Ok(())
+        };
+        let border = if preferences.border_color != self.saved_preferences.border_color {
+            self.write_preference("border-color", preferences.border_color.details().0)
+                .map(|()| self.saved_preferences.border_color = preferences.border_color)
+        } else {
+            Ok(())
+        };
+        language.and(border)
+    }
+
+    fn write_preference(&self, name: &str, value: &str) -> io::Result<()> {
         let folder = self
             .config_dir
             .as_deref()
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-        write_atomically(
-            folder,
-            "language",
-            format!("{}\n", language.id()).as_bytes(),
-        )
+        write_atomically(folder, name, format!("{value}\n").as_bytes())
     }
 
     /// Loads the last project path, ignoring absent or invalid state.
@@ -89,6 +119,16 @@ impl Settings {
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
         workspace::save(folder, path)
     }
+}
+
+fn read_preference(folder: &Path, name: &str) -> Option<String> {
+    let mut text = String::new();
+    fs::File::open(folder.join(name))
+        .ok()?
+        .take(64)
+        .read_to_string(&mut text)
+        .ok()?;
+    Some(text)
 }
 
 /// Replaces a settings file only after its full contents have been written.

@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     editor::text::{Movement, TextBuffer},
-    i18n::{Language, Message},
+    i18n::Message,
     ui::Screen,
 };
 
@@ -105,19 +105,22 @@ impl App {
                 KeyCode::F(10) => self.overlay = Overlay::None,
                 _ => {}
             },
-            Overlay::General { language } if key.modifiers.is_empty() => match key.code {
-                KeyCode::Up | KeyCode::Down | KeyCode::Left | KeyCode::Right | KeyCode::Tab => {
-                    if let Some(other) = Language::ALL.into_iter().find(|option| option != language)
-                    {
-                        *language = other;
-                    }
-                }
+            Overlay::General(general) if key.modifiers.is_empty() => match key.code {
+                KeyCode::Up => general.switch_field(false),
+                KeyCode::Down | KeyCode::Tab => general.switch_field(true),
+                KeyCode::Left => general.step(false),
+                KeyCode::Right => general.step(true),
                 KeyCode::Enter => {
-                    let language = *language;
-                    self.apply_language(language);
+                    let preferences = general.preferences;
+                    self.apply_general(preferences);
                 }
                 _ => {}
             },
+            Overlay::General(general)
+                if key.code == KeyCode::BackTab && key.modifiers == KeyModifiers::SHIFT =>
+            {
+                general.switch_field(false);
+            }
             Overlay::Shortcuts { top } if key.modifiers.is_empty() => {
                 let page = usize::from(screen.shortcut_rows.height).max(1);
                 let last = shortcut_count().saturating_sub(page);
@@ -360,18 +363,23 @@ impl App {
                 }
                 return;
             }
-            Overlay::General { language } => {
+            Overlay::General(general) => {
                 if screen.accept.contains(point) {
-                    let language = *language;
-                    self.apply_language(language);
+                    let preferences = general.preferences;
+                    self.apply_general(preferences);
                 } else if screen.cancel.contains(point) {
                     self.overlay = Overlay::None;
-                } else if let Some((option, _)) = screen
-                    .language_rows
+                } else if let Some(target) = screen
+                    .general_fields
                     .iter()
-                    .find(|(_, area)| area.contains(point))
+                    .find(|target| target.area.contains(point))
                 {
-                    *language = *option;
+                    general.field = target.field;
+                    if target.previous.contains(point) {
+                        general.step(false);
+                    } else if target.next.contains(point) {
+                        general.step(true);
+                    }
                 }
                 return;
             }

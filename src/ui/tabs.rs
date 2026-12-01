@@ -11,7 +11,7 @@ use crate::{
     editor::text::display_width,
 };
 
-use super::{ACCENT, BACKGROUND, BAR, MUTED, Screen, TEXT, TabTarget, label, style};
+use super::{ACCENT, BAR, INK, MUTED, Screen, TEXT, TabTarget, label, style};
 
 const CLOSE_WIDTH: u16 = 3;
 const MIN_TAB_WIDTH: u16 = 6;
@@ -58,7 +58,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, screen: &mut Sc
         }
         let tab = Rect::new(x, area.y, widths[index].min(available), 1);
         let tab_style = if index == active {
-            style(BACKGROUND, ACCENT).add_modifier(Modifier::BOLD)
+            style(INK, ACCENT).add_modifier(Modifier::BOLD)
         } else {
             style(TEXT, BAR)
         };
@@ -73,7 +73,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, screen: &mut Sc
             if index == active || app.pointer.is_some_and(|point| tab.contains(point)) {
                 close = button;
                 let button_style = if app.pointer.is_some_and(|point| button.contains(point)) {
-                    style(BACKGROUND, MUTED)
+                    style(INK, MUTED)
                 } else {
                     style(TEXT, CLOSE_BACKGROUND)
                 };

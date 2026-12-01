@@ -91,8 +91,8 @@ Windows Terminal with `Ctrl+Shift+V` if that binding is enabled.
 See [Unbind keys in Windows Terminal](https://learn.microsoft.com/windows/terminal/customize-settings/actions#unbind-keys-disable-keybindings).
 
 Source files with a recognized syntax show colored tokens and light-gray
-comments on the black theme. Large files and unrecognized formats display
-as plain text. The editor currently opens UTF-8 text files up to 8 MiB.
+comments. Large files and unrecognized formats display as plain text.
+The editor currently opens UTF-8 text files up to 8 MiB.
 
 The explorer and active file check for external changes while Noria is open.
 Clean buffers reload automatically. A tab marked `!` has an external change
@@ -101,9 +101,11 @@ overwrite the changed file.
 
 ## Settings
 
-- **General** switches the interface between English and Spanish. Choose a
-  language with the arrow keys or mouse, then press `Enter` or select **Apply**.
-  It takes effect immediately and is saved in the user's configuration folder.
+- **General** lets you choose the interface language and the explorer and
+  editor border color. Use `↑` / `↓` to choose a setting and `←` / `→` to change
+  it, or click the on-screen arrows. Press `Enter` or select **Apply** to save
+  the choices. **Theme Color** is currently set to **System**, which inherits
+  the terminal's background, including any transparency configured there.
 - **Keyboard Shortcuts** lists the available commands. Scroll with the arrow
   keys, `Page Up` / `Page Down`, or the mouse wheel, and press `Esc` to close.
 
