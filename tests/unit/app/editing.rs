@@ -1,0 +1,177 @@
+//! Exercises edit history and mouse selection through workbench input.
+
+use std::{fs, io};
+
+use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEventKind};
+use ratatui::{Terminal, backend::TestBackend, layout::Position, style::Color};
+
+use super::{App, active_selection, key, mouse, render};
+
+#[test]
+fn drag_selects_wrapped_code_and_keeps_it_selected_until_an_edit_or_click() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("code.txt");
+    fs::write(&path, "short")?;
+    let mut app = App::new(folder.path().to_path_buf());
+    app.open_startup_path(&path);
+    let mut terminal = Terminal::new(TestBackend::new(60, 14)).expect("test backend initializes");
+    let width = usize::from(render(&mut terminal, &mut app).editor_text.width);
+    let source = format!("    {}雪z\r\nnext", "a".repeat(width - 6));
+    fs::write(&path, &source)?;
+    app.refresh();
+    let screen = render(&mut terminal, &mut app);
+    let (x, y) = (screen.editor_text.x, screen.editor_text.y);
+    let start = Position::new(x + 1, y + 2);
+    let end = Position::new(x + 4, y + 1);
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Down(MouseButton::Left),
+        start,
+    );
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Drag(MouseButton::Left),
+        end,
+    );
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Up(MouseButton::Left),
+        end,
+    );
+    mouse(&mut app, &screen, MouseEventKind::Moved, start);
+    assert_eq!(active_selection(&app), Some("z\r\nn"));
+    let screen = render(&mut terminal, &mut app);
+    assert_eq!(
+        terminal.backend().buffer()[(end.x, end.y)].bg,
+        Color::Rgb(64, 64, 64)
+    );
+
+    key(&mut app, &screen, KeyCode::Delete, KeyModifiers::NONE);
+    assert_eq!(active_selection(&app), None);
+    let tab = app.active_tab().expect("file is open");
+    assert!(tab.document.buffer.as_str().ends_with("雪ext"));
+    key(&mut app, &screen, KeyCode::Char('z'), KeyModifiers::CONTROL);
+    assert_eq!(active_selection(&app), Some("z\r\nn"));
+    assert!(!app.active_tab().expect("file is open").document.is_dirty());
+
+    let screen = render(&mut terminal, &mut app);
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Down(MouseButton::Left),
+        start,
+    );
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Up(MouseButton::Left),
+        start,
+    );
+    assert_eq!(active_selection(&app), None);
+    Ok(())
+}
+
+#[test]
+fn held_selection_scrolls_past_the_last_visible_row() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("lines.txt");
+    fs::write(&path, "code\n".repeat(30))?;
+    let mut app = App::new(folder.path().to_path_buf());
+    app.open_startup_path(&path);
+    let mut terminal = Terminal::new(TestBackend::new(60, 10)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    let start = screen.editor_text.as_position();
+    let edge = Position::new(start.x, screen.editor_text.bottom());
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Down(MouseButton::Left),
+        start,
+    );
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Drag(MouseButton::Left),
+        edge,
+    );
+    let screen = render(&mut terminal, &mut app);
+    let top = app.active_tab().expect("file is open").top;
+    let length = active_selection(&app).expect("drag selected text").len();
+    assert!(app.scroll_text_selection(&screen));
+    let screen = render(&mut terminal, &mut app);
+    assert_eq!(app.active_tab().expect("file is open").top, top + 1);
+    assert_eq!(active_selection(&app).map(str::len), Some(length + 5));
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Up(MouseButton::Left),
+        edge,
+    );
+    assert!(!app.scroll_text_selection(&screen));
+    assert_eq!(active_selection(&app).map(str::len), Some(length + 5));
+    Ok(())
+}
+
+#[test]
+fn undo_redo_and_word_deletion_use_the_active_tabs_history() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let first = folder.path().join("first.txt");
+    let second = folder.path().join("second.txt");
+    fs::write(&first, "end")?;
+    fs::write(&second, "second")?;
+    let mut app = App::new(folder.path().to_path_buf());
+    app.open_startup_path(&first);
+    let mut terminal = Terminal::new(TestBackend::new(60, 14)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    for character in ['a', 'b'] {
+        key(
+            &mut app,
+            &screen,
+            KeyCode::Char(character),
+            KeyModifiers::NONE,
+        );
+    }
+    app.open_startup_path(&second);
+    let screen = render(&mut terminal, &mut app);
+    key(&mut app, &screen, KeyCode::Char('z'), KeyModifiers::CONTROL);
+    assert!(
+        !app.active_tab()
+            .expect("second is open")
+            .document
+            .is_dirty()
+    );
+    key(&mut app, &screen, KeyCode::F(7), KeyModifiers::NONE);
+    let screen = render(&mut terminal, &mut app);
+    let text = |app: &App| {
+        app.active_tab()
+            .expect("first is open")
+            .document
+            .buffer
+            .as_str()
+            .to_owned()
+    };
+    assert_eq!(text(&app), "abend");
+    key(&mut app, &screen, KeyCode::Char('z'), KeyModifiers::CONTROL);
+    assert_eq!(text(&app), "end");
+    key(&mut app, &screen, KeyCode::Char('y'), KeyModifiers::CONTROL);
+    assert_eq!(text(&app), "abend");
+    key(&mut app, &screen, KeyCode::Delete, KeyModifiers::CONTROL);
+    assert_eq!(text(&app), "ab");
+    key(&mut app, &screen, KeyCode::Char('z'), KeyModifiers::CONTROL);
+    assert_eq!(text(&app), "abend");
+    key(
+        &mut app,
+        &screen,
+        KeyCode::Char('Z'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    assert_eq!(text(&app), "ab");
+    key(&mut app, &screen, KeyCode::Char('z'), KeyModifiers::CONTROL);
+    key(&mut app, &screen, KeyCode::Char('!'), KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Char('y'), KeyModifiers::CONTROL);
+    assert_eq!(text(&app), "ab!end");
+    Ok(())
+}

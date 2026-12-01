@@ -9,6 +9,8 @@ use std::{borrow::Cow, ops::Range};
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 use unicode_width::UnicodeWidthStr;
 
+use super::history::{Edit, History};
+
 const TAB_WIDTH: usize = 4;
 
 /// Navigation units shared by the editor and single-line input.
@@ -29,6 +31,8 @@ pub(crate) enum Movement {
 /// Stores text, an insertion point, and an optional selection anchor.
 pub(crate) struct TextBuffer {
     text: String,
+    line_starts: Vec<usize>,
+    history: History,
     cursor_byte: usize,
     anchor_byte: Option<usize>,
     preferred_column: Option<usize>,
@@ -36,6 +40,14 @@ pub(crate) struct TextBuffer {
     edited: bool,
     changed_from: Option<usize>,
     revision: usize,
+    last_edit: Option<LineEdit>,
+}
+
+/// The inclusive old and new line ranges touched by the latest revision.
+pub(super) struct LineEdit {
+    pub(super) first: usize,
+    pub(super) old_last: usize,
+    pub(super) new_last: usize,
 }
 
 impl TextBuffer {
@@ -47,8 +59,13 @@ impl TextBuffer {
             None if cfg!(windows) => "\r\n",
             None => "\n",
         };
+        let line_starts = std::iter::once(0)
+            .chain(text.match_indices('\n').map(|(byte, _)| byte + 1))
+            .collect();
         Self {
             text,
+            line_starts,
+            history: History::default(),
             cursor_byte: 0,
             anchor_byte: None,
             preferred_column: None,
@@ -56,6 +73,7 @@ impl TextBuffer {
             edited: false,
             changed_from: Some(0),
             revision: 0,
+            last_edit: None,
         }
     }
 
@@ -75,13 +93,20 @@ impl TextBuffer {
     }
 
     pub(crate) fn select_all(&mut self) {
+        self.history.break_typing();
         self.anchor_byte = Some(0);
         self.cursor_byte = self.text.len();
         self.preferred_column = None;
     }
 
     pub(crate) fn clear_selection(&mut self) {
+        self.history.break_typing();
         self.anchor_byte = None;
+    }
+
+    /// Ends the current typing step when leaving or reactivating the buffer.
+    pub(crate) fn break_typing(&mut self) {
+        self.history.break_typing();
     }
 
     /// Reports whether the text may have changed since it was marked saved.
@@ -90,6 +115,7 @@ impl TextBuffer {
     }
 
     pub(crate) fn mark_saved(&mut self) {
+        self.history.break_typing();
         self.edited = false;
     }
 
@@ -103,34 +129,53 @@ impl TextBuffer {
         self.revision
     }
 
+    /// Returns the affected rows if the reader is exactly one edit behind.
+    pub(super) fn edit_since(&self, revision: usize) -> Option<&LineEdit> {
+        self.last_edit
+            .as_ref()
+            .filter(|_| revision.wrapping_add(1) == self.revision)
+    }
+
     /// Yields each line's starting byte and text without its line ending.
     ///
     /// A trailing newline contributes an empty final line so the cursor can
     /// move to the insertion point after it.
     pub(crate) fn lines(&self) -> impl Iterator<Item = (usize, &str)> {
-        let mut offset = 0;
-        self.text.split('\n').map(move |raw| {
-            let start = offset;
-            offset += raw.len() + 1;
-            let line = if offset <= self.text.len() {
-                raw.strip_suffix('\r').unwrap_or(raw)
-            } else {
-                raw
-            };
-            (start, line)
-        })
+        self.lines_from(0)
+    }
+
+    /// Starts iteration at a logical row without scanning the preceding text.
+    pub(crate) fn lines_from(&self, row: usize) -> impl Iterator<Item = (usize, &str)> {
+        (row..self.line_count()).map(|row| self.line(row))
+    }
+
+    fn line(&self, row: usize) -> (usize, &str) {
+        let start = self.line_starts[row];
+        let line = if let Some(next) = self.line_starts.get(row + 1) {
+            let raw = &self.text[start..next - 1];
+            raw.strip_suffix('\r').unwrap_or(raw)
+        } else {
+            &self.text[start..]
+        };
+        (start, line)
+    }
+
+    /// Returns the logical row containing the given document byte offset.
+    pub(super) fn row_at(&self, byte: usize) -> usize {
+        self.line_starts.partition_point(|&start| start <= byte) - 1
     }
 
     pub(crate) fn line_count(&self) -> usize {
-        self.text.bytes().filter(|&byte| byte == b'\n').count() + 1
+        self.line_starts.len()
     }
 
     /// Returns the cursor's zero-based row and terminal display column.
     pub(crate) fn position(&self) -> (usize, usize) {
-        let prefix = &self.text[..self.cursor_byte];
-        let row = prefix.bytes().filter(|&byte| byte == b'\n').count();
-        let line_prefix = prefix.rsplit('\n').next().unwrap_or_default();
-        (row, display_width(line_prefix))
+        let row = self.row_at(self.cursor_byte);
+        (
+            row,
+            display_width(&self.text[self.line_starts[row]..self.cursor_byte]),
+        )
     }
 
     /// Moves to a display column, snapping inside wide cells to their start.
@@ -187,13 +232,8 @@ impl TextBuffer {
         self.cursor_byte = match movement {
             Left => self.previous_boundary().unwrap_or(self.cursor_byte),
             Right => self.next_boundary().unwrap_or(self.cursor_byte),
-            WordLeft => {
-                self.cursor_byte
-                    - word_distance(self.text[..self.cursor_byte].graphemes(true).rev())
-            }
-            WordRight => {
-                self.cursor_byte + word_distance(self.text[self.cursor_byte..].graphemes(true))
-            }
+            WordLeft => self.word_boundary(false),
+            WordRight => self.word_boundary(true),
             LineStart => self.line_start(),
             LineEnd => self.line_end(),
             DocumentStart => 0,
@@ -206,6 +246,7 @@ impl TextBuffer {
     }
 
     fn update_selection(&mut self, extend: bool) {
+        self.history.break_typing();
         if extend {
             self.anchor_byte.get_or_insert(self.cursor_byte);
         } else {
@@ -214,9 +255,12 @@ impl TextBuffer {
     }
 
     fn byte_at(&self, row: usize, column: usize) -> usize {
-        self.lines()
-            .nth(row)
+        self.lines_from(row)
+            .next()
             .map_or(self.text.len(), |(start, line)| {
+                if single_cell_ascii(line) {
+                    return start + column.min(line.len());
+                }
                 let mut cell = 0;
                 for (index, grapheme) in line.grapheme_indices(true) {
                     cell += grapheme_width(grapheme, cell);
@@ -229,9 +273,15 @@ impl TextBuffer {
     }
 
     fn line_start(&self) -> usize {
-        self.text[..self.cursor_byte]
-            .rfind('\n')
-            .map_or(0, |index| index + 1)
+        self.line_starts[self.row_at(self.cursor_byte)]
+    }
+
+    fn word_boundary(&self, forward: bool) -> usize {
+        if forward {
+            self.cursor_byte + word_distance(self.text[self.cursor_byte..].graphemes(true))
+        } else {
+            self.cursor_byte - word_distance(self.text[..self.cursor_byte].graphemes(true).rev())
+        }
     }
 
     fn line_end(&self) -> usize {
@@ -276,11 +326,21 @@ impl TextBuffer {
 
     /// Inserts ordinary text; callers route Enter and pasted newlines separately.
     pub(crate) fn insert(&mut self, text: &str) {
+        self.insert_text(text, false);
+    }
+
+    /// Inserts one typed character, allowing a burst to be undone together.
+    pub(crate) fn type_character(&mut self, character: char) {
+        self.insert_text(character.encode_utf8(&mut [0; 4]), true);
+    }
+
+    fn insert_text(&mut self, text: &str, typed: bool) {
         if !text.is_empty() {
             self.replace(
                 self.selection()
                     .unwrap_or(self.cursor_byte..self.cursor_byte),
                 text,
+                typed,
             );
         }
     }
@@ -318,7 +378,7 @@ impl TextBuffer {
         if !self.delete_selection()
             && let Some(start) = self.previous_boundary()
         {
-            self.replace(start..self.cursor_byte, "");
+            self.replace(start..self.cursor_byte, "", false);
         }
     }
 
@@ -326,14 +386,25 @@ impl TextBuffer {
         if !self.delete_selection()
             && let Some(end) = self.next_boundary()
         {
-            self.replace(self.cursor_byte..end, "");
+            self.replace(self.cursor_byte..end, "", false);
+        }
+    }
+
+    /// Deletes the selection or the next word boundary in the given direction.
+    pub(crate) fn delete_word(&mut self, forward: bool) {
+        if !self.delete_selection() {
+            let boundary = self.word_boundary(forward);
+            let cursor = self.cursor_byte;
+            if boundary != cursor {
+                self.replace(boundary.min(cursor)..boundary.max(cursor), "", false);
+            }
         }
     }
 
     /// Deletes the current selection and reports whether any text was removed.
     pub(crate) fn delete_selection(&mut self) -> bool {
         if let Some(range) = self.selection() {
-            self.replace(range, "");
+            self.replace(range, "", false);
             true
         } else {
             false
@@ -354,22 +425,78 @@ impl TextBuffer {
             .flatten()
     }
 
-    /// Repairs the insertion point if the edit fused neighboring graphemes.
-    fn replace(&mut self, range: Range<usize>, replacement: &str) {
-        // An edit at a line boundary can join a neighboring CR and LF.
-        let affected = range.start.saturating_sub(1);
-        self.changed_from = Some(
-            self.changed_from
-                .map_or(affected, |previous| previous.min(affected)),
-        );
-        self.cursor_byte = range.start + replacement.len();
-        self.text.replace_range(range, replacement);
+    /// Replays an edit in either direction and restores its exact selection.
+    pub(crate) fn history_step(&mut self, redo: bool) {
+        // Keep the history separate while changing the text it refers to.
+        let mut history = std::mem::take(&mut self.history);
+        if let Some(edit) = history.step(redo) {
+            let (old, new, selection) = if redo {
+                (&edit.before, &edit.after, edit.after_selection)
+            } else {
+                (&edit.after, &edit.before, edit.before_selection)
+            };
+            self.replace_bytes(edit.start..edit.start + old.len(), new);
+            (self.cursor_byte, self.anchor_byte) = selection;
+            self.preferred_column = None;
+        }
+        self.history = history;
+    }
+
+    /// Records the edit and repairs the caret if neighboring graphemes fused.
+    fn replace(&mut self, range: Range<usize>, replacement: &str, typed: bool) {
+        let before_selection = (self.cursor_byte, self.anchor_byte);
+        let before = self.text[range.clone()].to_owned();
+        let start = range.start;
+        self.cursor_byte = start + replacement.len();
+        self.replace_bytes(range, replacement);
         let mut cursor = GraphemeCursor::new(self.cursor_byte, self.text.len(), true);
         if !matches!(cursor.is_boundary(&self.text, 0), Ok(true)) {
             self.cursor_byte = self.next_boundary().unwrap_or(self.text.len());
         }
         self.preferred_column = None;
-        self.clear_selection();
+        self.anchor_byte = None;
+        self.history.record(
+            Edit {
+                start,
+                before,
+                after: replacement.to_owned(),
+                before_selection,
+                after_selection: (self.cursor_byte, None),
+            },
+            typed,
+        );
+    }
+
+    /// Applies a byte replacement and updates only affected line starts.
+    fn replace_bytes(&mut self, range: Range<usize>, replacement: &str) {
+        let first = self.row_at(range.start);
+        let old_last = self.row_at(range.end);
+        let delta = replacement.len() as isize - range.len() as isize;
+        if delta != 0 {
+            for start in &mut self.line_starts[old_last + 1..] {
+                *start = start.saturating_add_signed(delta);
+            }
+        }
+        let suffix_count = self.line_starts.len() - old_last - 1;
+        self.line_starts.splice(
+            first + 1..old_last + 1,
+            replacement
+                .match_indices('\n')
+                .map(|(byte, _)| range.start + byte + 1),
+        );
+        let new_last = self.line_starts.len() - suffix_count - 1;
+        self.last_edit = Some(LineEdit {
+            first,
+            old_last,
+            new_last,
+        });
+        // Start at the logical line, including when an edit joins CR and LF.
+        let affected = self.line_starts[first];
+        self.changed_from = Some(
+            self.changed_from
+                .map_or(affected, |previous| previous.min(affected)),
+        );
+        self.text.replace_range(range, replacement);
         self.edited = true;
         self.revision = self.revision.wrapping_add(1);
     }

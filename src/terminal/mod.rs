@@ -24,6 +24,10 @@ use ratatui::{Terminal, backend::CrosstermBackend};
 use crate::{app::App, ui};
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
+const EDIT_IDLE: Duration = Duration::from_millis(45);
+const HIGHLIGHT_SLICE: Duration = Duration::from_millis(4);
+const HIGHLIGHT_INTERVAL: Duration = Duration::from_millis(12);
+const SELECTION_SCROLL_INTERVAL: Duration = Duration::from_millis(45);
 
 /// Runs the editor in a real terminal and restores the shell before returning.
 pub(crate) fn run(app: &mut App) -> io::Result<()> {
@@ -45,22 +49,65 @@ pub(crate) fn run(app: &mut App) -> io::Result<()> {
 fn drive(app: &mut App, stdout: Stdout, session: &mut Session) -> io::Result<()> {
     let mut terminal = Terminal::new(CrosstermBackend::new(stdout))?;
     let mut next_refresh = Instant::now() + REFRESH_INTERVAL;
+    let mut next_highlight = Instant::now();
+    let mut selection_scroll = None;
     let mut screen = ui::Screen::default();
     let mut redraw = true;
     while !app.should_exit {
-        if Instant::now() >= next_refresh {
+        let now = Instant::now();
+        if now >= next_refresh {
             app.refresh();
             next_refresh = Instant::now() + REFRESH_INTERVAL;
             redraw = true;
         }
-        if redraw {
-            terminal
-                .draw(|frame| screen = ui::draw(frame, app, session.pointer_reset.is_none()))?;
+        if selection_scroll.is_some_and(|deadline| now >= deadline) {
+            redraw |= app.scroll_text_selection(&screen);
+            selection_scroll = Some(now + SELECTION_SCROLL_INTERVAL);
+        }
+        let highlight_ready = now >= next_highlight;
+        if redraw || (screen.pending_highlight && highlight_ready) {
+            let budget = if highlight_ready {
+                HIGHLIGHT_SLICE
+            } else {
+                Duration::ZERO
+            };
+            terminal.draw(|frame| {
+                screen = ui::draw(frame, app, session.pointer_reset.is_none(), Some(budget));
+            })?;
             session.set_resize_pointer(terminal.backend_mut(), screen.resize_pointer)?;
+            if highlight_ready {
+                next_highlight = Instant::now() + HIGHLIGHT_INTERVAL;
+            }
             redraw = false;
         }
-        if event::poll(next_refresh.saturating_duration_since(Instant::now()))? {
+        if app.selection_edge(&screen).is_some() {
+            selection_scroll.get_or_insert_with(|| Instant::now() + SELECTION_SCROLL_INTERVAL);
+        } else {
+            selection_scroll = None;
+        }
+        let deadline = [
+            Some(next_refresh),
+            screen.pending_highlight.then_some(next_highlight),
+            selection_scroll,
+        ]
+        .into_iter()
+        .flatten()
+        .fold(next_refresh, Instant::min);
+        if event::poll(deadline.saturating_duration_since(Instant::now()))? {
+            let previous = app
+                .active
+                .zip(app.active_tab().map(|tab| tab.document.buffer.revision()));
             redraw = app.handle(event::read()?, &screen);
+            if let Some((index, revision)) = previous
+                && app.active == Some(index)
+                && app
+                    .active_tab()
+                    .is_some_and(|tab| tab.document.buffer.revision() != revision)
+            {
+                // Draw the edit first. Wait for a pause before parsing or polling the disk.
+                next_highlight = Instant::now() + EDIT_IDLE;
+                next_refresh = next_refresh.max(next_highlight);
+            }
         }
     }
     Ok(())

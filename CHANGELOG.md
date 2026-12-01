@@ -43,6 +43,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   file or folder names are too wide.
 - Settings → Editing controls visual line wrapping, enabled by default.
   Turning it off makes long lines scroll horizontally without changing the file.
+- Select code by dragging the mouse across the editor. The selection stays
+  after release, and holding the pointer beyond the text area scrolls it.
+- Undo and redo edits per tab with `Ctrl+Z`, `Ctrl+Y`, or `Ctrl+Shift+Z`.
+  Delete by word with `Ctrl+Backspace` or `Ctrl+Delete`.
 
 ### Changed
 
@@ -59,6 +63,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Editor and explorer scrollbars hide while navigating with the keyboard
   and reappear when the mouse moves over the pane.
 - Horizontal scrollbars use thinner strokes in the editor and explorer.
+- Typing updates the display before syntax highlighting, and wrapping
+  recalculates only edited lines when the viewport width stays the same.
 - Hovering over the explorer divider shows a resize pointer in compatible
   terminals and a double-headed arrow on the divider in Windows Terminal.
 - Syntax highlighting recognizes more formats, including TypeScript, TOML,

@@ -80,7 +80,7 @@ pub(crate) enum Overlay {
     },
     OpenPath {
         command: Command,
-        input: TextBuffer,
+        input: Box<TextBuffer>,
         left: usize,
     },
     ConfirmDiscard(DiscardAction),
@@ -144,6 +144,7 @@ pub(crate) struct App {
     pub(crate) pointer: Option<Position>,
     pub(crate) explorer_width: Option<u16>,
     scroll_drag: Option<scroll::ScrollDrag>,
+    selecting_text: bool,
     pub(crate) should_exit: bool,
 }
 
@@ -162,6 +163,7 @@ impl App {
             pointer: None,
             explorer_width: None,
             scroll_drag: None,
+            selecting_text: false,
             should_exit: false,
         }
     }
@@ -289,6 +291,7 @@ impl App {
                 tab.syntax =
                     SyntaxHighlight::for_file(&tab.document.path, tab.document.buffer.as_str());
                 tab.reveal_cursor = true;
+                self.selecting_text = false;
                 self.status = Some(Message::new("status-reloaded"));
             }
             DiskChange::Conflict if !already_conflicted => {
@@ -305,6 +308,7 @@ impl App {
         }
         self.active = Some(index);
         self.focus = Focus::Editor;
+        self.tabs[index].document.buffer.break_typing();
         self.tabs[index].reveal_cursor = true;
         self.refresh_active();
     }
@@ -315,7 +319,7 @@ impl App {
             Command::OpenFolder | Command::OpenFile => {
                 self.overlay = Overlay::OpenPath {
                     command,
-                    input: TextBuffer::new(String::new()),
+                    input: Box::new(TextBuffer::new(String::new())),
                     left: 0,
                 };
             }

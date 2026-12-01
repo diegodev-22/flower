@@ -4,7 +4,11 @@
 //! when they begin above the viewport. The cache parses only as far as needed
 //! and can resume near an edit rather than starting at the top on each key.
 
-use std::{path::Path, sync::LazyLock};
+use std::{
+    path::Path,
+    sync::LazyLock,
+    time::{Duration, Instant},
+};
 
 use syntect::{
     highlighting::{
@@ -102,26 +106,40 @@ impl SyntaxHighlight {
         self.name
     }
 
-    /// Prepares the requested rows. Very large buffers stay in plain text.
-    pub(crate) fn prepare(&mut self, buffer: &mut TextBuffer, through_row: usize) -> bool {
-        if buffer.as_str().len() > MAX_HIGHLIGHT_BYTES {
+    /// Prepares the requested rows and reports whether any still need parsing.
+    ///
+    /// An optional time budget limits work to whole lines. A zero budget
+    /// invalidates stale colors immediately while deferring any parsing.
+    pub(crate) fn prepare(
+        &mut self,
+        buffer: &mut TextBuffer,
+        through_row: usize,
+        budget: Option<Duration>,
+    ) -> bool {
+        let oversized = buffer.as_str().len() > MAX_HIGHLIGHT_BYTES;
+        if let Some(changed) = buffer.take_change() {
+            let changed = if oversized { 0 } else { changed };
+            self.lines.truncate(buffer.row_at(changed));
+            if changed < self.next.byte {
+                let keep = self
+                    .checkpoints
+                    .partition_point(|checkpoint| checkpoint.byte <= changed);
+                self.checkpoints.truncate(keep);
+                self.next = self.checkpoints[keep - 1].clone();
+            }
+        }
+        if oversized {
             return false;
         }
-        if let Some(changed) = buffer.take_change()
-            && changed < self.next.byte
-        {
-            let keep = self
-                .checkpoints
-                .partition_point(|checkpoint| checkpoint.byte <= changed);
-            self.checkpoints.truncate(keep);
-            self.next = self.checkpoints[keep - 1].clone();
-            self.lines.truncate(self.next.row);
-        }
+        let started = Instant::now();
         let count = through_row.saturating_sub(self.next.row);
         for line in buffer.as_str()[self.next.byte..]
             .split_inclusive('\n')
             .take(count)
         {
+            if budget.is_some_and(|limit| started.elapsed() >= limit) {
+                return true;
+            }
             if self.next.row != 0
                 && self.next.row.is_multiple_of(CHECKPOINT_INTERVAL)
                 && self
@@ -131,11 +149,14 @@ impl SyntaxHighlight {
             {
                 self.checkpoints.push(self.next.clone());
             }
-            self.lines.push(highlight(line, &mut self.next));
+            let runs = highlight(line, &mut self.next);
+            if self.next.row == self.lines.len() {
+                self.lines.push(runs);
+            }
             self.next.byte += line.len();
             self.next.row += 1;
         }
-        true
+        false
     }
 
     pub(crate) fn line(&self, row: usize) -> &[SyntaxRun] {

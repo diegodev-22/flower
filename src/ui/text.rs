@@ -11,7 +11,6 @@ use ratatui::{
     layout::Rect,
     style::{Color, Style},
     text::{Line, Span},
-    widgets::Paragraph,
 };
 
 use crate::editor::{
@@ -77,7 +76,10 @@ impl TextLine<'_> {
                 append(&mut spans, " ", style(TEXT, SELECTION_BG));
             }
         }
-        frame.render_widget(Paragraph::new(Line::from(spans)).style(self.base), area);
+        // This is already a single clipped display row; no paragraph layout is needed.
+        let buffer = frame.buffer_mut();
+        buffer.set_style(area, self.base);
+        buffer.set_line(area.x, area.y, &Line::from(spans), area.width);
     }
 }
 

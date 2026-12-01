@@ -23,6 +23,7 @@ impl App {
         match event {
             Event::Key(key) if key.kind != KeyEventKind::Release => {
                 self.scroll_drag = None;
+                self.selecting_text = false;
                 self.pointer = None;
                 self.key(key, screen);
             }
@@ -49,6 +50,7 @@ impl App {
             Event::Paste(text) => self.paste(&text),
             Event::Resize(..) => {
                 self.scroll_drag = None;
+                self.selecting_text = false;
                 if let Some(tab) = self.active_tab_mut() {
                     tab.reveal_cursor = true;
                 }
@@ -60,6 +62,7 @@ impl App {
             Event::FocusLost => {
                 self.pointer = None;
                 self.scroll_drag = None;
+                self.selecting_text = false;
             }
             _ => return false,
         }
@@ -314,6 +317,7 @@ impl App {
     }
 
     fn paste(&mut self, text: &str) {
+        self.selecting_text = false;
         match &mut self.overlay {
             Overlay::OpenPath { input, .. } => input.paste_single_line(text),
             Overlay::None if self.focus == Focus::Editor => {
@@ -359,12 +363,64 @@ impl App {
 
     fn mouse(&mut self, mouse: MouseEvent, screen: &Screen) {
         let point = Position::new(mouse.column, mouse.row);
-        self.pointer = Some(point);
+        let previous = self.pointer.replace(point);
+        if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
+            self.selecting_text = false;
+        }
+        if self.selecting_text {
+            match mouse.kind {
+                MouseEventKind::Drag(MouseButton::Left) => {
+                    self.move_editor_pointer(point, screen, true);
+                    return;
+                }
+                MouseEventKind::Up(MouseButton::Left) => {
+                    self.selecting_text = false;
+                    if previous != Some(point) {
+                        self.move_editor_pointer(point, screen, true);
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
         if !self.handle_scroll(mouse.kind, mouse.modifiers, point, screen)
             && mouse.kind == MouseEventKind::Down(MouseButton::Left)
         {
             self.click(point, screen, mouse.modifiers.contains(KeyModifiers::SHIFT));
         }
+    }
+
+    /// Extends a held selection when the pointer remains beyond the text area.
+    ///
+    /// A step scrolls at most one visual row and one display column.
+    pub(crate) fn scroll_text_selection(&mut self, screen: &Screen) -> bool {
+        let Some(point) = self.selection_edge(screen) else {
+            return false;
+        };
+        self.move_editor_pointer(point, screen, true);
+        true
+    }
+
+    /// Returns the pointer outside the text area when a selection drag is active.
+    pub(crate) fn selection_edge(&self, screen: &Screen) -> Option<Position> {
+        let area = screen.editor_text;
+        self.pointer
+            .filter(|&point| self.selecting_text && !area.is_empty() && !area.contains(point))
+    }
+
+    fn move_editor_pointer(&mut self, point: Position, screen: &Screen, extend: bool) {
+        let area = screen.editor_text;
+        let Some(tab) = self.active_tab_mut().filter(|_| !area.is_empty()) else {
+            return;
+        };
+        let visual = tab
+            .viewport
+            .row(pointer_index(tab.top, point.y, area.y, area.height));
+        let column = pointer_index(tab.left, point.x, area.x, area.width);
+        tab.document
+            .buffer
+            .move_to(visual.line, visual.column(column), extend);
+        tab.reveal_cursor = true;
     }
 
     fn click(&mut self, point: Position, screen: &Screen, extend: bool) {
@@ -472,17 +528,22 @@ impl App {
             }
         } else if screen.editor.contains(point) {
             self.focus = Focus::Editor;
-            if screen.editor_text.contains(point)
-                && let Some(tab) = self.active_tab_mut()
-            {
-                let row = tab
-                    .viewport
-                    .row(tab.top + usize::from(point.y - screen.editor_text.y));
-                let column = row.column(tab.left + usize::from(point.x - screen.editor_text.x));
-                tab.document.buffer.move_to(row.line, column, extend);
-                tab.reveal_cursor = true;
+            if screen.editor_text.contains(point) && self.active.is_some() {
+                self.move_editor_pointer(point, screen, extend);
+                self.selecting_text = true;
+            } else if !extend && let Some(tab) = self.active_tab_mut() {
+                tab.document.buffer.clear_selection();
             }
         }
+    }
+}
+
+/// Maps a pointer to the viewport or one cell beyond it for edge scrolling.
+fn pointer_index(origin: usize, point: u16, start: u16, extent: u16) -> usize {
+    if point < start {
+        origin.saturating_sub(1)
+    } else {
+        origin + usize::from((point - start).min(extent))
     }
 }
 
@@ -490,9 +551,27 @@ impl App {
 ///
 /// Only documents accept line breaks, tabs, and vertical navigation.
 fn edit_text(buffer: &mut TextBuffer, key: KeyEvent, page: Option<isize>) {
+    if let KeyCode::Char(character) = key.code {
+        let character = character.to_ascii_lowercase();
+        match (character, key.modifiers) {
+            ('z', KeyModifiers::CONTROL) => return buffer.history_step(false),
+            ('y', KeyModifiers::CONTROL) => return buffer.history_step(true),
+            ('z', modifiers) if modifiers == KeyModifiers::CONTROL | KeyModifiers::SHIFT => {
+                return buffer.history_step(true);
+            }
+            _ => {}
+        }
+    }
     if key.modifiers == KeyModifiers::CONTROL && matches!(key.code, KeyCode::Char('a' | 'A')) {
         buffer.select_all();
         return;
+    }
+    if key.modifiers == KeyModifiers::CONTROL {
+        match key.code {
+            KeyCode::Backspace => return buffer.delete_word(false),
+            KeyCode::Delete => return buffer.delete_word(true),
+            _ => {}
+        }
     }
     let extend = key.modifiers.contains(KeyModifiers::SHIFT);
     let modifiers = key.modifiers - KeyModifiers::SHIFT;
@@ -512,9 +591,7 @@ fn edit_text(buffer: &mut TextBuffer, key: KeyEvent, page: Option<isize>) {
         KeyCode::Tab if page.is_some() => buffer.insert("\t"),
         KeyCode::Backspace => buffer.backspace(),
         KeyCode::Delete => buffer.delete(),
-        KeyCode::Char(character) if !character.is_control() => {
-            buffer.insert(character.encode_utf8(&mut [0; 4]));
-        }
+        KeyCode::Char(character) if !character.is_control() => buffer.type_character(character),
         _ => {}
     }
 }

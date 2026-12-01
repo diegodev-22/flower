@@ -1,5 +1,7 @@
 //! Exercises commands through the same input and layout used by the terminal.
 
+#[path = "app/editing.rs"]
+mod editing;
 #[path = "app/general.rs"]
 mod general;
 #[path = "app/scroll.rs"]
@@ -285,7 +287,7 @@ fn active_selection(app: &App) -> Option<&str> {
 fn render(terminal: &mut Terminal<TestBackend>, app: &mut App) -> Screen {
     let mut screen = Screen::default();
     terminal
-        .draw(|frame| screen = ui::draw(frame, app, true))
+        .draw(|frame| screen = ui::draw(frame, app, true, None))
         .expect("test backend renders");
     screen
 }
@@ -295,11 +297,20 @@ fn key(app: &mut App, screen: &Screen, code: KeyCode, modifiers: KeyModifiers) {
 }
 
 fn click(app: &mut App, screen: &Screen, area: ratatui::layout::Rect) {
+    mouse(
+        app,
+        screen,
+        MouseEventKind::Down(MouseButton::Left),
+        area.as_position(),
+    );
+}
+
+fn mouse(app: &mut App, screen: &Screen, kind: MouseEventKind, point: ratatui::layout::Position) {
     app.handle(
         Event::Mouse(MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: area.x,
-            row: area.y,
+            kind,
+            column: point.x,
+            row: point.y,
             modifiers: KeyModifiers::NONE,
         }),
         screen,

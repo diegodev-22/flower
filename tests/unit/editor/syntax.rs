@@ -55,7 +55,7 @@ fn colors_common_languages_and_configuration_formats() {
             .unwrap_or_else(|| panic!("no grammar for {file}"));
         assert_eq!(syntax.name(), name, "{file}");
         let mut buffer = TextBuffer::new(source.to_owned());
-        assert!(syntax.prepare(&mut buffer, source.lines().count()));
+        assert!(!syntax.prepare(&mut buffer, source.lines().count(), None));
         let byte = source.find(token).expect("token in the fixture");
         let row = source[..byte].bytes().filter(|&byte| byte == b'\n').count();
         let in_line = source[..byte]
@@ -77,7 +77,7 @@ fn highlights_rust_comments_strings_and_keywords_with_distinct_colors() {
     let source = "let x = \"// string\"; // comment\r\n";
     let mut syntax = SyntaxHighlight::for_file(Path::new("MAIN.RS"), source).expect("Rust grammar");
     let mut buffer = TextBuffer::new(source.to_owned());
-    assert!(syntax.prepare(&mut buffer, 1));
+    assert!(!syntax.prepare(&mut buffer, 1, None));
     for (token, color) in [
         ("let", [209, 170, 250]),
         ("// string", [167, 223, 161]),
@@ -103,11 +103,13 @@ fn invalidates_downstream_grammar_state_when_a_multiline_comment_is_edited() {
     let mut syntax =
         SyntaxHighlight::for_file(Path::new("main.rs"), buffer.as_str()).expect("Rust grammar");
     let key_row = CHECKPOINT_INTERVAL + 1;
-    assert!(syntax.prepare(&mut buffer, key_row + 1));
+    assert!(!syntax.prepare(&mut buffer, key_row + 1, None));
     assert_eq!(syntax.line(key_row)[0].foreground, [201, 201, 201]);
     buffer.select_all();
     buffer.navigate(Movement::DocumentStart, false);
     buffer.delete();
-    assert!(syntax.prepare(&mut buffer, key_row + 1));
+    assert!(syntax.prepare(&mut buffer, key_row + 1, Some(std::time::Duration::ZERO)));
+    assert!(syntax.line(key_row).is_empty());
+    assert!(!syntax.prepare(&mut buffer, key_row + 1, None));
     assert_eq!(syntax.line(key_row)[0].foreground, [209, 170, 250]);
 }

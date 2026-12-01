@@ -2,7 +2,7 @@
 
 use std::{fs, io};
 
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::{
     Terminal,
     backend::{Backend, TestBackend},
@@ -11,7 +11,7 @@ use ratatui::{
 
 use crate::{app::shortcut_count, ui::ScrollTarget};
 
-use super::{App, Overlay, Screen, Settings, key, render, screen_contains};
+use super::{App, Overlay, Screen, Settings, key, mouse, render, screen_contains};
 
 #[test]
 fn scrollbars_drag_independently_in_editor_explorer_and_shortcuts() -> io::Result<()> {
@@ -367,17 +367,5 @@ fn drag_to_end(app: &mut App, screen: &Screen, bar: ScrollTarget) {
         screen,
         MouseEventKind::Drag(MouseButton::Left),
         bar.track.as_position(),
-    );
-}
-
-fn mouse(app: &mut App, screen: &Screen, kind: MouseEventKind, point: Position) {
-    app.handle(
-        Event::Mouse(MouseEvent {
-            kind,
-            column: point.x,
-            row: point.y,
-            modifiers: KeyModifiers::NONE,
-        }),
-        screen,
     );
 }

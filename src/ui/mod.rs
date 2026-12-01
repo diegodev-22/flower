@@ -11,6 +11,8 @@ mod status;
 mod tabs;
 mod text;
 
+use std::time::Duration;
+
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Margin, Position, Rect},
@@ -61,6 +63,7 @@ pub(crate) struct Screen {
     pub(crate) editor_left_limit: usize,
     pub(crate) pane_divider: Rect,
     pub(crate) resize_pointer: bool,
+    pub(crate) pending_highlight: bool,
     pub(crate) tabs: Vec<TabTarget>,
     pub(crate) menu_rows: Vec<(MenuItem, Rect)>,
     pub(crate) general_fields: Vec<GeneralTarget>,
@@ -96,7 +99,13 @@ impl Screen {
 /// Draws the workbench, then layers the current menu or dialog above it.
 ///
 /// Set `show_divider_hint` when the terminal cannot show a native resize pointer.
-pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool) -> Screen {
+/// `syntax_budget` bounds synchronous highlighting for this frame.
+pub(crate) fn draw(
+    frame: &mut Frame<'_>,
+    app: &mut App,
+    show_divider_hint: bool,
+    syntax_budget: Option<Duration>,
+) -> Screen {
     let bounds = frame.area();
     let language = app.language();
     let border = border_color(app.settings.preferences.border_color);
@@ -135,7 +144,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
 
     menus::bar(frame, header, language, &app.overlay, &mut screen);
     draw_explorer(frame, app, &mut screen);
-    draw_editor(frame, app, &mut screen);
+    draw_editor(frame, app, &mut screen, syntax_budget);
     if let Some(point) = app.divider_pointer(screen.pane_divider) {
         screen.resize_pointer = true;
         let highlight = Style::new()
@@ -375,7 +384,12 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     }
 }
 
-fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
+fn draw_editor(
+    frame: &mut Frame<'_>,
+    app: &mut App,
+    screen: &mut Screen,
+    syntax_budget: Option<Duration>,
+) {
     let focused = app.focus == Focus::Editor;
     let show_scrollbars = app.show_scrollbars(Focus::Editor, screen.editor);
     let wrap = app.settings.preferences.wrap_lines;
@@ -453,18 +467,17 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     }
     let end = tab.top.saturating_add(height).min(tab.viewport.row_count);
     let through_line = tab.viewport.row(end.saturating_sub(1)).line + 1;
-    let syntax = tab.syntax.as_mut().filter(|_| height > 0 && width > 0);
-    let syntax = syntax.and_then(|syntax| {
-        syntax
-            .prepare(&mut tab.document.buffer, through_line)
-            .then_some(&*syntax)
-    });
+    if let Some(syntax) = tab.syntax.as_mut().filter(|_| height > 0 && width > 0) {
+        screen.pending_highlight =
+            syntax.prepare(&mut tab.document.buffer, through_line, syntax_budget);
+    }
+    let syntax = tab.syntax.as_ref();
     let buffer = &tab.document.buffer;
     let (cursor_line, cursor_column) = buffer.position();
     let (cursor_row, cursor_column) = tab.viewport.caret(cursor_line, cursor_column);
     let selection = buffer.selection();
     let first_line = tab.viewport.row(tab.top).line;
-    let mut lines = buffer.lines().skip(first_line).peekable();
+    let mut lines = buffer.lines_from(first_line).peekable();
     let mut logical = first_line;
     for row_index in tab.top..end {
         let visual = tab.viewport.row(row_index);
