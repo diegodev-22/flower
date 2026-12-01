@@ -7,6 +7,8 @@ use ratatui::{
     Terminal, backend::TestBackend, layout::Rect, style::Color, symbols::scrollbar::DOUBLE_VERTICAL,
 };
 
+use crate::editor::text::display_width;
+
 use super::{
     App, Command, DiscardAction, Menu, MenuItem, Overlay, Screen, Settings, click, key,
     menu_target, render, screen_contains,
@@ -146,6 +148,36 @@ fn closes_tabs_by_mouse_and_keyboard_and_tracks_the_current_path() -> io::Result
     assert_eq!(app.current_path(), Some(project.canonicalize()?.as_path()));
     render(&mut terminal, &mut app);
     assert!(footer(&terminal).contains("Sample Project"));
+    Ok(())
+}
+
+#[test]
+fn shortens_long_status_paths_without_changing_the_open_path() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder
+        .path()
+        .join("a-parent-directory-name-that-is-long")
+        .join("another-parent-directory-name-that-is-long")
+        .join("visible-file.rs");
+    fs::create_dir_all(path.parent().expect("file has a parent"))?;
+    fs::write(&path, "fn main() {}")?;
+    let expected = path.canonicalize()?;
+    let mut app = App::new(folder.path().to_path_buf());
+    app.open_startup_path(&path);
+    let mut terminal = Terminal::new(TestBackend::new(120, 20)).expect("test backend initializes");
+
+    render(&mut terminal, &mut app);
+
+    let status = footer(&terminal);
+    let position_start = status.rfind("Rust").expect("file details are displayed");
+    let shown_path = status[..position_start].trim_end();
+    assert!(shown_path.starts_with('…'));
+    assert!(shown_path.ends_with("visible-file.rs"));
+    assert!(
+        display_width(shown_path) <= 40,
+        "displayed path should fit in one third: {shown_path}"
+    );
+    assert_eq!(app.current_path(), Some(expected.as_path()));
     Ok(())
 }
 

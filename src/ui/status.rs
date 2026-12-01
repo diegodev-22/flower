@@ -16,6 +16,8 @@ use crate::{
 
 use super::{TERMINAL_STYLE, WARNING, label};
 
+const MAX_PATH_DISPLAY_WIDTH: usize = 48;
+
 pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
     frame.render_widget(Block::default().style(TERMINAL_STYLE), area);
     let language = app.language();
@@ -63,8 +65,10 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
                 .areas(summary);
         let path = format!(" {}", display_path(path));
         let path_width = display_width(&path);
-        let available = usize::from(location.width);
-        // Keep the filename or last directory visible when the path is long.
+        // Keep long paths from crowding the file position or status messages.
+        let available = usize::from(location.width)
+            .min(usize::from(area.width / 3))
+            .min(MAX_PATH_DISPLAY_WIDTH);
         let location_text = if path_width > available && available > 0 {
             let tail = clip_line(&path, path_width - available + 1, available - 1);
             format!("…{tail}")
