@@ -40,15 +40,32 @@ fn settings_notice_expires_without_removing_the_file_status() -> io::Result<()> 
     assert!(deadline <= Instant::now() + Duration::from_secs(5));
     assert!(!app.expire_status(deadline - Duration::from_millis(1)));
     render(&mut terminal, &mut app);
-    assert!(screen_contains(&terminal, "Settings saved."));
+    assert!(screen_contains(&terminal, "| Settings saved. |"));
 
     assert!(app.expire_status(deadline));
     assert!(app.status_deadline().is_none());
     assert!(!app.expire_status(deadline));
     render(&mut terminal, &mut app);
-    assert!(!screen_contains(&terminal, "Settings saved."));
+    assert!(!screen_contains(&terminal, "| Settings saved. |"));
     assert!(screen_contains(&terminal, "Rust  |  Ln 1, Col 1"));
     assert!(screen_contains(&terminal, "main.rs"));
+    Ok(())
+}
+
+#[test]
+fn notice_delimiters_are_rendered_without_an_open_file() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let cwd = folder.path();
+    let settings = Settings::at(cwd.join("config"), cwd.join("state"));
+    let mut app = App::start(cwd.to_path_buf(), settings, None);
+    let mut terminal = Terminal::new(TestBackend::new(120, 20)).expect("test backend initializes");
+
+    open_general(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    click(&mut app, &screen, screen.accept);
+    render(&mut terminal, &mut app);
+
+    assert!(screen_contains(&terminal, "| Settings saved. |"));
     Ok(())
 }
 
