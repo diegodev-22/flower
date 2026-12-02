@@ -89,6 +89,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Display untracked files as `U` in the Git changes list instead of `??`.
 - The top bar shows **Noria** at the right, and the bottom bar shows the path
   of the active file or project folder.
 - The tab close button has its own background and highlights on hover.

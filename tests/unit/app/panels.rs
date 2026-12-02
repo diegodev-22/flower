@@ -442,6 +442,7 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     let list_heading = |offset| row_text(Rect::new(list.x, list.y + offset, list.width, 1));
     assert_eq!(list_heading(0).trim(), "Changes");
     assert!(list_heading(1).contains("draft.txt"));
+    assert!(list_heading(1).trim_start().starts_with("U draft.txt"));
     assert!(list_heading(1).trim_end().ends_with('+'));
     assert_eq!(button(GitAction::Stage(0)).y, list.y + 1);
     assert!(
