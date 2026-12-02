@@ -59,7 +59,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
     let [summary, position] =
         Layout::horizontal([Constraint::Min(0), Constraint::Length(width)]).areas(area);
 
-    let notice = app.status.as_ref().map(|message| message.render(language));
+    let notice = app.status().map(|message| message.render(language));
     if let Some(path) = app.current_path() {
         let notice_width = notice.as_ref().map_or(0, |text| {
             (display_width(text) + 3).min(usize::from(summary.width / 2)) as u16

@@ -108,7 +108,7 @@ impl App {
         if split && consoles.visible_sessions().count() >= 2 {
             self.consoles.visible = true;
             self.focus = Focus::Terminal;
-            self.status = Some(Message::new("terminal-split-limit"));
+            self.set_status(Some(Message::new("terminal-split-limit")));
             return;
         }
         let result = Console::spawn(self.workspace_directory(), command);
@@ -134,7 +134,7 @@ impl App {
                 self.focus = Focus::Terminal;
                 self.status = None;
             }
-            Err(error) => self.status = Some(Message::error("terminal-error", error)),
+            Err(error) => self.set_status(Some(Message::error("terminal-error", error))),
         }
     }
 

@@ -704,7 +704,7 @@ impl App {
                 match self.clipboard.copy(GITHUB_CLI_INSTALL) {
                     Ok(()) => {
                         self.overlay = Overlay::None;
-                        self.status = Some(Message::new("github-cli-copied"));
+                        self.set_status(Some(Message::new("github-cli-copied")));
                     }
                     Err(error) => {
                         self.overlay = Overlay::Git(Box::new(GitDialog::GithubSetup {

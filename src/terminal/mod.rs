@@ -84,6 +84,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
             selection_scroll = Some(now + SELECTION_SCROLL_INTERVAL);
         }
         let edits_ready = now >= edit_idle_until;
+        redraw |= app.expire_status(now);
         redraw |= app.update_syntax(edits_ready, terminal_height);
         if redraw {
             #[cfg(windows)]
@@ -110,6 +111,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
             (!edits_ready).then_some(edit_idle_until),
             selection_scroll,
             app.completion_deadline(),
+            app.status_deadline(),
             (!app.consoles.sessions.is_empty() || app.git.needs_poll() || app.completion_busy())
                 .then(|| now + PANEL_POLL_INTERVAL),
         ]

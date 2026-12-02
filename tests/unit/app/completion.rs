@@ -26,8 +26,7 @@ fn distinguishes_other_languages_from_rust_files_outside_cargo() -> io::Result<(
         key(&mut app, &screen, KeyCode::End, KeyModifiers::NONE);
         key(&mut app, &screen, KeyCode::F(4), KeyModifiers::NONE);
         assert_eq!(
-            app.status
-                .as_ref()
+            app.status()
                 .expect("completion notice")
                 .render(app.language()),
             notice
@@ -122,9 +121,7 @@ fn completes_unsaved_rust_text_with_the_local_server() -> io::Result<()> {
         app.completion_choices()
             .is_some_and(|(items, _)| { items.iter().any(|item| item.label() == "result_value") }),
         "rust-analyzer completion was not displayed: {:?}",
-        app.status
-            .as_ref()
-            .map(|status| status.render(app.language())),
+        app.status().map(|status| status.render(app.language())),
     );
     assert!(screen_contains(&terminal, "result_value"));
     key(&mut app, &screen, KeyCode::Tab, KeyModifiers::NONE);
@@ -271,9 +268,7 @@ fn check_server_completion(file: &std::path::Path, expected: &str) -> io::Result
         panic!(
             "missing completions for {}: {:?}",
             file.display(),
-            app.status
-                .as_ref()
-                .map(|notice| notice.render(app.language()))
+            app.status().map(|notice| notice.render(app.language()))
         );
     });
     let index = items

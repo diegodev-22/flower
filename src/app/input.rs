@@ -116,7 +116,7 @@ impl App {
                         .map_or(Ok(()), |console| console.key(key))
                 };
                 if let Err(error) = result {
-                    self.status = Some(Message::error("terminal-error", error));
+                    self.set_status(Some(Message::error("terminal-error", error)));
                 }
                 return;
             }
@@ -431,7 +431,7 @@ impl App {
                         && !entry.expanded
                         && let Err(error) = explorer.set_expanded(true)
                     {
-                        self.status = Some(Message::error("status-expand-error", error));
+                        self.set_status(Some(Message::error("status-expand-error", error)));
                     }
                 }
             }
@@ -441,7 +441,7 @@ impl App {
                     .is_some_and(|entry| entry.expanded)
                 {
                     if let Err(error) = explorer.set_expanded(false) {
-                        self.status = Some(Message::error("status-collapse-error", error));
+                        self.set_status(Some(Message::error("status-collapse-error", error)));
                     }
                 } else {
                     explorer.select_parent();
@@ -460,7 +460,7 @@ impl App {
         };
         if entry.directory {
             if let Err(error) = explorer.set_expanded(!entry.expanded) {
-                self.status = Some(Message::error("status-folder-error", error));
+                self.set_status(Some(Message::error("status-folder-error", error)));
             }
         } else {
             let result = entry
@@ -468,7 +468,7 @@ impl App {
                 .canonicalize()
                 .and_then(|path| self.open_file(path));
             if let Err(error) = result {
-                self.status = Some(Message::error("status-file-error", error));
+                self.set_status(Some(Message::error("status-file-error", error)));
             }
         }
     }
@@ -526,7 +526,7 @@ impl App {
                 if let Some(console) = self.consoles.active_mut()
                     && let Err(error) = console.paste(text)
                 {
-                    self.status = Some(Message::error("terminal-error", error));
+                    self.set_status(Some(Message::error("terminal-error", error)));
                 }
             }
             Overlay::None if self.focus == Focus::Editor && editing_source => {
@@ -582,7 +582,7 @@ impl App {
             _ => return,
         };
         if let Err(error) = result {
-            self.status = Some(Message::error("status-clipboard-error", error));
+            self.set_status(Some(Message::error("status-clipboard-error", error)));
         }
     }
 

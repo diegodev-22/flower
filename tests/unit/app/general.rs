@@ -1,6 +1,9 @@
 //! Checks General settings through their input, rendering, and storage paths.
 
-use std::{fs, io};
+use std::{
+    fs, io,
+    time::{Duration, Instant},
+};
 
 use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
 use ratatui::{
@@ -15,6 +18,39 @@ use crate::{
 };
 
 use super::{App, Language, Overlay, Screen, Settings, click, key, render, screen_contains};
+
+#[test]
+fn settings_notice_expires_without_removing_the_file_status() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let cwd = folder.path();
+    let path = cwd.join("main.rs");
+    fs::write(&path, "fn main() {}\n")?;
+    let settings = Settings::at(cwd.join("config"), cwd.join("state"));
+    let mut app = App::start(cwd.to_path_buf(), settings, Some(&path));
+    let mut terminal = Terminal::new(TestBackend::new(120, 20)).expect("test backend initializes");
+    open_general(&mut app);
+    let screen = render(&mut terminal, &mut app);
+
+    let start = Instant::now();
+    click(&mut app, &screen, screen.accept);
+    let deadline = app
+        .status_deadline()
+        .expect("settings notice has an expiration");
+    assert!(deadline >= start + Duration::from_secs(5));
+    assert!(deadline <= Instant::now() + Duration::from_secs(5));
+    assert!(!app.expire_status(deadline - Duration::from_millis(1)));
+    render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "Settings saved."));
+
+    assert!(app.expire_status(deadline));
+    assert!(app.status_deadline().is_none());
+    assert!(!app.expire_status(deadline));
+    render(&mut terminal, &mut app);
+    assert!(!screen_contains(&terminal, "Settings saved."));
+    assert!(screen_contains(&terminal, "Rust  |  Ln 1, Col 1"));
+    assert!(screen_contains(&terminal, "main.rs"));
+    Ok(())
+}
 
 #[test]
 fn chooses_border_colors_and_inherits_the_terminal_background() -> io::Result<()> {

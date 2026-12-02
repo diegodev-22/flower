@@ -142,6 +142,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Dismiss temporary status-bar messages after five seconds.
 - Place filenames directly after their explorer guides and color folder icons
   with the selected workbench border color.
 - Keep editor indentation guides at full levels even around aligned comments,

@@ -20,6 +20,7 @@ mod tests;
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    time::{Duration, Instant},
 };
 
 use ratatui::layout::Position;
@@ -45,6 +46,14 @@ pub(crate) use source_control::{
     CommitComparison, CommitFile, DiffLine, GITHUB_CLI_INSTALL, GitAction, GitDecoration,
     GitDialog, HistoryRow, Repository,
 };
+
+const STATUS_DURATION: Duration = Duration::from_secs(5);
+
+/// A temporary notice in the workbench footer.
+struct StatusNotice {
+    message: Message,
+    deadline: Instant,
+}
 
 /// Controls which pane receives unmodified keys and shows a focused border.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -212,7 +221,7 @@ pub(crate) struct App {
     previews: [Option<MarkdownPreview>; 2],
     pub(crate) focus: Focus,
     pub(crate) overlay: Overlay,
-    pub(crate) status: Option<Message>,
+    status: Option<StatusNotice>,
     pub(crate) pointer: Option<Position>,
     pub(crate) explorer_width: Option<u16>,
     pub(crate) consoles: Consoles,
@@ -269,6 +278,33 @@ impl App {
         self.settings.preferences.language
     }
 
+    fn set_status(&mut self, message: Option<Message>) {
+        self.status = message.map(|message| StatusNotice {
+            message,
+            deadline: Instant::now() + STATUS_DURATION,
+        });
+    }
+
+    pub(crate) fn status(&self) -> Option<&Message> {
+        self.status.as_ref().map(|notice| &notice.message)
+    }
+
+    pub(crate) fn status_deadline(&self) -> Option<Instant> {
+        self.status.as_ref().map(|notice| notice.deadline)
+    }
+
+    /// Clears an expired footer notice and reports whether to redraw.
+    pub(crate) fn expire_status(&mut self, now: Instant) -> bool {
+        if self
+            .status_deadline()
+            .is_some_and(|deadline| now >= deadline)
+        {
+            self.status = None;
+            return true;
+        }
+        false
+    }
+
     /// Returns the active file's path, or the project root when no file is open.
     pub(crate) fn current_path(&self) -> Option<&Path> {
         self.active_tab()
@@ -304,10 +340,11 @@ impl App {
                 view.reveal_cursor = true;
             }
         }
-        self.status = Some(match self.settings.apply(preferences) {
+        let message = match self.settings.apply(preferences) {
             Ok(()) => Message::new("status-settings-saved"),
             Err(error) => Message::error("status-settings-not-saved", error),
-        });
+        };
+        self.set_status(Some(message));
         self.overlay = Overlay::None;
     }
 
@@ -328,10 +365,10 @@ impl App {
             }
         });
         if let Err(error) = result {
-            self.status = Some(
+            self.set_status(Some(
                 Message::error("status-open-startup-error", error)
                     .with("path", path.display().to_string()),
-            );
+            ));
         }
     }
 
@@ -343,7 +380,7 @@ impl App {
         match path.canonicalize().and_then(Explorer::open) {
             Ok(explorer) => self.show_workspace(explorer),
             Err(error) => {
-                self.status = Some(Message::error("status-project-restore-error", error));
+                self.set_status(Some(Message::error("status-project-restore-error", error)));
             }
         }
     }
@@ -417,7 +454,7 @@ impl App {
             .active_tab_index()
             .filter(|_| self.active_is_markdown())
         else {
-            self.status = Some(Message::new("status-preview-markdown-only"));
+            self.set_status(Some(Message::new("status-preview-markdown-only")));
             return;
         };
         self.focus = Focus::Editor;
@@ -540,10 +577,10 @@ impl App {
                 }
                 self.selecting_text = false;
                 self.dismiss_completion();
-                self.status = Some(Message::new("status-reloaded"));
+                self.set_status(Some(Message::new("status-reloaded")));
             }
             DiskChange::Conflict if !already_conflicted => {
-                self.status = Some(Message::new("status-disk-conflict"));
+                self.set_status(Some(Message::new("status-disk-conflict")));
             }
             _ => {}
         }
@@ -604,7 +641,7 @@ impl App {
                 }
             }
             Command::CloseAllTabs => self.request_discard(DiscardAction::CloseAllTabs),
-            Command::Quit if self.git.busy() => self.status = Some(Message::new("git-working")),
+            Command::Quit if self.git.busy() => self.set_status(Some(Message::new("git-working"))),
             Command::Quit => self.request_discard(DiscardAction::Quit),
         }
     }
@@ -733,7 +770,7 @@ impl App {
             .and_then(|text| text.strip_suffix('"'))
             .unwrap_or(raw);
         if path.is_empty() {
-            self.status = Some(Message::new("status-enter-path"));
+            self.set_status(Some(Message::new("status-enter-path")));
             return false;
         }
         self.open_path_value(command, Path::new(path))
@@ -746,7 +783,7 @@ impl App {
             _ => Ok(()),
         });
         if let Err(error) = result {
-            self.status = Some(Message::error("status-path-error", error));
+            self.set_status(Some(Message::error("status-path-error", error)));
             return false;
         }
         true
@@ -800,11 +837,12 @@ impl App {
 
     /// Remembers and displays an accepted workspace.
     fn open_workspace(&mut self, explorer: Explorer) {
-        self.status = self
+        let message = self
             .settings
             .remember_project(&explorer.root)
             .err()
             .map(|error| Message::error("status-project-not-saved", error));
+        self.set_status(message);
         self.show_workspace(explorer);
     }
 
@@ -836,14 +874,15 @@ impl App {
     }
 
     fn save_active(&mut self) {
-        self.status = Some(match self.active_tab_mut() {
+        let message = match self.active_tab_mut() {
             None => Message::new("status-no-active-file"),
             Some(tab) if !tab.document.is_dirty() => Message::new("status-no-changes"),
             Some(tab) => match tab.document.save() {
                 Ok(()) => Message::new("status-file-saved"),
                 Err(error) => Message::error("status-save-error", error),
             },
-        });
+        };
+        self.set_status(Some(message));
     }
 
     /// Saves independent buffers even if one file has an error or conflict.
@@ -862,7 +901,7 @@ impl App {
                 }
             }
         }
-        self.status = Some(if failed > 0 {
+        self.set_status(Some(if failed > 0 {
             Message::new("status-save-all-error")
                 .with("saved", saved)
                 .with("failed", failed)
@@ -871,7 +910,7 @@ impl App {
             Message::new("status-save-all").with("saved", saved)
         } else {
             Message::new("status-no-changes")
-        });
+        }));
     }
 }
 

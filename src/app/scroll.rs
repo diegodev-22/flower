@@ -276,7 +276,10 @@ impl App {
                     && let Some(width) = self.explorer_width
                     && let Err(error) = self.settings.remember_explorer_width(width)
                 {
-                    self.status = Some(Message::error("status-explorer-width-not-saved", error));
+                    self.set_status(Some(Message::error(
+                        "status-explorer-width-not-saved",
+                        error,
+                    )));
                 }
                 return true;
             }

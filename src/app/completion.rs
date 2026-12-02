@@ -97,7 +97,7 @@ impl App {
         };
         let Some(language) = Language::for_path(&anchor.path) else {
             if manual {
-                self.status = Some(Message::new("completion-unsupported"));
+                self.set_status(Some(Message::new("completion-unsupported")));
             }
             return;
         };
@@ -106,7 +106,7 @@ impl App {
         }
         let Some(project) = Project::for_file(&anchor.path, language) else {
             if manual && self.completion.items.is_empty() {
-                self.status = Some(Message::new("completion-needs-cargo"));
+                self.set_status(Some(Message::new("completion-needs-cargo")));
             }
             return;
         };
@@ -115,7 +115,7 @@ impl App {
         };
         if tab.document.buffer.as_str().len() > lsp::MAX_DOCUMENT_BYTES {
             if manual {
-                self.status = Some(Message::new("completion-file-too-large"));
+                self.set_status(Some(Message::new("completion-file-too-large")));
             }
             return;
         }
@@ -137,14 +137,14 @@ impl App {
                 Err(error) => {
                     self.completion.failed_project = Some(project);
                     if manual {
-                        self.status = Some(Message::error("completion-error", error));
+                        self.set_status(Some(Message::error("completion-error", error)));
                     }
                     return;
                 }
             }
         }
         if manual && self.completion.items.is_empty() {
-            self.status = Some(Message::new("completion-waiting"));
+            self.set_status(Some(Message::new("completion-waiting")));
         }
         let query = Query { anchor, manual };
         if self.completion.waiting {
@@ -191,7 +191,7 @@ impl App {
                 .take()
                 .map(|client| client.project.clone());
             if query.manual {
-                self.status = Some(missing_server(server));
+                self.set_status(Some(missing_server(server)));
             }
         }
     }
@@ -313,7 +313,7 @@ impl App {
             ),
         };
         if target.manual {
-            self.status = notice;
+            self.set_status(notice);
         }
         target.manual
     }
