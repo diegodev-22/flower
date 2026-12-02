@@ -11,6 +11,33 @@ use ratatui::{Terminal, backend::TestBackend};
 use super::{App, click, key, render, screen_contains};
 
 #[test]
+fn distinguishes_other_languages_from_rust_files_outside_cargo() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let mut app = App::new(folder.path().to_path_buf());
+    let mut terminal = Terminal::new(TestBackend::new(100, 25)).expect("test backend initializes");
+    for (name, notice) in [
+        ("example.ts", "Only Rust (.rs) is supported."),
+        ("example.rs", "Smart suggestions need Cargo.toml."),
+    ] {
+        let file = folder.path().join(name);
+        fs::write(&file, "value.member")?;
+        app.open_startup_path(&file);
+        let screen = render(&mut terminal, &mut app);
+        key(&mut app, &screen, KeyCode::End, KeyModifiers::NONE);
+        key(&mut app, &screen, KeyCode::F(4), KeyModifiers::NONE);
+        assert_eq!(
+            app.status
+                .as_ref()
+                .expect("completion notice")
+                .render(app.language()),
+            notice
+        );
+        assert!(!app.completion_busy());
+    }
+    Ok(())
+}
+
+#[test]
 fn offers_templates_from_the_toolbar_and_while_typing_without_cargo() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
     let file = folder.path().join("standalone.rs");

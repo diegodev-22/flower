@@ -119,6 +119,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Explain separately when completion is unavailable for the current language
+  and when a Rust file has no Cargo project.
+
 - GitHub actions show localized, copyable installation instructions when
   GitHub CLI is missing, including when starting interactive sign-in.
 - Wrapped lines keep the original line's indentation for their continuations

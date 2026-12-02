@@ -94,6 +94,12 @@ impl App {
         let Some(anchor) = self.completion_anchor() else {
             return;
         };
+        if !self.active_is_rust() {
+            if manual {
+                self.status = Some(Message::new("completion-rust-only"));
+            }
+            return;
+        }
         if manual {
             self.show_snippets(&anchor, true);
         }
