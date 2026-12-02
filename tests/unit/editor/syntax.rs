@@ -51,7 +51,7 @@ fn colors_common_languages_and_configuration_formats() {
             [209, 170, 250],
         ),
     ] {
-        let syntax = SyntaxHighlight::prepare(Path::new(file), source, false, None, 0)
+        let syntax = SyntaxHighlight::prepare(Path::new(file), source, false, None, 0, |_| true)
             .unwrap_or_else(|| panic!("no grammar for {file}"));
         assert_eq!(syntax.name(), name, "{file}");
         let byte = source.find(token).expect("token in the fixture");
@@ -73,7 +73,7 @@ fn colors_common_languages_and_configuration_formats() {
 #[test]
 fn highlights_rust_comments_strings_and_keywords_with_distinct_colors() {
     let source = "let x = \"// string\"; // comment\r\n";
-    let syntax = SyntaxHighlight::prepare(Path::new("MAIN.RS"), source, false, None, 0)
+    let syntax = SyntaxHighlight::prepare(Path::new("MAIN.RS"), source, false, None, 0, |_| true)
         .expect("Rust grammar");
     for (token, color) in [
         ("let", [209, 170, 250]),
@@ -92,12 +92,31 @@ fn highlights_rust_comments_strings_and_keywords_with_distinct_colors() {
 }
 
 #[test]
+fn keeps_multiline_grammar_state_when_publishing_the_first_screen() {
+    let source = "/* comment\nlet still_comment = true;\n*/\nlet keyword = true;";
+    let mut first_screen = None;
+    let full = SyntaxHighlight::prepare(Path::new("main.rs"), source, false, None, 0, |syntax| {
+        if syntax.lines.len() == 1 {
+            first_screen = Some(syntax.clone());
+        }
+        true
+    })
+    .expect("Rust grammar");
+    let first_screen = first_screen.expect("first screen published");
+    assert_eq!(first_screen.line(0)[0].foreground, [201, 201, 201]);
+    assert!(first_screen.line(1).is_empty());
+    assert!(std::ptr::eq(first_screen.line(0), full.line(0)));
+    assert_eq!(full.line(1)[0].foreground, [201, 201, 201]);
+    assert_eq!(full.line(3)[0].foreground, [209, 170, 250]);
+}
+
+#[test]
 fn invalidates_downstream_grammar_state_when_a_multiline_comment_is_edited() {
     let prefix = "// header\n".repeat(CHECKPOINT_INTERVAL);
     let mut buffer = TextBuffer::new(format!("{prefix}/* comment\nlet value = 42;\n"));
     let path = Path::new("main.rs");
-    let syntax =
-        SyntaxHighlight::prepare(path, buffer.as_str(), false, None, 0).expect("Rust grammar");
+    let syntax = SyntaxHighlight::prepare(path, buffer.as_str(), false, None, 0, |_| true)
+        .expect("Rust grammar");
     let key_row = CHECKPOINT_INTERVAL + 1;
     assert_eq!(syntax.line(key_row)[0].foreground, [201, 201, 201]);
     buffer.clear_change();
@@ -105,7 +124,10 @@ fn invalidates_downstream_grammar_state_when_a_multiline_comment_is_edited() {
     buffer.delete();
     let changed = buffer.change_start().expect("edit tracked");
     assert_eq!(changed, prefix.len());
-    let updated = SyntaxHighlight::prepare(path, buffer.as_str(), false, Some(&syntax), changed)
+    let updated =
+        SyntaxHighlight::prepare(path, buffer.as_str(), false, Some(&syntax), changed, |_| {
+            true
+        })
         .expect("Rust grammar");
     assert_eq!(syntax.line(key_row)[0].foreground, [201, 201, 201]);
     assert!(std::ptr::eq(syntax.line(0), updated.line(0)));

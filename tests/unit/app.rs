@@ -292,8 +292,9 @@ fn active_selection(app: &App) -> Option<&str> {
 
 fn render(terminal: &mut Terminal<TestBackend>, app: &mut App) -> Screen {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let height = terminal.size().expect("test terminal size").height;
     loop {
-        app.update_syntax(true);
+        app.update_syntax(true, height);
         if !app.syntax_busy() {
             break;
         }

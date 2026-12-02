@@ -82,9 +82,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Typing updates the display before syntax highlighting, and wrapping
   recalculates only edited lines when the viewport width stays the same.
 - Existing syntax colors remain visible while updated highlighting is prepared.
-- Recognized source files within the highlighting limits open with colors
-  ready throughout the document. Highlighting now runs in the background, and
-  scrolling reuses the prepared colors in both editor views.
+- Source files show their first screen with syntax colors without waiting for
+  the whole document to be highlighted. The rest is colored in the background,
+  and switching to an unprepared tab prioritizes its colors.
 - Split views of the same file keep separate scroll positions and wrap
   layouts, avoiding reflow when scrolling between panes of different widths.
 - Long paths in the status bar are shortened so they do not crowd file details.

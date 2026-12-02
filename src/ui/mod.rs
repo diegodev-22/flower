@@ -729,16 +729,6 @@ fn draw_editor_view(
         screen.editor_views.push(target);
         return;
     };
-    if tab.syntax.loading() {
-        label(
-            frame,
-            row(area, 0),
-            &language.text("editor-loading"),
-            TERMINAL_STYLE.fg(MUTED),
-        );
-        screen.editor_views.push(target);
-        return;
-    }
 
     let buffer = &tab.document.buffer;
     let view = &mut tab.views[slot];
@@ -758,14 +748,27 @@ fn draw_editor_view(
     let text_height = available_height - u16::from(has_horizontal);
     let height = usize::from(text_height);
     let last = view.viewport.row_count.saturating_sub(height.max(1));
-    target.left_limit = left_limit;
-    target.text = Rect::new(area.x + gutter, area.y, text_width, text_height);
-    let text_area = target.text;
     if height > 0 {
         view.top = view.top.min(last);
     }
     view.left = view.left.min(left_limit);
     view.prepare_view(buffer, height, width);
+    let end = view.top.saturating_add(height).min(view.viewport.row_count);
+    // Show a source view only once every visible line has its initial colors.
+    if end > view.top && !tab.syntax.covers(view.viewport.row(end - 1).line) {
+        label(
+            frame,
+            row(area, 0),
+            &language.text("editor-loading"),
+            TERMINAL_STYLE.fg(MUTED),
+        );
+        screen.editor_views.push(target);
+        return;
+    }
+
+    target.left_limit = left_limit;
+    target.text = Rect::new(area.x + gutter, area.y, text_width, text_height);
+    let text_area = target.text;
     if show_scrollbars && last > 0 && height >= 2 && vertical_space > 0 {
         target.scroll = pane_scrollbar(
             frame,
@@ -784,7 +787,6 @@ fn draw_editor_view(
             left_limit,
         );
     }
-    let end = view.top.saturating_add(height).min(view.viewport.row_count);
     let syntax = tab.syntax.highlight();
     let (cursor_line, cursor_column) = buffer.position();
     let (cursor_row, cursor_column) = view.viewport.caret(cursor_line, cursor_column);
