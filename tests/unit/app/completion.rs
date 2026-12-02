@@ -73,10 +73,22 @@ fn completes_unsaved_rust_text_with_the_local_server() -> io::Result<()> {
     let screen = render(&mut terminal, &mut app);
     key(&mut app, &screen, KeyCode::End, KeyModifiers::CONTROL);
     app.handle(
-        Event::Paste("fn demo(sample: Sample) { let _ = sample.res".to_owned()),
+        Event::Paste("fn demo(sample: Sample) { let _ = sample".to_owned()),
         &screen,
     );
-    key(&mut app, &screen, KeyCode::Char(' '), KeyModifiers::CONTROL);
+    for character in ['.', 'r', 'e', 's'] {
+        key(
+            &mut app,
+            &screen,
+            KeyCode::Char(character),
+            KeyModifiers::NONE,
+        );
+    }
+    assert!(
+        app.completion_deadline().is_some(),
+        "typing schedules the first request"
+    );
+    assert!(!app.completion_busy());
     wait_for_completion(&mut app);
     let screen = render(&mut terminal, &mut app);
     assert!(

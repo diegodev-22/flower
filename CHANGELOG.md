@@ -15,8 +15,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   action to the Rust editor toolbar.
 - Request context-aware Rust completions in Cargo projects with `Ctrl+Space` or `F4`
   using a locally installed rust-analyzer.
-- After the first Rust completion request, show suggestions automatically
-  after `.` or `::` while editing in the same project.
+- Show Rust completions automatically for identifier prefixes and after `.` or
+  `::` in Cargo projects, without requiring a first manual request.
 
 - A workbench for Windows Terminal with a black theme, a project explorer,
   a tabbed editor, and a File menu.

@@ -47,6 +47,7 @@ impl Choice {
 #[derive(Default)]
 pub(super) struct Completion {
     client: Option<Client>,
+    failed_root: Option<PathBuf>,
     waiting: bool,
     target: Option<Query>,
     queued: Option<Query>,
@@ -117,7 +118,7 @@ impl App {
             .as_ref()
             .is_none_or(|client| client.root != root)
         {
-            if !manual {
+            if !manual && self.completion.failed_root.as_deref() == Some(root) {
                 return;
             }
             let root = root.to_owned();
@@ -125,10 +126,13 @@ impl App {
             self.completion.waiting = false;
             self.completion.target = None;
             self.completion.queued = None;
-            match Client::start(root) {
+            match Client::start(root.clone()) {
                 Ok(client) => self.completion.client = Some(client),
                 Err(error) => {
-                    self.status = Some(Message::error("completion-error", error));
+                    self.completion.failed_root = Some(root);
+                    if manual {
+                        self.status = Some(Message::error("completion-error", error));
+                    }
                     return;
                 }
             }
@@ -170,7 +174,11 @@ impl App {
             self.completion.target = Some(query);
             self.completion.waiting = true;
         } else {
-            self.completion.client = None;
+            self.completion.failed_root = self
+                .completion
+                .client
+                .take()
+                .map(|client| client.root.clone());
             if query.manual {
                 self.status = Some(Message::new("completion-unavailable"));
             }
@@ -195,32 +203,18 @@ impl App {
         self.completion.selected = 0;
     }
 
-    /// Debounces member and path completions after the user has started the server.
+    /// Shows local templates and debounces semantic requests for eligible Rust text.
     pub(super) fn schedule_completion(&mut self) {
-        if self.active_is_rust()
-            && let Some(anchor) = self.completion_anchor()
-        {
-            self.show_snippets(&anchor, false);
-        }
-        let Some(client) = &self.completion.client else {
+        let Some(anchor) = self.completion_anchor().filter(|_| self.active_is_rust()) else {
             return;
         };
-        let Some(tab) = self.active_tab() else {
-            return;
-        };
-        let path = &tab.document.path;
-        let buffer = &tab.document.buffer;
-        if !path.starts_with(&client.root)
-            || !path
-                .extension()
-                .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"))
-            || buffer.as_str().len() > lsp::MAX_DOCUMENT_BYTES
+        self.show_snippets(&anchor, false);
+        if self.completion.items.is_empty()
+            && let Some(tab) = self.active_tab()
+            && tab.document.buffer.as_str().len() <= lsp::MAX_DOCUMENT_BYTES
+            && rust_snippets::completion_prefix(&tab.document.buffer)
+                .is_some_and(|prefix| prefix.qualified || prefix.range.len() >= 2)
         {
-            return;
-        }
-        let before = buffer.as_str()[..buffer.cursor_byte()]
-            .trim_end_matches(|character: char| character.is_alphanumeric() || character == '_');
-        if before.ends_with('.') || before.ends_with("::") {
             self.completion.automatic_at = Some(Instant::now() + COMPLETION_IDLE);
         }
     }
@@ -263,7 +257,11 @@ impl App {
             .filter(|queued| Some(&queued.anchor) == current.as_ref());
         let connection_failed = matches!(reply, Err(Failure::Missing | Failure::Connection(_)));
         if connection_failed {
-            self.completion.client = None;
+            self.completion.failed_root = self
+                .completion
+                .client
+                .take()
+                .map(|client| client.root.clone());
         } else if let Some(queued) = queued {
             let manual = queued.manual;
             self.submit_completion(queued);
