@@ -9,6 +9,15 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Preserve indentation on Enter, indent Rust blocks automatically, and use
+  four spaces for Rust indentation unless the line uses tabs.
+- Offer local Rust templates for `if`, `for`, and `const`, and add a Suggest
+  action to the Rust editor toolbar.
+- Request context-aware Rust completions in Cargo projects with `Ctrl+Space` or `F4`
+  using a locally installed rust-analyzer.
+- Show Rust completions automatically for identifier prefixes and after `.` or
+  `::` in Cargo projects, without requiring a first manual request.
+
 - A workbench for Windows Terminal with a black theme, a project explorer,
   a tabbed editor, and a File menu.
 - Open folders or individual files from the File menu or command line.
@@ -109,6 +118,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   lets you drag a full-height divider to resize split shells.
 
 ### Fixed
+
+- Explain separately when completion is unavailable for the current language
+  and when a Rust file has no Cargo project.
 
 - GitHub actions show localized, copyable installation instructions when
   GitHub CLI is missing, including when starting interactive sign-in.

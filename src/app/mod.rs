@@ -4,6 +4,7 @@
 //! Invoking a command through a shortcut, menu, or mouse uses the same code.
 
 mod clipboard;
+mod completion;
 mod consoles;
 mod explorer;
 mod general;
@@ -189,6 +190,7 @@ pub(crate) fn reveal(origin: usize, index: usize, extent: usize) -> usize {
 pub(crate) struct App {
     cwd: PathBuf,
     clipboard: Clipboard,
+    completion: completion::Completion,
     pub(crate) settings: Settings,
     pub(crate) explorer: Option<Explorer>,
     pub(crate) tabs: Vec<Tab>,
@@ -219,6 +221,7 @@ impl App {
         Self {
             cwd,
             clipboard: Clipboard::default(),
+            completion: completion::Completion::default(),
             settings: Settings::default(),
             explorer: None,
             tabs: Vec::new(),
@@ -367,6 +370,12 @@ impl App {
                     .iter()
                     .any(|candidate| extension.eq_ignore_ascii_case(candidate))
             })
+    }
+
+    /// Recognizes Rust source independently of background syntax detection.
+    pub(crate) fn active_is_rust(&self) -> bool {
+        self.active_tab()
+            .is_some_and(|tab| crate::editor::is_rust_source(&tab.document.path))
     }
 
     pub(crate) fn editor_is_preview(&self, side: EditorSide) -> bool {
@@ -521,6 +530,7 @@ impl App {
                     }
                 }
                 self.selecting_text = false;
+                self.dismiss_completion();
                 self.status = Some(Message::new("status-reloaded"));
             }
             DiskChange::Conflict if !already_conflicted => {

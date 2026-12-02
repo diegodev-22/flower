@@ -5,7 +5,7 @@
 //! consistent grid. Child output never goes straight to the host terminal.
 
 #[cfg(windows)]
-mod job;
+pub(crate) mod job;
 
 use std::{
     io::{self, Read, Write},

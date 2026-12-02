@@ -10,6 +10,38 @@ use super::{
 };
 
 #[test]
+fn indents_rust_with_enter_tab_and_closing_braces() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("main.rs");
+    fs::write(&path, "fn main() { }\r\n")?;
+    let mut app = App::new(folder.path().to_path_buf());
+    app.open_startup_path(&path);
+    let mut terminal = Terminal::new(TestBackend::new(80, 20)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    key(&mut app, &screen, KeyCode::End, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Left, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Left, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
+    let buffer = &app.active_tab().expect("open file").document.buffer;
+    assert_eq!(buffer.as_str(), "fn main() {\r\n    \r\n}\r\n");
+    assert_eq!(buffer.position(), (1, 4));
+    key(&mut app, &screen, KeyCode::Tab, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Char('}'), KeyModifiers::NONE);
+    let buffer = &app.active_tab().expect("open file").document.buffer;
+    assert_eq!(buffer.as_str(), "fn main() {\r\n    }\r\n}\r\n");
+    key(&mut app, &screen, KeyCode::Char('z'), KeyModifiers::CONTROL);
+    assert_eq!(
+        app.active_tab()
+            .expect("open file")
+            .document
+            .buffer
+            .as_str(),
+        "fn main() {\r\n        \r\n}\r\n"
+    );
+    Ok(())
+}
+
+#[test]
 fn saves_incomplete_code_and_keeps_editing_after_the_save() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("main.rs");

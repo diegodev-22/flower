@@ -61,6 +61,7 @@ fn drive(app: &mut App, stdout: Stdout, session: &mut Session) -> io::Result<()>
     while !app.should_exit {
         let now = Instant::now();
         redraw |= app.consoles.drain() | app.poll_source_control();
+        redraw |= app.poll_completion();
         if now >= next_refresh {
             app.refresh();
             next_refresh = Instant::now() + REFRESH_INTERVAL;
@@ -89,7 +90,8 @@ fn drive(app: &mut App, stdout: Stdout, session: &mut Session) -> io::Result<()>
             app.syntax_busy().then(|| now + SYNTAX_POLL_INTERVAL),
             (!edits_ready).then_some(edit_idle_until),
             selection_scroll,
-            (!app.consoles.sessions.is_empty() || app.git.needs_poll())
+            app.completion_deadline(),
+            (!app.consoles.sessions.is_empty() || app.git.needs_poll() || app.completion_busy())
                 .then(|| now + PANEL_POLL_INTERVAL),
         ]
         .into_iter()

@@ -36,6 +36,7 @@ impl App {
                             .tab_at(point)
                             .map(|tab| (tab.index, tab.close.contains(point))),
                         screen.editor_split_button.contains(point),
+                        screen.rust_completion_button.contains(point),
                         screen.markdown_preview_button.contains(point),
                         screen.markdown_side_button.contains(point),
                     )
@@ -62,7 +63,10 @@ impl App {
                 return previous != Some(hover_target(point)) || previous_panes != panes(point);
             }
             Event::Mouse(mouse) => self.mouse(mouse, screen),
-            Event::Paste(text) => self.paste(&text),
+            Event::Paste(text) => {
+                self.dismiss_completion();
+                self.paste(&text);
+            }
             Event::Resize(..) => {
                 self.scroll_drag = None;
                 self.selecting_text = false;
@@ -73,6 +77,7 @@ impl App {
             }
             Event::FocusGained => self.refresh(),
             Event::FocusLost => {
+                self.dismiss_completion();
                 self.pointer = None;
                 self.scroll_drag = None;
                 self.selecting_text = false;
@@ -83,6 +88,9 @@ impl App {
     }
 
     fn key(&mut self, key: KeyEvent, screen: &Screen) {
+        if self.completion_key(key) {
+            return;
+        }
         if matches!(self.overlay, Overlay::None) {
             if key.code == KeyCode::Char('`') && key.modifiers == KeyModifiers::CONTROL {
                 self.console_action(ConsoleAction::Toggle);
@@ -315,6 +323,7 @@ impl App {
             return;
         }
         let slot = self.editor_view_slot(self.editor_side);
+        let rust = self.active_is_rust();
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
@@ -343,8 +352,24 @@ impl App {
             view.reveal_cursor = true;
             return;
         }
-        edit_text(&mut tab.document.buffer, key, Some(page));
+        let revision = tab.document.buffer.revision();
+        let buffer = &mut tab.document.buffer;
+        if is_text_input(key.modifiers) {
+            match key.code {
+                KeyCode::Enter => buffer.insert_newline(rust),
+                KeyCode::Tab => buffer.insert_indent(rust),
+                KeyCode::Char('}') if rust => buffer.type_rust_closing_brace(),
+                _ => edit_text(buffer, key, Some(page)),
+            }
+        } else {
+            edit_text(buffer, key, Some(page));
+        }
         view.reveal_cursor = true;
+        if tab.document.buffer.revision() != revision
+            && matches!(key.code, KeyCode::Char(_) | KeyCode::Backspace)
+        {
+            self.schedule_completion();
+        }
     }
 
     fn explorer_key(&mut self, code: KeyCode, screen: &Screen) {
@@ -529,6 +554,16 @@ impl App {
     fn mouse(&mut self, mouse: MouseEvent, screen: &Screen) {
         let point = Position::new(mouse.column, mouse.row);
         let previous = self.pointer.replace(point);
+        if matches!(
+            mouse.kind,
+            MouseEventKind::Down(_)
+                | MouseEventKind::ScrollUp
+                | MouseEventKind::ScrollDown
+                | MouseEventKind::ScrollLeft
+                | MouseEventKind::ScrollRight
+        ) {
+            self.dismiss_completion();
+        }
         if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
             self.selecting_text = false;
         }
@@ -787,6 +822,9 @@ impl App {
             {
                 self.git_action(action);
             }
+        } else if screen.rust_completion_button.contains(point) {
+            self.focus = Focus::Editor;
+            self.request_completion(true);
         } else if screen.editor_split_button.contains(point) {
             self.toggle_editor_split();
         } else if screen.markdown_preview_button.contains(point) {
@@ -854,7 +892,7 @@ fn pointer_index(origin: usize, point: u16, start: u16, extent: u16) -> usize {
 
 /// Shares editing and navigation between a document and the path field.
 ///
-/// Only documents accept line breaks, tabs, and vertical navigation.
+/// `page` enables vertical navigation in documents.
 fn edit_text(buffer: &mut TextBuffer, key: KeyEvent, page: Option<isize>) {
     if let KeyCode::Char(character) = key.code {
         let character = character.to_ascii_lowercase();
@@ -892,8 +930,6 @@ fn edit_text(buffer: &mut TextBuffer, key: KeyEvent, page: Option<isize>) {
     }
     match key.code {
         KeyCode::Esc => buffer.clear_selection(),
-        KeyCode::Enter if page.is_some() => buffer.insert_newline(),
-        KeyCode::Tab if page.is_some() => buffer.insert("\t"),
         KeyCode::Backspace => buffer.backspace(),
         KeyCode::Delete => buffer.delete(),
         KeyCode::Char(character) if !character.is_control() => buffer.type_character(character),

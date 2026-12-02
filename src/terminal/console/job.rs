@@ -1,8 +1,8 @@
-//! Owns the Windows process tree associated with one integrated terminal.
+//! Owns a Windows child process tree until its owning session closes.
 
 use std::{
     io, mem,
-    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
+    os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle},
     ptr,
 };
 
@@ -13,7 +13,7 @@ use windows_sys::Win32::System::JobObjects::{
     SetInformationJobObject,
 };
 
-pub(super) struct Job {
+pub(crate) struct Job {
     _handle: OwnedHandle,
 }
 
@@ -23,6 +23,15 @@ impl Job {
         let process = child
             .as_raw_handle()
             .ok_or_else(|| io::Error::other("Missing pseudoterminal process handle"))?;
+        Self::attach_handle(process)
+    }
+
+    /// Assigns a live process to a job that is killed when its handle closes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the Windows error if the job cannot be created or assigned.
+    pub(crate) fn attach_handle(process: RawHandle) -> io::Result<Self> {
         // SAFETY: Null attributes use the default security descriptor. A null
         // name creates a private job instead of opening an existing one.
         let raw = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };

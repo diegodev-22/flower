@@ -1,0 +1,370 @@
+//! Coordinates Rust completion requests and guards against stale editor edits.
+
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+use crate::{
+    editor::rust_snippets::{self, Snippet},
+    i18n::Message,
+    lsp::{self, Client, Failure, Request, completion::Suggestion},
+};
+
+use super::{App, EditorSide, Focus, Overlay};
+
+const COMPLETION_IDLE: Duration = Duration::from_millis(180);
+
+#[derive(Clone, PartialEq, Eq)]
+struct Anchor {
+    path: PathBuf,
+    revision: usize,
+    caret: usize,
+    side: EditorSide,
+}
+
+struct Query {
+    anchor: Anchor,
+    manual: bool,
+}
+
+pub(crate) enum Choice {
+    Snippet(Snippet),
+    Server(Suggestion),
+}
+
+impl Choice {
+    pub(crate) fn label(&self) -> &str {
+        match self {
+            Self::Snippet(snippet) => snippet.label(),
+            Self::Server(suggestion) => &suggestion.label,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Completion {
+    client: Option<Client>,
+    failed_root: Option<PathBuf>,
+    waiting: bool,
+    target: Option<Query>,
+    queued: Option<Query>,
+    automatic_at: Option<Instant>,
+    visible: Option<Query>,
+    items: Vec<Choice>,
+    selected: usize,
+}
+
+impl App {
+    fn completion_anchor(&self) -> Option<Anchor> {
+        if self.focus != Focus::Editor
+            || !matches!(self.overlay, Overlay::None)
+            || self.editor_is_preview(self.editor_side)
+        {
+            return None;
+        }
+        let tab = self.active_tab()?;
+        let buffer = &tab.document.buffer;
+        buffer.selection().is_none().then(|| Anchor {
+            path: tab.document.path.clone(),
+            revision: buffer.revision(),
+            caret: buffer.cursor_byte(),
+            side: self.editor_side,
+        })
+    }
+
+    pub(super) fn dismiss_completion(&mut self) {
+        let completion = &mut self.completion;
+        let manual = completion.target.take().is_some_and(|query| query.manual)
+            || completion.queued.as_ref().is_some_and(|query| query.manual);
+        if manual && completion.waiting {
+            self.status = None;
+        }
+        completion.queued = None;
+        completion.automatic_at = None;
+        completion.visible = None;
+        completion.items.clear();
+        completion.selected = 0;
+    }
+
+    pub(super) fn request_completion(&mut self, manual: bool) {
+        self.completion.automatic_at = None;
+        let Some(anchor) = self.completion_anchor() else {
+            return;
+        };
+        if !self.active_is_rust() {
+            if manual {
+                self.status = Some(Message::new("completion-rust-only"));
+            }
+            return;
+        }
+        if manual {
+            self.show_snippets(&anchor, true);
+        }
+        let Some(root) = lsp::cargo_root(&anchor.path) else {
+            if manual && self.completion.items.is_empty() {
+                self.status = Some(Message::new("completion-needs-cargo"));
+            }
+            return;
+        };
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        if tab.document.buffer.as_str().len() > lsp::MAX_DOCUMENT_BYTES {
+            if manual {
+                self.status = Some(Message::new("completion-file-too-large"));
+            }
+            return;
+        }
+        if self
+            .completion
+            .client
+            .as_ref()
+            .is_none_or(|client| client.root != root)
+        {
+            if !manual && self.completion.failed_root.as_deref() == Some(root) {
+                return;
+            }
+            let root = root.to_owned();
+            self.completion.client = None;
+            self.completion.waiting = false;
+            self.completion.target = None;
+            self.completion.queued = None;
+            match Client::start(root.clone()) {
+                Ok(client) => self.completion.client = Some(client),
+                Err(error) => {
+                    self.completion.failed_root = Some(root);
+                    if manual {
+                        self.status = Some(Message::error("completion-error", error));
+                    }
+                    return;
+                }
+            }
+        }
+        if manual && self.completion.items.is_empty() {
+            self.status = Some(Message::new("completion-waiting"));
+        }
+        let query = Query { anchor, manual };
+        if self.completion.waiting {
+            match &mut self.completion.target {
+                Some(pending) if pending.anchor == query.anchor => pending.manual |= manual,
+                _ => self.completion.queued = Some(query),
+            }
+        } else {
+            self.submit_completion(query);
+        }
+    }
+
+    fn submit_completion(&mut self, query: Query) {
+        let Some(client) = &self.completion.client else {
+            return;
+        };
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        let buffer = &tab.document.buffer;
+        let row = buffer.position().0;
+        let Some((start, _)) = buffer.lines_from(row).next() else {
+            return;
+        };
+        let text = buffer.as_str();
+        let request = Request {
+            path: query.anchor.path.clone(),
+            position: lsp::completion::position(row, &text[start..query.anchor.caret]),
+            text: text.to_owned(),
+            caret: query.anchor.caret,
+        };
+        if client.request(request) {
+            self.completion.target = Some(query);
+            self.completion.waiting = true;
+        } else {
+            self.completion.failed_root = self
+                .completion
+                .client
+                .take()
+                .map(|client| client.root.clone());
+            if query.manual {
+                self.status = Some(Message::new("completion-unavailable"));
+            }
+        }
+    }
+
+    fn show_snippets(&mut self, anchor: &Anchor, manual: bool) {
+        let items: Vec<_> = self
+            .active_tab()
+            .filter(|_| self.active_is_rust())
+            .map(|tab| {
+                rust_snippets::matching(&tab.document.buffer, manual)
+                    .map(Choice::Snippet)
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.completion.visible = (!items.is_empty()).then(|| Query {
+            anchor: anchor.clone(),
+            manual,
+        });
+        self.completion.items = items;
+        self.completion.selected = 0;
+    }
+
+    /// Shows local templates and debounces semantic requests for eligible Rust text.
+    pub(super) fn schedule_completion(&mut self) {
+        let Some(anchor) = self.completion_anchor().filter(|_| self.active_is_rust()) else {
+            return;
+        };
+        self.show_snippets(&anchor, false);
+        if self.completion.items.is_empty()
+            && let Some(tab) = self.active_tab()
+            && tab.document.buffer.as_str().len() <= lsp::MAX_DOCUMENT_BYTES
+            && rust_snippets::completion_prefix(&tab.document.buffer)
+                .is_some_and(|prefix| prefix.qualified || prefix.range.len() >= 2)
+        {
+            self.completion.automatic_at = Some(Instant::now() + COMPLETION_IDLE);
+        }
+    }
+
+    /// Returns the pending auto-completion deadline for the terminal event loop.
+    pub(crate) fn completion_deadline(&self) -> Option<Instant> {
+        self.completion.automatic_at
+    }
+
+    /// Keeps the event loop polling while a completion request is outstanding.
+    pub(crate) fn completion_busy(&self) -> bool {
+        self.completion.waiting
+    }
+
+    /// Reads suggestions without blocking and ignores results for an old caret.
+    pub(crate) fn poll_completion(&mut self) -> bool {
+        if self
+            .completion_deadline()
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            self.request_completion(false);
+        }
+        if !self.completion.waiting {
+            return false;
+        }
+        let Some(reply) = self.completion.client.as_ref().and_then(Client::poll) else {
+            return false;
+        };
+        self.completion.waiting = false;
+        let current = self.completion_anchor();
+        let target = self
+            .completion
+            .target
+            .take()
+            .filter(|target| Some(&target.anchor) == current.as_ref());
+        let queued = self
+            .completion
+            .queued
+            .take()
+            .filter(|queued| Some(&queued.anchor) == current.as_ref());
+        let connection_failed = matches!(reply, Err(Failure::Missing | Failure::Connection(_)));
+        if connection_failed {
+            self.completion.failed_root = self
+                .completion
+                .client
+                .take()
+                .map(|client| client.root.clone());
+        } else if let Some(queued) = queued {
+            let manual = queued.manual;
+            self.submit_completion(queued);
+            return manual;
+        }
+        let Some(target) = target.or(queued) else {
+            return false;
+        };
+        let notice = match reply {
+            Ok(items) if items.is_empty() && self.completion.items.is_empty() => {
+                Some(Message::new("completion-empty"))
+            }
+            Ok(items) => {
+                self.completion
+                    .items
+                    .extend(items.into_iter().map(Choice::Server));
+                if target.manual {
+                    self.status = None;
+                }
+                self.completion.visible = Some(target);
+                return true;
+            }
+            Err(Failure::Missing) => Some(Message::new("completion-unavailable")),
+            Err(Failure::Request(error)) => Some(Message::error("completion-error", error)),
+            Err(Failure::Connection(error)) => {
+                Some(Message::error("completion-connection-error", error))
+            }
+        };
+        if target.manual {
+            self.status = notice;
+        }
+        target.manual
+    }
+
+    /// Returns the visible choices only if their document and caret still match.
+    pub(crate) fn completion_choices(&self) -> Option<(&[Choice], usize)> {
+        let completion = &self.completion;
+        (!completion.items.is_empty()
+            && completion
+                .visible
+                .as_ref()
+                .is_some_and(|query| self.completion_anchor().as_ref() == Some(&query.anchor)))
+        .then_some((&completion.items, completion.selected))
+    }
+
+    pub(super) fn completion_key(&mut self, key: KeyEvent) -> bool {
+        let invoke = matches!(key.code, KeyCode::Char(' ' | '@'))
+            && key.modifiers == KeyModifiers::CONTROL
+            || matches!(key.code, KeyCode::F(4) | KeyCode::Null) && key.modifiers.is_empty();
+        if self.focus == Focus::Editor && matches!(self.overlay, Overlay::None) && invoke {
+            self.request_completion(true);
+            return true;
+        }
+        if self.completion_choices().is_some() && key.modifiers.is_empty() {
+            let completion = &mut self.completion;
+            match key.code {
+                KeyCode::Up => completion.selected = completion.selected.saturating_sub(1),
+                KeyCode::Down => {
+                    completion.selected = (completion.selected + 1).min(completion.items.len() - 1);
+                }
+                KeyCode::Enter
+                    if completion
+                        .visible
+                        .as_ref()
+                        .is_some_and(|query| !query.manual) =>
+                {
+                    self.dismiss_completion();
+                    return false;
+                }
+                KeyCode::Enter | KeyCode::Tab => {
+                    let suggestion = completion.items.swap_remove(completion.selected);
+                    self.dismiss_completion();
+                    let slot = self.editor_view_slot(self.editor_side);
+                    if let Some(tab) = self.active_tab_mut() {
+                        let buffer = &mut tab.document.buffer;
+                        let applied = match suggestion {
+                            Choice::Snippet(snippet) => snippet.apply(buffer),
+                            Choice::Server(suggestion) => suggestion.apply(buffer),
+                        };
+                        if applied {
+                            tab.views[slot].reveal_cursor = true;
+                        }
+                    }
+                }
+                KeyCode::Esc => self.dismiss_completion(),
+                _ => {
+                    self.dismiss_completion();
+                    return false;
+                }
+            }
+            return true;
+        }
+        if key.code == KeyCode::Esc && self.completion.waiting && self.completion.target.is_some() {
+            self.dismiss_completion();
+            return true;
+        }
+        self.dismiss_completion();
+        false
+    }
+}
