@@ -10,6 +10,13 @@ fn inspect(directory: &Path) -> Result<Option<Repository>, String> {
         .transpose()
 }
 
+fn text_output(root: &Path, operation: Operation) -> Result<String, CommandError> {
+    match execute(root, operation)? {
+        OperationOutput::Text(text) => Ok(text),
+        _ => panic!("expected text output"),
+    }
+}
+
 #[test]
 fn stages_literal_paths_and_commits_only_the_index() -> Result<(), Box<dyn std::error::Error>> {
     let directory = tempdir()?;
@@ -27,7 +34,7 @@ fn stages_literal_paths_and_commits_only_the_index() -> Result<(), Box<dyn std::
     assert!(!repo.upstream);
     execute(root, Operation::Stage("a[1] file.txt".into()))?;
     assert!(
-        execute(
+        text_output(
             root,
             Operation::Diff {
                 path: "a[1] file.txt".into(),
@@ -37,7 +44,7 @@ fn stages_literal_paths_and_commits_only_the_index() -> Result<(), Box<dyn std::
         .contains("+one")
     );
     assert!(
-        execute(
+        text_output(
             root,
             Operation::Diff {
                 path: "a1 file.txt".into(),
@@ -68,7 +75,7 @@ fn stages_literal_paths_and_commits_only_the_index() -> Result<(), Box<dyn std::
     assert_eq!(commit.summary, "First commit");
     assert_eq!(commit.author, "Noria Test");
     assert!(!commit.merge);
-    let details = execute(root, Operation::ShowCommit(commit.hash.clone()))?;
+    let details = text_output(root, Operation::ShowCommit(commit.hash.clone()))?;
     assert!(details.starts_with("First commit\n"));
     assert!(details.lines().any(|line| line == "main"));
     assert!(!details.contains(&commit.hash));

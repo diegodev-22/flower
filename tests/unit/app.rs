@@ -1,5 +1,7 @@
 //! Exercises commands through the same input and layout used by the terminal.
 
+#[path = "app/commit_comparison.rs"]
+mod commit_comparison;
 #[path = "app/completion.rs"]
 mod completion;
 #[path = "app/editing.rs"]

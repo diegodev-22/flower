@@ -1,0 +1,213 @@
+//! Exercises history expansion and the split comparison through mouse input.
+
+use std::{
+    fs, io,
+    process::Command,
+    thread,
+    time::{Duration, Instant},
+};
+
+use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEventKind};
+use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+
+use crate::app::{EditorSide, GitAction};
+
+use super::{App, Overlay, Screen, Settings, click, key, mouse, render, screen_contains};
+
+#[test]
+fn expands_commit_files_and_compares_the_selected_revisions() -> io::Result<()> {
+    let fixture = tempfile::tempdir()?;
+    let root = fixture.path().join("project");
+    fs::create_dir(&root)?;
+    let git = |args: &[&str]| -> io::Result<()> {
+        let output = Command::new("git").current_dir(&root).args(args).output()?;
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
+    };
+    git(&["init", "--initial-branch=main"])?;
+    git(&["config", "user.name", "Noria Test"])?;
+    git(&["config", "user.email", "noria-test@example.invalid"])?;
+    git(&["config", "commit.gpgsign", "false"])?;
+    let tail = (0..30).map(|i| format!("tail {i}\n")).collect::<String>();
+    let path = root.join("file [1].txt");
+    fs::write(&path, format!("before\nold value\nsame\n{tail}"))?;
+    fs::write(root.join("old name.txt"), "file to rename\n")?;
+    fs::write(root.join("deleted.txt"), "deleted content\n")?;
+    git(&["add", "--all"])?;
+    git(&["commit", "-m", "Initial files"])?;
+    fs::write(
+        &path,
+        format!("before\nnew value\nextra value\nsame\n{tail}"),
+    )?;
+    fs::rename(root.join("old name.txt"), root.join("new name.txt"))?;
+    fs::remove_file(root.join("deleted.txt"))?;
+    fs::write(root.join("added.txt"), "added content\n")?;
+    fs::write(root.join("image.bin"), [0, 1, 2])?;
+    git(&["add", "--all"])?;
+    git(&["commit", "-m", "Change several files"])?;
+    git(&["commit", "--allow-empty", "-m", "No changes"])?;
+    fs::write(&path, "worktree contents")?;
+
+    let settings = Settings::at(fixture.path().join("config"), fixture.path().join("state"));
+    let mut app = App::start(root.clone(), settings, Some(&root));
+    app.open_startup_path(&path);
+    app.handle(Event::Paste("unsaved ".into()), &Screen::default());
+    app.git.expanded = true;
+    app.git_action(GitAction::Toggle);
+    settle(&mut app);
+    let mut terminal = Terminal::new(TestBackend::new(120, 33)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    click(&mut app, &screen, target(&screen, GitAction::ShowCommit(0)));
+    settle(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "No file changes"));
+    let commit = target(&screen, GitAction::ShowCommit(1));
+    click(&mut app, &screen, commit);
+    settle(&mut app);
+
+    let screen = render(&mut terminal, &mut app);
+    let latest = screen
+        .git_buttons
+        .iter()
+        .filter_map(|(action, area)| {
+            matches!(action, GitAction::CompareCommitFile(1, _)).then_some((*action, *area))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(latest.len(), 5);
+    assert_eq!(latest[0].1.y, commit.y + 1);
+    assert_eq!(target(&screen, GitAction::ShowCommit(2)).y, commit.y + 6);
+    let file_button = |screen: &Screen, terminal: &Terminal<TestBackend>, name: &str| {
+        screen
+            .git_buttons
+            .iter()
+            .find_map(|(action, area)| {
+                let text = (area.x..area.right())
+                    .map(|x| terminal.backend().buffer()[(x, area.y)].symbol())
+                    .collect::<String>();
+                (matches!(action, GitAction::CompareCommitFile(1, _)) && text.contains(name))
+                    .then_some(*area)
+            })
+            .expect("changed file is visible")
+    };
+    click(
+        &mut app,
+        &screen,
+        file_button(&screen, &terminal, "file [1].txt"),
+    );
+    settle(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    assert!(matches!(app.overlay, Overlay::None));
+    let before = screen.editor_view(EditorSide::Primary).unwrap();
+    let after = screen.editor_view(EditorSide::Secondary).unwrap();
+    assert!(before.area.right() < after.area.left());
+    let row_text = |terminal: &Terminal<TestBackend>, area: Rect, y| {
+        (area.x..area.right())
+            .map(|x| terminal.backend().buffer()[(x, y)].symbol())
+            .collect::<String>()
+    };
+    let y = before.text.y;
+    assert_eq!(y, after.text.y);
+    assert!(row_text(&terminal, before.area, y + 1).contains("-  2 old value"));
+    assert!(row_text(&terminal, after.area, y + 1).contains("+  2 new value"));
+    let before_code = Rect::new(
+        before.area.x,
+        before.text.y,
+        before.text.right() - before.area.x,
+        before.text.height,
+    );
+    assert!(row_text(&terminal, before_code, y + 2).trim().is_empty());
+    assert!(row_text(&terminal, after.area, y + 2).contains("+  3 extra value"));
+    assert!(row_text(&terminal, before.area, y + 3).contains("3 same"));
+    assert!(row_text(&terminal, after.area, y + 3).contains("4 same"));
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::ScrollDown,
+        before.text.as_position(),
+    );
+    let screen = render(&mut terminal, &mut app);
+    assert!(row_text(&terminal, before.area, y).contains("same"));
+    assert!(row_text(&terminal, after.area, y).contains("same"));
+
+    app.handle(Event::Paste("should not edit".into()), &screen);
+    key(&mut app, &screen, KeyCode::Char('x'), KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Char('s'), KeyModifiers::CONTROL);
+    assert_eq!(fs::read_to_string(&path)?, "worktree contents");
+    click(&mut app, &screen, screen.comparison_close);
+    assert_eq!(
+        app.active_tab().unwrap().document.buffer.as_str(),
+        "unsaved worktree contents"
+    );
+
+    for (name, expected) in [
+        ("added.txt", "added content"),
+        ("deleted.txt", "deleted content"),
+        ("new name.txt", "old name.txt → new name.txt"),
+        ("image.bin", "Binary file"),
+    ] {
+        let screen = render(&mut terminal, &mut app);
+        click(&mut app, &screen, file_button(&screen, &terminal, name));
+        settle(&mut app);
+        render(&mut terminal, &mut app);
+        assert!(screen_contains(&terminal, expected), "{expected}");
+    }
+
+    app.refresh_source_control(true);
+    settle(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    assert!(
+        screen
+            .git_buttons
+            .iter()
+            .any(|(action, _)| matches!(action, GitAction::CompareCommitFile(1, _)))
+    );
+    click(&mut app, &screen, target(&screen, GitAction::ShowCommit(1)));
+    let screen = render(&mut terminal, &mut app);
+    assert!(
+        !screen
+            .git_buttons
+            .iter()
+            .any(|(action, _)| matches!(action, GitAction::CompareCommitFile(1, _)))
+    );
+    click(&mut app, &screen, target(&screen, GitAction::ShowCommit(2)));
+    settle(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    click(
+        &mut app,
+        &screen,
+        target(&screen, GitAction::CompareCommitFile(2, 0)),
+    );
+    settle(&mut app);
+    let comparison = app.git.comparison.as_ref().unwrap();
+    assert!(comparison.rows.iter().all(|row| row[0].is_none()));
+    assert!(
+        comparison
+            .rows
+            .iter()
+            .any(|row| row[1].as_ref().is_some_and(|line| line.changed))
+    );
+    Ok(())
+}
+
+fn target(screen: &Screen, action: GitAction) -> Rect {
+    screen
+        .git_buttons
+        .iter()
+        .find(|(candidate, _)| *candidate == action)
+        .expect("Git action is visible")
+        .1
+}
+
+fn settle(app: &mut App) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.git.needs_poll() {
+        assert!(Instant::now() < deadline, "the Git worker timed out");
+        if !app.poll_source_control() {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+}

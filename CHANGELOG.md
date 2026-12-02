@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Expand commits in the Git history to see their changed files. Open a file
+  for a synchronized split comparison with red removals and green additions.
 - Show `Noria | Project Name` in the Windows Terminal tab and update it when
   switching projects.
 - Add folder icons and tree guides to the explorer, plus indentation guides in

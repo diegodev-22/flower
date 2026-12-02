@@ -16,8 +16,8 @@ use std::{
 use crate::{editor::text::TextBuffer, i18n::Message};
 
 use super::{App, Focus, Overlay};
-use git::{CommandError, Operation};
-pub(crate) use git::{HistoryRow, Repository};
+use git::{CommandError, Operation, OperationOutput};
+pub(crate) use git::{CommitComparison, CommitFile, DiffLine, HistoryRow, Repository};
 
 /// A Git change shown in the explorer, ordered by priority in mixed folders.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -75,6 +75,8 @@ pub(crate) enum GitAction {
     Unstage(usize),
     Diff(usize),
     ShowCommit(usize),
+    CommitDetails(usize),
+    CompareCommitFile(usize, usize),
 }
 
 impl GitAction {
@@ -104,8 +106,8 @@ impl GitAction {
             Self::Output => "git-output",
             Self::Stage(_) => "git-stage",
             Self::Unstage(_) => "git-unstage",
-            Self::Diff(_) => "git-diff",
-            Self::ShowCommit(_) => "git-commit-details",
+            Self::Diff(_) | Self::CompareCommitFile(..) => "git-diff",
+            Self::ShowCommit(_) | Self::CommitDetails(_) => "git-commit-details",
         }
     }
 }
@@ -143,6 +145,9 @@ pub(crate) struct SourceControl {
     pub(crate) message_left: usize,
     pub(crate) repo: Option<Repository>,
     pub(crate) notice: Option<Message>,
+    pub(crate) comparison: Option<CommitComparison>,
+    expanded_commits: HashMap<String, Vec<CommitFile>>,
+    comparison_requested: bool,
     decorations: HashMap<PathBuf, GitDecoration>,
     context: Option<PathBuf>,
     job: Option<Job>,
@@ -170,6 +175,9 @@ impl Default for SourceControl {
             message_left: 0,
             repo: None,
             notice: None,
+            comparison: None,
+            expanded_commits: HashMap::new(),
+            comparison_requested: false,
             decorations: HashMap::new(),
             context: None,
             job: None,
@@ -188,7 +196,7 @@ struct Job {
 }
 
 struct Completion {
-    operation: Option<Result<String, CommandError>>,
+    operation: Option<Result<OperationOutput, CommandError>>,
     snapshot: Option<Result<Snapshot, String>>,
 }
 
@@ -249,11 +257,22 @@ impl SourceControl {
     fn update_repository(&mut self, result: Result<Option<Repository>, String>) {
         match result {
             Ok(repo) => {
+                self.expanded_commits.retain(|hash, _| {
+                    repo.as_ref().is_some_and(|repo| {
+                        self.repo.as_ref().is_some_and(|old| old.root == repo.root)
+                            && repo.history.iter().any(|row| {
+                                row.commit
+                                    .as_ref()
+                                    .is_some_and(|commit| &commit.hash == hash)
+                            })
+                    })
+                });
                 self.repo = repo;
                 self.scroll(0, 0);
             }
             Err(error) => {
                 self.repo = None;
+                self.expanded_commits.clear();
                 self.notice = Some(Message::error("git-error", error));
             }
         }
@@ -273,6 +292,8 @@ impl SourceControl {
         if self.context.as_deref() != Some(context) {
             self.context = Some(context.to_path_buf());
             self.repo = None;
+            self.expanded_commits.clear();
+            self.close_comparison();
             self.notice = None;
             self.decorations.clear();
             self.top = 0;
@@ -338,9 +359,28 @@ impl SourceControl {
 
     /// Returns the last origin that fills the list without scrolling past its end.
     pub(super) fn last_row(&self, height: u16) -> usize {
+        self.list_len().saturating_sub(usize::from(height))
+    }
+
+    /// Includes the visible children of expanded commits in the scrollbar range.
+    pub(crate) fn list_len(&self) -> usize {
         self.repo.as_ref().map_or(0, |repo| {
-            repo.list_len().saturating_sub(usize::from(height))
+            let children: usize = self
+                .expanded_commits
+                .values()
+                .map(|files| files.len().max(1))
+                .sum();
+            repo.history_row() + 1 + repo.history.len().max(1) + children
         })
+    }
+
+    pub(crate) fn commit_files(&self, hash: &str) -> Option<&[CommitFile]> {
+        self.expanded_commits.get(hash).map(Vec::as_slice)
+    }
+
+    pub(super) fn close_comparison(&mut self) {
+        self.comparison = None;
+        self.comparison_requested = false;
     }
 }
 
@@ -390,6 +430,9 @@ impl App {
         let Ok(result) = result else {
             self.git.notice = Some(Message::new("git-worker-closed"));
             self.git.queued = None;
+            if matches!(action, Some(GitAction::CompareCommitFile(..))) {
+                self.git.comparison_requested = false;
+            }
             return true;
         };
         if let Some(snapshot) = result.snapshot {
@@ -409,8 +452,23 @@ impl App {
             }
         }
         if let (Some(action), Some(operation)) = (action, result.operation) {
+            let requested = !matches!(action, GitAction::CompareCommitFile(..))
+                || std::mem::take(&mut self.git.comparison_requested);
             match operation {
-                Ok(_) if action == GitAction::GithubLogin => {
+                Ok(OperationOutput::CommitFiles { hash, files }) => {
+                    self.git.expanded_commits.insert(hash, files);
+                }
+                Ok(OperationOutput::Comparison(comparison)) => {
+                    if requested && matches!(self.overlay, Overlay::None) {
+                        self.dismiss_completion();
+                        self.git.comparison = Some(comparison);
+                        self.focus = Focus::Editor;
+                        self.scroll_drag = None;
+                        self.selecting_text = false;
+                        self.status = None;
+                    }
+                }
+                Ok(OperationOutput::Text(_)) if action == GitAction::GithubLogin => {
                     self.launch_console(
                         false,
                         Some((
@@ -419,15 +477,15 @@ impl App {
                         )),
                     );
                 }
-                Ok(text)
+                Ok(OperationOutput::Text(text))
                     if matches!(
                         action,
-                        GitAction::Diff(_) | GitAction::ShowCommit(_) | GitAction::GithubAccount
+                        GitAction::Diff(_) | GitAction::CommitDetails(_) | GitAction::GithubAccount
                     ) =>
                 {
                     self.show_git_output(action.label(), text);
                 }
-                Ok(text) => {
+                Ok(OperationOutput::Text(text)) => {
                     self.git.notice = Some(Message::new("git-done"));
                     if !text.is_empty() {
                         self.git.last_output = Some(LastOutput::Command(action.label(), text));
@@ -442,7 +500,7 @@ impl App {
                     self.git.notice = Some(Message::new("github-cli-missing"));
                     self.show_github_setup();
                 }
-                Err(CommandError::Git(error)) => {
+                Err(CommandError::Git(error)) if requested => {
                     self.git.notice = Some(Message::error("git-error", &error));
                     self.show_git_output(action.label(), error);
                 }
@@ -450,6 +508,7 @@ impl App {
                     self.git.notice = Some(Message::error("github-cli-error", &error));
                     self.show_git_output(action.label(), error);
                 }
+                Err(CommandError::Git(_)) => {}
             }
         }
         if let Some(action) = self.git.queued.take() {
@@ -575,13 +634,39 @@ impl App {
                             },
                         }
                     }
-                    GitAction::ShowCommit(index) => {
+                    GitAction::ShowCommit(index) | GitAction::CommitDetails(index) => {
                         let Some(commit) =
                             repo.history.get(index).and_then(|row| row.commit.as_ref())
                         else {
                             return;
                         };
-                        Operation::ShowCommit(commit.hash.clone())
+                        if action == GitAction::CommitDetails(index) {
+                            Operation::ShowCommit(commit.hash.clone())
+                        } else if self.git.expanded_commits.remove(&commit.hash).is_some() {
+                            return;
+                        } else {
+                            Operation::CommitFiles(commit.hash.clone())
+                        }
+                    }
+                    GitAction::CompareCommitFile(index, file) => {
+                        let Some(commit) =
+                            repo.history.get(index).and_then(|row| row.commit.as_ref())
+                        else {
+                            return;
+                        };
+                        let Some(file) = self
+                            .git
+                            .commit_files(&commit.hash)
+                            .and_then(|files| files.get(file))
+                        else {
+                            return;
+                        };
+                        let operation = Operation::CompareCommitFile {
+                            hash: commit.hash.clone(),
+                            file: file.clone(),
+                        };
+                        self.git.comparison_requested = true;
+                        operation
                     }
                     GitAction::Fetch => Operation::Fetch,
                     GitAction::Pull | GitAction::Sync => {

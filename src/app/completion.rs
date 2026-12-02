@@ -60,6 +60,7 @@ pub(super) struct Completion {
 impl App {
     fn completion_anchor(&self) -> Option<Anchor> {
         if self.focus != Focus::Editor
+            || self.git.comparison.is_some()
             || !matches!(self.overlay, Overlay::None)
             || self.editor_is_preview(self.editor_side)
         {

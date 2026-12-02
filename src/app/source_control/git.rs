@@ -4,12 +4,17 @@
 //! spaces and newlines. Paths used as arguments are literal and kept in the
 //! platform's native encoding wherever Git supports it.
 
+mod revisions;
+
 use std::{
     ffi::{OsStr, OsString},
     fmt, io,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
+
+pub(crate) use revisions::{CommitComparison, CommitFile, DiffLine};
+use revisions::{compare, read_commit_files};
 
 #[derive(Default)]
 pub(crate) struct Repository {
@@ -26,11 +31,6 @@ impl Repository {
     /// Returns the history heading's row after the changes heading, entries, and spacer.
     pub(crate) fn history_row(&self) -> usize {
         self.files.len().max(1) + 2
-    }
-
-    /// Counts scrollable rows, including the headings and empty states.
-    pub(crate) fn list_len(&self) -> usize {
-        self.history_row() + 1 + self.history.len().max(1)
     }
 }
 
@@ -83,12 +83,23 @@ pub(super) enum Operation {
     Publish { branch: String, remote: String },
     Diff { path: OsString, untracked: bool },
     ShowCommit(String),
+    CommitFiles(String),
+    CompareCommitFile { hash: String, file: CommitFile },
     GithubAccount,
     GithubLogin,
     GithubCredentials,
     GithubRepo,
     GithubPullRequests,
     GithubNewPullRequest,
+}
+
+pub(super) enum OperationOutput {
+    Text(String),
+    CommitFiles {
+        hash: String,
+        files: Vec<CommitFile>,
+    },
+    Comparison(CommitComparison),
 }
 
 /// Distinguishes a missing GitHub CLI from a command that ran and failed.
@@ -115,7 +126,12 @@ impl Operation {
     pub(super) fn refreshes_repository(&self) -> bool {
         !matches!(
             self,
-            Self::Diff { .. } | Self::ShowCommit(_) | Self::GithubAccount | Self::GithubLogin
+            Self::Diff { .. }
+                | Self::ShowCommit(_)
+                | Self::CommitFiles(_)
+                | Self::CompareCommitFile { .. }
+                | Self::GithubAccount
+                | Self::GithubLogin
         )
     }
 }
@@ -253,7 +269,10 @@ fn read_history(root: &Path, has_head: bool) -> Result<Vec<HistoryRow>, String> 
     Ok(history)
 }
 
-pub(super) fn execute(directory: &Path, operation: Operation) -> Result<String, CommandError> {
+pub(super) fn execute(
+    directory: &Path,
+    operation: Operation,
+) -> Result<OperationOutput, CommandError> {
     let result = match operation {
         Operation::Init => git_text(directory, ["init"]),
         Operation::Stage(path) => git_text(directory, [OsStr::new("add"), OsStr::new("--"), &path]),
@@ -300,6 +319,16 @@ pub(super) fn execute(directory: &Path, operation: Operation) -> Result<String, 
                 "--",
             ],
         ),
+        Operation::CommitFiles(hash) => {
+            return read_commit_files(directory, &hash)
+                .map(|files| OperationOutput::CommitFiles { hash, files })
+                .map_err(CommandError::Git);
+        }
+        Operation::CompareCommitFile { hash, file } => {
+            return compare(directory, hash, file)
+                .map(OperationOutput::Comparison)
+                .map_err(CommandError::Git);
+        }
         Operation::GithubAccount => {
             return run_gh(
                 directory,
@@ -314,7 +343,7 @@ pub(super) fn execute(directory: &Path, operation: Operation) -> Result<String, 
         Operation::GithubPullRequests => return run_gh(directory, ["pr", "list", "--web"]),
         Operation::GithubNewPullRequest => return run_gh(directory, ["pr", "create", "--web"]),
     };
-    result.map_err(CommandError::Git)
+    result.map(OperationOutput::Text).map_err(CommandError::Git)
 }
 
 fn current_branch(directory: &Path) -> Result<String, String> {
@@ -440,7 +469,7 @@ fn run_git(
 fn run_gh(
     directory: &Path,
     args: impl IntoIterator<Item = impl AsRef<OsStr>>,
-) -> Result<String, CommandError> {
+) -> Result<OperationOutput, CommandError> {
     let bytes = output(
         quiet_command("gh", directory)
             .env("GH_PROMPT_DISABLED", "1")
@@ -453,7 +482,9 @@ fn run_gh(
             CommandError::Github(error.to_string())
         }
     })?;
-    Ok(String::from_utf8_lossy(&bytes).trim_end().to_owned())
+    Ok(OperationOutput::Text(
+        String::from_utf8_lossy(&bytes).trim_end().to_owned(),
+    ))
 }
 
 fn output(command: &mut Command) -> io::Result<Vec<u8>> {

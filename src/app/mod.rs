@@ -42,7 +42,8 @@ pub(crate) use explorer::{Entry, OPEN_FOLDER_ICON};
 pub(crate) use general::{General, GeneralField};
 pub(crate) use menu::{Menu, MenuItem, ShortcutRow, shortcut_count, shortcuts};
 pub(crate) use source_control::{
-    GITHUB_CLI_INSTALL, GitAction, GitDecoration, GitDialog, HistoryRow, Repository,
+    CommitComparison, CommitFile, DiffLine, GITHUB_CLI_INSTALL, GitAction, GitDecoration,
+    GitDialog, HistoryRow, Repository,
 };
 
 /// Controls which pane receives unmodified keys and shows a focused border.
@@ -550,6 +551,7 @@ impl App {
 
     /// Selects an existing tab and checks for changes made while it was hidden.
     fn activate(&mut self, index: usize) {
+        self.git.close_comparison();
         if self.active_tab_index() != Some(index) {
             self.status = None;
         }
@@ -586,10 +588,13 @@ impl App {
                     browse_requested: false,
                 };
             }
+            Command::Save | Command::MarkdownPreview | Command::MarkdownPreviewToSide
+                if self.git.comparison.is_some() => {}
             Command::Save => self.save_active(),
             Command::SaveAll => self.save_all(),
             Command::MarkdownPreview => self.preview_markdown(false),
             Command::MarkdownPreviewToSide => self.preview_markdown(true),
+            Command::CloseTab if self.git.comparison.is_some() => self.git.close_comparison(),
             Command::CloseTab if self.editor_is_preview(self.editor_side) => {
                 self.preview_markdown(false);
             }
@@ -628,7 +633,7 @@ impl App {
                 self.reset_tabs();
                 self.clear_active_tab();
             }
-            DiscardAction::CloseAllTabs => {}
+            DiscardAction::CloseAllTabs => self.git.close_comparison(),
             DiscardAction::SwitchProject => {
                 if let Some(explorer) = self.pending_project.take() {
                     self.reset_tabs();
@@ -641,6 +646,7 @@ impl App {
     /// Clears every editor group and its documents without refreshing workspace state.
     fn reset_tabs(&mut self) {
         self.dismiss_completion();
+        self.git.close_comparison();
         self.tabs.clear();
         self.active = None;
         self.split_active = None;
@@ -814,6 +820,7 @@ impl App {
             self.activate(index);
         } else {
             let document = Document::open(path)?;
+            self.git.close_comparison();
             self.tabs.push(Tab {
                 syntax: SyntaxDocument::default(),
                 document,
