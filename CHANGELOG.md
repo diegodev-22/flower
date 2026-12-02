@@ -13,6 +13,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   JavaScript also get built-in templates for `if`, `for`, and `const`.
 - Add local completions for C, C++, Java, and C# using clangd, Eclipse JDT LS,
   and csharp-ls.
+- Indent after block openers in JavaScript, TypeScript, C, C++, Java, C#,
+  and Python without requiring a language server.
 - Preserve indentation on Enter, indent Rust blocks automatically, and use
   four spaces for Rust indentation unless the line uses tabs.
 - Offer local Rust templates for `if`, `for`, and `const`, and add a Suggest

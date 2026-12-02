@@ -13,7 +13,7 @@ use super::{
     Overlay, clipboard::ClipboardAction, shortcut_count,
 };
 use crate::{
-    editor::text::{Movement, TextBuffer},
+    editor::text::{Indentation, Movement, TextBuffer},
     i18n::Message,
     ui::Screen,
 };
@@ -323,7 +323,11 @@ impl App {
             return;
         }
         let slot = self.editor_view_slot(self.editor_side);
-        let rust = self.active_is_rust();
+        let indentation = match self.active_language() {
+            Some(language) if language.server == crate::lsp::Server::Python => Indentation::Python,
+            Some(_) => Indentation::Braces,
+            None => Indentation::Plain,
+        };
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
@@ -356,9 +360,11 @@ impl App {
         let buffer = &mut tab.document.buffer;
         if is_text_input(key.modifiers) {
             match key.code {
-                KeyCode::Enter => buffer.insert_newline(rust),
-                KeyCode::Tab => buffer.insert_indent(rust),
-                KeyCode::Char('}') if rust => buffer.type_rust_closing_brace(),
+                KeyCode::Enter => buffer.insert_newline(indentation),
+                KeyCode::Tab => buffer.insert_indent(indentation),
+                KeyCode::Char('}') if indentation == Indentation::Braces => {
+                    buffer.type_closing_brace();
+                }
                 _ => edit_text(buffer, key, Some(page)),
             }
         } else {

@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::text::{TextBuffer, rust_indent};
+use super::text::{TextBuffer, code_indent};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Snippet {
@@ -53,7 +53,7 @@ impl Snippet {
             let newline = buffer.line_ending();
             text.push_str(&format!(
                 "{newline}{indent}{}{newline}{indent}}}",
-                rust_indent(indent)
+                code_indent(indent)
             ));
         }
         let anchor = range.start + before.len();

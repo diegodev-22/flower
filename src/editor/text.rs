@@ -13,6 +13,14 @@ use super::history::{Edit, History};
 
 const TAB_WIDTH: usize = 4;
 
+/// Selects the local rules for indenting a new document line.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Indentation {
+    Plain,
+    Braces,
+    Python,
+}
+
 /// Navigation units shared by the editor and single-line input.
 pub(crate) enum Movement {
     Left,
@@ -360,8 +368,8 @@ impl TextBuffer {
         }
     }
 
-    /// Carries indentation onto a new line and opens space inside Rust braces.
-    pub(crate) fn insert_newline(&mut self, rust: bool) {
+    /// Carries indentation onto a new line and adds a level after a block opener.
+    pub(crate) fn insert_newline(&mut self, indentation: Indentation) {
         let mut range = self
             .selection()
             .unwrap_or(self.cursor_byte..self.cursor_byte);
@@ -373,18 +381,40 @@ impl TextBuffer {
         // Leave comment lines alone. This is a local typing aid, so it can
         // work even when an unfinished file cannot yet be parsed.
         let trimmed_code = code.trim_start();
-        let opens_block = rust
+        let opens_braces = indentation == Indentation::Braces
             && code.ends_with('{')
             && !code.contains("//")
             && !trimmed_code.starts_with("/*")
             && !trimmed_code.starts_with("* ");
-        if opens_block {
-            insertion.push_str(rust_indent(indent));
+        let opens_python_suite = indentation == Indentation::Python
+            && code.ends_with(':')
+            && matches!(
+                trimmed_code
+                    .split(|character: char| !character.is_ascii_alphabetic())
+                    .next(),
+                Some(
+                    "if" | "elif"
+                        | "else"
+                        | "for"
+                        | "while"
+                        | "def"
+                        | "class"
+                        | "with"
+                        | "try"
+                        | "except"
+                        | "finally"
+                        | "async"
+                        | "match"
+                        | "case"
+                )
+            );
+        if opens_braces || opens_python_suite {
+            insertion.push_str(code_indent(indent));
         }
         let caret = range.start + insertion.len();
         let after = &self.text[range.end..];
         let trimmed = after.trim_start_matches([' ', '\t']);
-        if opens_block && range.is_empty() && trimmed.starts_with('}') {
+        if opens_braces && range.is_empty() && trimmed.starts_with('}') {
             range.end += after.len() - trimmed.len();
             insertion.push_str(self.newline);
             insertion.push_str(indent);
@@ -392,24 +422,24 @@ impl TextBuffer {
         self.replace_with_caret(range, &insertion, caret, false);
     }
 
-    /// Uses four spaces in Rust unless the line already uses tabs.
-    pub(crate) fn insert_indent(&mut self, rust: bool) {
+    /// Uses four spaces in supported code unless the line already uses tabs.
+    pub(crate) fn insert_indent(&mut self, indentation: Indentation) {
         let (_, line) = self.line(self.row_at(self.cursor_byte));
-        let indent = if rust {
-            rust_indent(leading_indent(line))
+        let indent = if indentation != Indentation::Plain {
+            code_indent(leading_indent(line))
         } else {
             "\t"
         };
         self.insert(indent);
     }
 
-    /// Outdents a Rust closing brace typed on an otherwise blank line.
-    pub(crate) fn type_rust_closing_brace(&mut self) {
+    /// Outdents a closing brace typed on an otherwise blank line.
+    pub(crate) fn type_closing_brace(&mut self) {
         let (start, line) = self.line(self.row_at(self.cursor_byte));
         let column = self.cursor_byte - start;
         let before = &line[..column.min(line.len())];
         if self.selection().is_none() && line.trim().is_empty() {
-            let indent = rust_indent(before);
+            let indent = code_indent(before);
             if let Some(outdented) = before.strip_suffix(indent) {
                 self.replace(start + outdented.len()..self.cursor_byte, "}", false);
                 return;
@@ -610,7 +640,7 @@ fn leading_indent(line: &str) -> &str {
     &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
 }
 
-pub(super) fn rust_indent(indent: &str) -> &'static str {
+pub(super) fn code_indent(indent: &str) -> &'static str {
     if indent.ends_with('\t') { "\t" } else { "    " }
 }
 

@@ -147,11 +147,12 @@ Noria runs one server at a time and reuses it for files in the same project
 and server family. The first request can take longer while the server indexes
 the project. The editor remains responsive during that work.
 
-#### Rust
+`Enter` preserves indentation and adds a level after an opening brace in
+brace-delimited languages or a Python block header ending in `:`. `Tab`
+inserts four spaces on space-indented lines when a completion is not selected.
+These editing aids are available without a language server.
 
-While editing Rust, `Enter` preserves indentation and indents a new line
-after an opening brace. `Tab` inserts four spaces on space-indented lines
-when a completion is not selected.
+#### Rust
 
 Type `if`, `for`, or `const` and press `Tab` to insert the offered template.
 Noria selects the first placeholder for editing. These templates work even in

@@ -42,6 +42,34 @@ fn indents_rust_with_enter_tab_and_closing_braces() -> io::Result<()> {
 }
 
 #[test]
+fn indents_supported_languages_without_starting_a_server() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let mut app = App::new(folder.path().to_path_buf());
+    let mut terminal = Terminal::new(TestBackend::new(80, 20)).expect("test backend initializes");
+    for (extension, opener) in [
+        ("js", "if (ready) {"),
+        ("ts", "if (ready) {"),
+        ("c", "if (ready) {"),
+        ("cpp", "if (ready) {"),
+        ("java", "if (ready) {"),
+        ("cs", "if (ready) {"),
+        ("py", "if ready:"),
+    ] {
+        let path = folder.path().join(format!("example.{extension}"));
+        fs::write(&path, format!("{opener}\n"))?;
+        app.open_startup_path(&path);
+        let screen = render(&mut terminal, &mut app);
+        key(&mut app, &screen, KeyCode::End, KeyModifiers::NONE);
+        key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
+        let buffer = &app.active_tab().expect("open file").document.buffer;
+        assert_eq!(buffer.as_str(), format!("{opener}\n    \n"));
+        assert_eq!(buffer.position(), (1, 4));
+        assert!(!app.completion_busy());
+    }
+    Ok(())
+}
+
+#[test]
 fn saves_incomplete_code_and_keeps_editing_after_the_save() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("main.rs");
