@@ -183,7 +183,8 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
         let area = screen.explorer_rows;
         let y = area.y + (index - explorer.top) as u16;
         let buffer = terminal.backend().buffer();
-        let name_column = 5 + explorer.rows[index].depth * 2;
+        let entry = &explorer.rows[index];
+        let name_column = 1 + entry.depth * 2 + 4 * usize::from(entry.directory);
         let color = buffer[(area.x + name_column as u16, y)].fg;
         let badge = buffer[(area.right() + 1, y)].symbol().to_owned();
         (color, badge)
@@ -229,10 +230,15 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
     assert_eq!(tree_symbol(config_row, 1), "v");
     assert_eq!(tree_symbol(config_row, 3), "🗁");
     assert_eq!(tree_symbol(config_row, 5), "c");
+    let icon_y = screen.explorer_rows.y + (config_row - explorer.top) as u16;
+    assert_eq!(
+        terminal.backend().buffer()[(screen.explorer_rows.x + 3, icon_y)].fg,
+        Color::Rgb(211, 181, 121)
+    );
     let nested_row = entry_row("env.ts");
     assert_eq!(tree_symbol(nested_row, 1), "│");
-    assert_eq!(tree_symbol(nested_row, 3), " ");
-    assert_eq!(tree_symbol(nested_row, 7), "e");
+    assert_eq!(tree_symbol(nested_row, 2), " ");
+    assert_eq!(tree_symbol(nested_row, 3), "e");
     let deep_row = entry_row("deep");
     assert_eq!(tree_symbol(deep_row, 1), "│");
     assert_eq!(tree_symbol(deep_row, 3), ">");
@@ -263,7 +269,7 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
     assert_eq!(tree_symbol(1), "│");
     assert_eq!(tree_symbol(2), " ");
     assert_eq!(tree_symbol(3), "│");
-    assert_eq!(tree_symbol(9), "n");
+    assert_eq!(tree_symbol(5), "n");
 
     git(&["add", "--all"])?;
     git(&["commit", "-m", "Save changes"])?;

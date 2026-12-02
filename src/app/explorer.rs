@@ -13,8 +13,8 @@ use crate::editor::{SAVE_PREFIX, SAVE_SUFFIX, text::display_width_from};
 
 use super::{file_name, project};
 
-pub(crate) const OPEN_FOLDER_ICON: &str = "🗁";
-const CLOSED_FOLDER_ICON: &str = "🗀";
+pub(crate) const OPEN_FOLDER_ICON: &str = "🗁 ";
+const CLOSED_FOLDER_ICON: &str = "🗀 ";
 const TREE_INDENT: usize = 2;
 
 /// A file or directory in the flattened tree, with its indentation level.
@@ -36,20 +36,20 @@ impl Entry {
         prefix
     }
 
-    /// Returns the padded expansion marker and the text-style folder icon.
-    /// Files reserve the same columns so sibling names align.
+    /// Returns the expansion marker and folder icon, each padded on the right.
+    /// Files have no markers, so their names start immediately after the guides.
     pub(crate) fn markers(&self) -> (&'static str, &'static str) {
         match (self.directory, self.expanded) {
             (true, true) => ("v ", OPEN_FOLDER_ICON),
             (true, false) => ("> ", CLOSED_FOLDER_ICON),
-            (false, _) => ("  ", " "),
+            (false, _) => ("", ""),
         }
     }
 
     fn width(&self) -> usize {
         let (chevron, icon) = self.markers();
         let prefix = 1 + self.depth * TREE_INDENT + chevron.len();
-        let name_column = prefix + display_width_from(icon, prefix) + 1;
+        let name_column = prefix + display_width_from(icon, prefix);
         name_column + display_width_from(&file_name(&self.path), name_column)
     }
 }

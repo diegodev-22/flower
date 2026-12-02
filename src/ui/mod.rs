@@ -47,6 +47,7 @@ const TEXT: Color = Color::Rgb(232, 232, 232);
 const MUTED: Color = Color::Rgb(170, 170, 170);
 const ACCENT: Color = Color::Rgb(218, 218, 218);
 const WARNING: Color = Color::Rgb(245, 192, 101);
+const FOLDER_ICON: Color = Color::Rgb(211, 181, 121);
 const TREE_GUIDE: Color = Color::Rgb(79, 85, 95);
 const INDENT_GUIDE: Color = Color::Rgb(68, 73, 82);
 const ACTIVE_INDENT_GUIDE: Color = Color::Rgb(101, 109, 122);
@@ -522,13 +523,17 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         return;
     };
 
-    let title = format!(" {OPEN_FOLDER_ICON} {}", file_name(&explorer.root));
+    let title = format!(" {OPEN_FOLDER_ICON}{}", file_name(&explorer.root));
+    let title_area = row(inner, 0);
     label(
         frame,
-        row(inner, 0),
+        title_area,
         &title,
         TERMINAL_STYLE.add_modifier(Modifier::BOLD),
     );
+    if title_area.width >= 2 && title_area.height > 0 {
+        frame.buffer_mut()[(title_area.x + 1, title_area.y)].set_fg(FOLDER_ICON);
+    }
     let rows = screen.explorer_rows;
     let vertical_space = if rows.width >= 4 { 2 } else { 0 };
     screen.explorer_rows.width -= vertical_space;
@@ -629,17 +634,17 @@ fn draw_explorer_entry(
     let light_selection = selected && decoration.is_none();
     let tree_style = base.fg(if light_selection { INK } else { TREE_GUIDE });
     let marker_style = base.fg(if light_selection { INK } else { MUTED });
+    let icon_style = base.fg(if light_selection { INK } else { FOLDER_ICON });
     let prefix = entry.tree_prefix();
     let (chevron, icon) = entry.markers();
     let name = file_name(&entry.path);
     let mut column = 0_usize;
     let width = usize::from(area.width);
-    let mut spans = Vec::with_capacity(5);
+    let mut spans = Vec::with_capacity(4);
     for (text, text_style) in [
         (prefix.as_str(), tree_style),
         (chevron, marker_style),
-        (icon, marker_style),
-        (" ", name_style),
+        (icon, icon_style),
         (name.as_ref(), name_style),
     ] {
         if column >= left.saturating_add(width) {
