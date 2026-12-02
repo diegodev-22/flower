@@ -209,6 +209,55 @@ fn completes_python_with_the_local_server() -> io::Result<()> {
     check_server_completion(&file, "upper")
 }
 
+#[test]
+#[ignore = "requires clangd"]
+fn completes_c_and_cpp_with_clangd() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    for (name, source) in [
+        (
+            "example.c",
+            "struct Data { int result_value; };\nvoid demo(struct Data item) { item.res",
+        ),
+        (
+            "example.cpp",
+            "struct Data { int result_value; };\nvoid demo(Data item) { item.res",
+        ),
+    ] {
+        let file = folder.path().join(name);
+        fs::write(&file, source)?;
+        check_server_completion(&file, "result_value")?;
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires Eclipse JDT LS and a compatible JDK"]
+fn completes_java_with_jdtls() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let file = folder.path().join("Example.java");
+    fs::write(
+        &file,
+        "class Example { void demo(String value) { value.subst",
+    )?;
+    check_server_completion(&file, "substring")
+}
+
+#[test]
+#[ignore = "requires csharp-ls and the .NET SDK"]
+fn completes_csharp_with_roslyn() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    fs::write(
+        folder.path().join("Fixture.csproj"),
+        "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>",
+    )?;
+    let file = folder.path().join("Example.cs");
+    fs::write(
+        &file,
+        "class Example { void Demo(string value) { value.Subst",
+    )?;
+    check_server_completion(&file, "Substring")
+}
+
 fn check_server_completion(file: &std::path::Path, expected: &str) -> io::Result<()> {
     let mut app = App::new(file.parent().expect("fixture parent").to_path_buf());
     app.open_startup_path(file);
@@ -230,7 +279,13 @@ fn check_server_completion(file: &std::path::Path, expected: &str) -> io::Result
     });
     let index = items
         .iter()
-        .position(|item| item.label() == expected)
+        .position(|item| {
+            let label = item.label().trim();
+            label == expected
+                || label
+                    .strip_prefix(expected)
+                    .is_some_and(|suffix| suffix.starts_with(['(', ' ']))
+        })
         .unwrap_or_else(|| {
             panic!(
                 "missing {expected}: {:?}",

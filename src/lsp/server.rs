@@ -6,12 +6,14 @@
 use std::{
     env,
     ffi::OsString,
+    fs,
     path::{Path, PathBuf},
     process::Command,
     thread,
 };
 
 use serde_json::{Value, json};
+use tempfile::TempDir;
 
 use super::Failure;
 
@@ -33,6 +35,11 @@ impl Language {
             "ts" | "mts" | "cts" => ("typescript", Server::TypeScript),
             "tsx" => ("typescriptreact", Server::TypeScript),
             "py" | "pyi" | "pyw" => ("python", Server::Python),
+            "c" => ("c", Server::Clang),
+            "h" | "cc" | "cpp" | "cxx" | "c++" | "hh" | "hpp" | "hxx" | "h++" | "ipp" | "tpp"
+            | "ixx" | "cppm" => ("cpp", Server::Clang),
+            "java" => ("java", Server::Java),
+            "cs" => ("csharp", Server::CSharp),
             _ => return None,
         };
         Some(Self { id, server })
@@ -45,6 +52,9 @@ pub(crate) enum Server {
     Rust,
     TypeScript,
     Python,
+    Clang,
+    Java,
+    CSharp,
 }
 
 /// Identifies the project and server used by an LSP session.
@@ -75,8 +85,41 @@ impl Project {
                     "Pipfile",
                 ],
             )
-            .or_else(|| parent.ancestors().find(|dir| dir.join(".venv").is_dir()))
+            .or_else(|| {
+                parent
+                    .ancestors()
+                    .find(|dir| [".venv", "venv"].iter().any(|name| dir.join(name).is_dir()))
+            })
             .unwrap_or(parent),
+            Server::Clang => nearest(
+                parent,
+                &["compile_commands.json", "compile_flags.txt", ".clangd"],
+            )
+            .or_else(|| nearest(parent, &["CMakeLists.txt", "Makefile", "meson.build"]))
+            .or_else(|| repository_root(parent))
+            .unwrap_or(parent),
+            Server::Java => nearest(
+                parent,
+                &[
+                    "pom.xml",
+                    "settings.gradle",
+                    "settings.gradle.kts",
+                    "build.gradle",
+                    "build.gradle.kts",
+                    ".project",
+                ],
+            )
+            .or_else(|| repository_root(parent))
+            .unwrap_or(parent),
+            Server::CSharp => parent
+                .ancestors()
+                .find(|dir| has_project_file(dir, &["sln", "slnx"]))
+                .or_else(|| {
+                    parent
+                        .ancestors()
+                        .find(|dir| has_project_file(dir, &["csproj"]))
+                })
+                .unwrap_or(parent),
         };
         Some(Self {
             root: root.to_owned(),
@@ -86,8 +129,10 @@ impl Project {
 
     /// Provides the settings for a server's `workspace/configuration` requests.
     pub(super) fn configuration(&self) -> Value {
-        if self.server != Server::Python {
-            return Value::Null;
+        match self.server {
+            Server::Python => {}
+            Server::CSharp => return json!({"csharp":{"analyzersEnabled": false}}),
+            _ => return Value::Null,
         }
         let mut python = json!({"analysis": {"diagnosticMode": "openFilesOnly"}});
         let binary = if cfg!(windows) {
@@ -105,6 +150,26 @@ impl Project {
         }
         json!({"python": python})
     }
+
+    /// Builds the server command and returns any files needed for its lifetime.
+    pub(super) fn command(&self) -> Result<(Command, Option<TempDir>), Failure> {
+        let command = match self.server {
+            Server::Rust => rust_command()?,
+            Server::TypeScript => {
+                node_server(self.server.name(), "typescript-language-server/lib/cli.mjs")?
+            }
+            Server::Python => node_server(self.server.name(), "pyright/langserver.index.js")?,
+            Server::Clang => {
+                let mut command =
+                    native_server(self.server, tools_dir().map(|dir| dir.join("clangd/bin")))?;
+                command.args(["--background-index=false", "--limit-results=100", "-j=2"]);
+                command
+            }
+            Server::Java => return java_command(),
+            Server::CSharp => csharp_command()?,
+        };
+        Ok((command, None))
+    }
 }
 
 impl Server {
@@ -114,15 +179,9 @@ impl Server {
             Self::Rust => "rust-analyzer",
             Self::TypeScript => "typescript-language-server",
             Self::Python => "pyright-langserver",
-        }
-    }
-
-    /// Builds the server command without starting a process.
-    pub(super) fn command(self) -> Result<Command, Failure> {
-        match self {
-            Self::Rust => rust_command(),
-            Self::TypeScript => node_server(self.name(), "typescript-language-server/lib/cli.mjs"),
-            Self::Python => node_server(self.name(), "pyright/langserver.index.js"),
+            Self::Clang => "clangd",
+            Self::Java => "Eclipse JDT LS",
+            Self::CSharp => "csharp-ls",
         }
     }
 
@@ -147,20 +206,135 @@ impl Server {
                 }
                 options
             }
-            Self::Python => Value::Null,
+            Self::CSharp => json!({"csharp": {"analyzersEnabled": false}}),
+            Self::Python | Self::Clang | Self::Java => Value::Null,
         }
     }
 
     /// Allows a bounded completion retry while a server loads its project.
     pub(super) fn may_index(self) -> bool {
-        self == Self::Rust
+        matches!(self, Self::Rust | Self::Java | Self::CSharp)
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/lsp_server.rs"]
+mod tests;
 
 fn nearest<'a>(parent: &'a Path, markers: &[&str]) -> Option<&'a Path> {
     parent
         .ancestors()
         .find(|dir| markers.iter().any(|marker| dir.join(marker).is_file()))
+}
+
+fn repository_root(parent: &Path) -> Option<&Path> {
+    parent.ancestors().find(|dir| dir.join(".git").exists())
+}
+
+fn has_project_file(dir: &Path, extensions: &[&str]) -> bool {
+    fs::read_dir(dir).is_ok_and(|entries| {
+        entries.flatten().any(|entry| {
+            entry.path().extension().is_some_and(|extension| {
+                extensions
+                    .iter()
+                    .any(|candidate| extension.eq_ignore_ascii_case(candidate))
+            }) && entry.file_type().is_ok_and(|kind| kind.is_file())
+        })
+    })
+}
+
+fn native_server(
+    server: Server,
+    paths: impl IntoIterator<Item = PathBuf>,
+) -> Result<Command, Failure> {
+    executable(server.name(), paths)
+        .map(Command::new)
+        .ok_or(Failure::Missing)
+}
+
+fn csharp_command() -> Result<Command, Failure> {
+    let tools = tools_dir();
+    let global = env::home_dir().map(|home| home.join(".dotnet/tools"));
+    let bundled = tools.as_ref().map(|dir| dir.join("dotnet-tools"));
+    let mut command = native_server(Server::CSharp, global.into_iter().chain(bundled))?;
+    command.env("DOTNET_CLI_TELEMETRY_OPTOUT", "1");
+    if let Some(runtime) = tools
+        .map(|dir| dir.join("dotnet"))
+        .filter(|dir| dir.is_dir())
+    {
+        command.env("DOTNET_ROOT", &runtime);
+        command.env("DOTNET_ROOT_X64", &runtime);
+        prepend_path(&mut command, &runtime);
+    }
+    Ok(command)
+}
+
+fn java_command() -> Result<(Command, Option<TempDir>), Failure> {
+    let tools = tools_dir();
+    let home = env::var_os("JDTLS_HOME")
+        .map(PathBuf::from)
+        .or_else(|| tools.as_ref().map(|dir| dir.join("jdtls")))
+        .filter(|path| path.is_absolute() && path.is_dir())
+        .ok_or(Failure::Missing)?;
+    let java_home = env::var_os("JAVA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| tools.map(|dir| dir.join("jdk")))
+        .map(|dir| dir.join("bin"));
+    let java = executable("java", java_home).ok_or(Failure::Missing)?;
+    let launcher = fs::read_dir(home.join("plugins"))?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name().is_some_and(|name| {
+                let name = name.to_string_lossy();
+                name.starts_with("org.eclipse.equinox.launcher_") && name.ends_with(".jar")
+            })
+        })
+        .max()
+        .ok_or(Failure::Missing)?;
+    let platform = if cfg!(windows) {
+        "config_win"
+    } else if cfg!(target_os = "macos") {
+        if cfg!(target_arch = "aarch64") && home.join("config_mac_arm").is_dir() {
+            "config_mac_arm"
+        } else {
+            "config_mac"
+        }
+    } else if cfg!(target_arch = "aarch64") && home.join("config_linux_arm").is_dir() {
+        "config_linux_arm"
+    } else {
+        "config_linux"
+    };
+    // A separate workspace and configuration avoid lock contention between Noria instances.
+    let session = tempfile::Builder::new().prefix("noria-jdtls-").tempdir()?;
+    let config = session.path().join("config");
+    fs::create_dir(&config)?;
+    fs::copy(
+        home.join(platform).join("config.ini"),
+        config.join("config.ini"),
+    )?;
+    let mut command = Command::new(java);
+    command
+        .env_remove("CLIENT_PORT")
+        .env_remove("CLIENT_HOST")
+        .args([
+            "-Declipse.application=org.eclipse.jdt.ls.core.id1",
+            "-Dosgi.bundles.defaultStartLevel=4",
+            "-Declipse.product=org.eclipse.jdt.ls.core.product",
+            "-Xmx1G",
+            "--add-modules=ALL-SYSTEM",
+            "--add-opens=java.base/java.util=ALL-UNNAMED",
+            "--add-opens=java.base/java.lang=ALL-UNNAMED",
+            "-jar",
+        ])
+        .arg(launcher)
+        .arg("-install")
+        .arg(home)
+        .arg("-configuration")
+        .arg(config)
+        .arg("-data")
+        .arg(session.path().join("workspace"));
+    Ok((command, Some(session)))
 }
 
 fn rust_command() -> Result<Command, Failure> {
@@ -171,17 +345,19 @@ fn rust_command() -> Result<Command, Failure> {
     let launched = executable("rust-analyzer", cargo).ok_or(Failure::Missing)?;
     let mut command = Command::new(&launched);
     // A rustup proxy may be found even when the terminal has a stale PATH.
-    let path = env::var_os("PATH").unwrap_or_default();
-    if let Ok(path) = env::join_paths(
-        launched
-            .parent()
-            .into_iter()
-            .map(Path::to_owned)
-            .chain(env::split_paths(&path)),
-    ) {
-        command.env("PATH", path);
+    if let Some(bin) = launched.parent() {
+        prepend_path(&mut command, bin);
     }
     Ok(command)
+}
+
+fn prepend_path(command: &mut Command, directory: &Path) {
+    let path = env::var_os("PATH").unwrap_or_default();
+    if let Ok(path) =
+        env::join_paths(std::iter::once(directory.to_owned()).chain(env::split_paths(&path)))
+    {
+        command.env("PATH", path);
+    }
 }
 
 fn node_server(name: &str, entry: &str) -> Result<Command, Failure> {

@@ -144,11 +144,13 @@ struct Session<'a> {
     next_id: i64,
     indexing: bool,
     configuration: Value,
+    workspace: Value,
+    _files: Option<tempfile::TempDir>,
 }
 
 impl<'a> Session<'a> {
     fn start(project: &Project, stopped: &'a AtomicBool) -> Result<Self, Failure> {
-        let mut command = project.server.command()?;
+        let (mut command, files) = project.command()?;
         command
             .current_dir(&project.root)
             .stdin(Stdio::piped())
@@ -176,6 +178,8 @@ impl<'a> Session<'a> {
             next_id: 0,
             indexing: project.server.may_index(),
             configuration: project.configuration(),
+            workspace: Value::Null,
+            _files: files,
         };
         #[cfg(windows)]
         {
@@ -206,22 +210,28 @@ impl<'a> Session<'a> {
     fn initialize(&mut self, project: &Project) -> Result<(), Failure> {
         let root = &project.root;
         let uri = file_uri(root)?;
+        self.workspace = json!([{
+            "uri": uri.as_str(),
+            "name": root.file_name().unwrap_or(root.as_os_str()).to_string_lossy(),
+        }]);
+        let mut options = project.server.options(root);
+        if project.server == Server::Java {
+            options = json!({"workspaceFolders":[uri.as_str()]});
+        }
         self.call(
             "initialize",
             &json!({
                 "processId": std::process::id(),
                 "rootUri": uri.as_str(),
-                "workspaceFolders": [{
-                    "uri": uri.as_str(),
-                    "name": root.file_name().unwrap_or(root.as_os_str()).to_string_lossy(),
-                }],
+                "workspaceFolders": self.workspace,
                 "capabilities": {
                     "workspace": {"configuration": true, "workspaceFolders": true},
+                    "window": {"workDoneProgress": true},
                     "general": {"positionEncodings": ["utf-16"]},
                     "textDocument": {"completion": {"completionItem": {"snippetSupport": false}}},
                     "experimental": {"serverStatusNotification": true}
                 },
-                "initializationOptions": project.server.options(root)
+                "initializationOptions": options
             }),
         )?;
         self.notify("initialized", json!({}))?;
@@ -260,13 +270,19 @@ impl<'a> Session<'a> {
             "position": request.position,
             "context": {"triggerKind": 1}
         });
-        let deadline = Instant::now() + Duration::from_secs(12);
+        let deadline = Instant::now() + Duration::from_secs(20);
         let result = loop {
             let result = self.call("textDocument/completion", &params)?;
-            if !result.is_null() || !self.indexing || Instant::now() >= deadline {
+            let empty = result.is_null()
+                || result
+                    .as_array()
+                    .or_else(|| result["items"].as_array())
+                    .is_some_and(Vec::is_empty);
+            if !empty || !self.indexing || Instant::now() >= deadline {
+                self.indexing = false;
                 break result;
             }
-            // rust-analyzer may return null while it discovers the project.
+            // Servers can return empty results while loading the project.
             // Retry without asking for keystrokes or blocking the editor.
             let retry = Instant::now() + Duration::from_millis(500);
             loop {
@@ -340,6 +356,9 @@ impl<'a> Session<'a> {
         if message["method"] == "experimental/serverStatus" {
             self.indexing = message["params"]["quiescent"] == false;
         }
+        if message["method"] == "language/status" && message["params"]["type"] == "ServiceReady" {
+            self.indexing = false;
+        }
         let (Some(method), Some(id)) = (message["method"].as_str(), message.get("id")) else {
             return Ok(());
         };
@@ -356,6 +375,17 @@ impl<'a> Session<'a> {
                 })
                 .collect();
             json!({"jsonrpc": "2.0", "id": id, "result": values})
+        } else if method == "workspace/workspaceFolders" {
+            json!({"jsonrpc": "2.0", "id": id, "result": self.workspace})
+        } else if method == "window/workDoneProgress/create"
+            || (matches!(
+                method,
+                "client/registerCapability" | "client/unregisterCapability"
+            ) && message["params"]["registrations"]
+                .as_array()
+                .is_some_and(Vec::is_empty))
+        {
+            json!({"jsonrpc": "2.0", "id": id, "result": null})
         } else {
             json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "Method not supported"}})
         };

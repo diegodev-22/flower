@@ -137,6 +137,16 @@ it uses the installed TypeScript 5 classic server. It selects the nearest
 For Python, run `npm install -g pyright`. Noria recognizes common Python
 project markers and uses `.venv` or `venv` at the project root when present.
 
+| Language | Local server setup |
+| --- | --- |
+| C and C++ | Install [clangd](https://clangd.llvm.org/installation) on `PATH`. Provide `compile_commands.json` or `compile_flags.txt` for accurate project flags. `.h` files use the C++ language ID; clangd can infer their compile flags from the project. |
+| Java | Extract [Eclipse JDT LS](https://download.eclipse.org/jdtls/milestones/?d) and point `JDTLS_HOME` at the extracted folder. Set `JAVA_HOME` to a JDK compatible with that JDT LS release (JDK 25 for current releases). Noria detects Maven and Gradle project files. |
+| C# | Install the compatible [.NET SDK](https://dotnet.microsoft.com/download) and run `dotnet tool install -g csharp-ls`. For .NET 10, use `dotnet tool install -g csharp-ls --version 0.21.0`. Open a file within a `.sln`, `.slnx`, or `.csproj` project. |
+
+Noria runs one server at a time and reuses it for files in the same project
+and server family. The first request can take longer while the server indexes
+the project. The editor remains responsive during that work.
+
 #### Rust
 
 While editing Rust, `Enter` preserves indentation and indents a new line
