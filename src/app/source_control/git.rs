@@ -6,7 +6,7 @@
 
 use std::{
     ffi::{OsStr, OsString},
-    io,
+    fmt, io,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -16,12 +16,22 @@ pub(crate) struct Repository {
     pub(crate) root: PathBuf,
     pub(crate) branch: Option<String>,
     pub(crate) upstream: bool,
-    pub(crate) ahead: u32,
-    pub(crate) behind: u32,
     pub(crate) files: Vec<Change>,
-    pub(crate) commits: Vec<Commit>,
+    pub(crate) history: Vec<HistoryRow>,
     pub(super) branches: Vec<String>,
     pub(super) remotes: Vec<String>,
+}
+
+impl Repository {
+    /// Returns the history heading's row after the changes heading, entries, and spacer.
+    pub(crate) fn history_row(&self) -> usize {
+        self.files.len().max(1) + 2
+    }
+
+    /// Counts scrollable rows, including the headings and empty states.
+    pub(crate) fn list_len(&self) -> usize {
+        self.history_row() + 1 + self.history.len().max(1)
+    }
 }
 
 pub(crate) struct Change {
@@ -43,6 +53,18 @@ impl Change {
 pub(crate) struct Commit {
     pub(crate) hash: String,
     pub(crate) summary: String,
+    pub(crate) author: String,
+    pub(crate) merge: bool,
+}
+
+/// A commit or a standalone connector in Git's topological graph.
+pub(crate) struct HistoryRow {
+    pub(crate) graph: String,
+    pub(crate) commit: Option<Commit>,
+    /// The graph column where the side lane bends back into this commit.
+    pub(crate) join: Option<usize>,
+    /// The graph column where a side lane bends away from this commit.
+    pub(crate) fork: Option<usize>,
 }
 
 pub(super) enum Operation {
@@ -62,20 +84,39 @@ pub(super) enum Operation {
     Diff { path: OsString, untracked: bool },
     ShowCommit(String),
     GithubAccount,
+    GithubLogin,
     GithubCredentials,
     GithubRepo,
     GithubPullRequests,
     GithubNewPullRequest,
 }
 
-impl Operation {
-    pub(super) fn view(&self) -> Option<&'static str> {
+/// Distinguishes a missing GitHub CLI from a command that ran and failed.
+#[derive(Debug)]
+pub(super) enum CommandError {
+    Git(String),
+    Github(String),
+    GithubCliMissing,
+}
+
+impl fmt::Display for CommandError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Diff { .. } => Some("git-diff"),
-            Self::ShowCommit(_) => Some("git-commit-details"),
-            Self::GithubAccount => Some("github-account"),
-            _ => None,
+            Self::Git(error) | Self::Github(error) => formatter.write_str(error),
+            Self::GithubCliMissing => formatter.write_str("GitHub CLI executable not found"),
         }
+    }
+}
+
+impl std::error::Error for CommandError {}
+
+impl Operation {
+    /// Identifies commands after which the repository view may need updating.
+    pub(super) fn refreshes_repository(&self) -> bool {
+        !matches!(
+            self,
+            Self::Diff { .. } | Self::ShowCommit(_) | Self::GithubAccount | Self::GithubLogin
+        )
     }
 }
 
@@ -99,20 +140,11 @@ pub(super) fn inspect(directory: &Path) -> Result<Option<Repository>, String> {
     };
     let status = run_git(
         &root,
-        [
-            "status",
-            "--porcelain=v1",
-            "--branch",
-            "-z",
-            "--no-renames",
-            "-uall",
-        ],
+        ["status", "--porcelain=v1", "-z", "--no-renames", "-uall"],
     )?;
-    let mut status = status.splitn(2, |&byte| byte == 0);
-    let (ahead, behind) = divergence(status.next().unwrap_or_default());
     let branch = current_branch(&root).ok();
     let upstream = git_text(&root, ["rev-parse", "--verify", "--quiet", "@{upstream}"]).is_ok();
-    let branches = git_text(
+    let branches: Vec<_> = git_text(
         &root,
         ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"],
     )?
@@ -123,15 +155,9 @@ pub(super) fn inspect(directory: &Path) -> Result<Option<Repository>, String> {
         .lines()
         .map(str::to_owned)
         .collect();
-    let commits = if git_text(&root, ["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok() {
-        git_text(&root, ["log", "-50", "--format=%H%x09%h %s"])?
-            .lines()
-            .filter_map(|line| line.split_once('\t'))
-            .map(|(hash, summary)| Commit {
-                hash: hash.to_owned(),
-                summary: summary.to_owned(),
-            })
-            .collect()
+    let has_head = git_text(&root, ["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok();
+    let history = if has_head || !branches.is_empty() {
+        read_history(&root, has_head)?
     } else {
         Vec::new()
     };
@@ -139,17 +165,84 @@ pub(super) fn inspect(directory: &Path) -> Result<Option<Repository>, String> {
         root,
         branch,
         upstream,
-        ahead,
-        behind,
-        files: parse_status(status.next().unwrap_or_default()),
-        commits,
+        files: parse_status(&status),
+        history,
         branches,
         remotes,
     }))
 }
 
-pub(super) fn execute(directory: &Path, operation: Operation) -> Result<String, String> {
-    match operation {
+/// Reads Git's topological order and folds simple turns into their commit rows.
+fn read_history(root: &Path, has_head: bool) -> Result<Vec<HistoryRow>, String> {
+    let args = [
+        "log",
+        "--graph",
+        "--no-color",
+        "--no-decorate",
+        "--no-show-signature",
+        "--format=tformat:%x09%H%x00%P%x00%an%x00%s",
+        "-50",
+        "--branches",
+    ]
+    .into_iter()
+    .chain(has_head.then_some("HEAD"))
+    .chain(["--"]);
+    let log = run_git(root, args)?;
+    let log = String::from_utf8_lossy(&log);
+    let mut rows = log
+        .lines()
+        .map(|line| {
+            let (graph, fields) = line.split_once('\t').unwrap_or((line, ""));
+            let commit = (|| {
+                let mut fields = fields.splitn(4, '\0');
+                Some(Commit {
+                    hash: fields.next()?.to_owned(),
+                    merge: fields.next()?.contains(' '),
+                    author: fields.next()?.to_owned(),
+                    summary: fields.next()?.to_owned(),
+                })
+            })();
+            HistoryRow {
+                graph: graph.trim_end().to_owned(),
+                commit,
+                join: None,
+                fork: None,
+            }
+        })
+        .peekable();
+    let mut history = Vec::<HistoryRow>::new();
+    while let Some(row) = rows.next() {
+        let graph = row.graph.as_bytes();
+        // A single trailing turn can share a commit row when its left end is
+        // the commit node. Keep separate rows for crossings or lane shifts.
+        if let [vertical @ .., b'|', turn @ (b'/' | b'\\')] = graph
+            && vertical.iter().all(|line| matches!(line, b' ' | b'|'))
+        {
+            let node = vertical.len();
+            let target = if *turn == b'/' {
+                rows.peek_mut()
+            } else {
+                history.last_mut()
+            };
+            if let Some(target) = target
+                && target.graph.as_bytes().get(node) == Some(&b'*')
+                && target.graph.len() == node + 1
+            {
+                if *turn == b'/' {
+                    target.join = Some(node + 2);
+                } else {
+                    target.fork = Some(node + 2);
+                }
+                continue;
+            }
+        }
+        history.push(row);
+    }
+    Ok(history)
+}
+
+pub(super) fn execute(directory: &Path, operation: Operation) -> Result<String, CommandError> {
+    let result = match operation {
         Operation::Init => git_text(directory, ["init"]),
         Operation::Stage(path) => git_text(directory, [OsStr::new("add"), OsStr::new("--"), &path]),
         Operation::Unstage(path) => unstage(directory, &path),
@@ -164,8 +257,7 @@ pub(super) fn execute(directory: &Path, operation: Operation) -> Result<String, 
         Operation::Pull => git_text(directory, ["pull", "--ff-only", "--no-rebase"]),
         Operation::Push => push(directory),
         Operation::Sync => {
-            git_text(directory, ["pull", "--ff-only", "--no-rebase"])?;
-            push(directory)
+            git_text(directory, ["pull", "--ff-only", "--no-rebase"]).and_then(|_| push(directory))
         }
         Operation::Publish { branch, remote } => {
             let reference = format!("refs/heads/{branch}");
@@ -185,19 +277,32 @@ pub(super) fn execute(directory: &Path, operation: Operation) -> Result<String, 
         Operation::Diff { path, untracked } => diff(directory, &path, untracked),
         Operation::ShowCommit(hash) => git_text(
             directory,
-            ["show", "--no-ext-diff", "--no-textconv", &hash, "--"],
+            [
+                "show",
+                "--decorate=short",
+                "--decorate-refs=refs/heads/*",
+                "--format=%s%n%an · %as%+D%n%n%b",
+                "--no-ext-diff",
+                "--no-textconv",
+                &hash,
+                "--",
+            ],
         ),
-        Operation::GithubAccount => run_gh(
-            directory,
-            ["api", "--hostname", "github.com", "user", "--jq", ".login"],
-        ),
-        Operation::GithubCredentials => {
-            run_gh(directory, ["auth", "setup-git", "--hostname", "github.com"])
+        Operation::GithubAccount => {
+            return run_gh(
+                directory,
+                ["api", "--hostname", "github.com", "user", "--jq", ".login"],
+            );
         }
-        Operation::GithubRepo => run_gh(directory, ["repo", "view", "--web"]),
-        Operation::GithubPullRequests => run_gh(directory, ["pr", "list", "--web"]),
-        Operation::GithubNewPullRequest => run_gh(directory, ["pr", "create", "--web"]),
-    }
+        Operation::GithubLogin => return run_gh(directory, ["--version"]),
+        Operation::GithubCredentials => {
+            return run_gh(directory, ["auth", "setup-git", "--hostname", "github.com"]);
+        }
+        Operation::GithubRepo => return run_gh(directory, ["repo", "view", "--web"]),
+        Operation::GithubPullRequests => return run_gh(directory, ["pr", "list", "--web"]),
+        Operation::GithubNewPullRequest => return run_gh(directory, ["pr", "create", "--web"]),
+    };
+    result.map_err(CommandError::Git)
 }
 
 fn current_branch(directory: &Path) -> Result<String, String> {
@@ -248,25 +353,6 @@ fn unstage(directory: &Path, path: &OsStr) -> Result<String, String> {
         &["rm", "-r", "--cached", "--"]
     };
     git_text(directory, args.iter().map(OsStr::new).chain([path]))
-}
-
-/// Extracts the optional ahead/behind counts from the status branch header.
-fn divergence(header: &[u8]) -> (u32, u32) {
-    let text = String::from_utf8_lossy(header);
-    let Some((_, counts)) = text
-        .strip_suffix(']')
-        .and_then(|text| text.rsplit_once(" ["))
-    else {
-        return (0, 0);
-    };
-    let parse = |prefix| {
-        counts
-            .split(", ")
-            .find_map(|part| part.strip_prefix(prefix))
-            .and_then(|count| count.parse().ok())
-            .unwrap_or(0)
-    };
-    (parse("ahead "), parse("behind "))
 }
 
 fn parse_status(bytes: &[u8]) -> Vec<Change> {
@@ -342,7 +428,7 @@ fn run_git(
 fn run_gh(
     directory: &Path,
     args: impl IntoIterator<Item = impl AsRef<OsStr>>,
-) -> Result<String, String> {
+) -> Result<String, CommandError> {
     let bytes = output(
         quiet_command("gh", directory)
             .env("GH_PROMPT_DISABLED", "1")
@@ -350,9 +436,9 @@ fn run_gh(
     )
     .map_err(|error| {
         if error.kind() == io::ErrorKind::NotFound {
-            "GitHub CLI (gh) is not installed or is not on PATH.".to_owned()
+            CommandError::GithubCliMissing
         } else {
-            format!("gh: {error}")
+            CommandError::Github(error.to_string())
         }
     })?;
     Ok(String::from_utf8_lossy(&bytes).trim_end().to_owned())

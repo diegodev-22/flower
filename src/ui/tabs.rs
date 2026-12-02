@@ -14,11 +14,14 @@ use crate::{
 use super::{ACCENT, BAR, INK, MUTED, Screen, TEXT, TabTarget, label, style};
 
 const CLOSE_WIDTH: u16 = 3;
-const MIN_TAB_WIDTH: u16 = 6;
+pub(super) const MIN_TAB_WIDTH: u16 = 6;
 const CLOSE_BACKGROUND: Color = Color::Rgb(76, 76, 76);
 
 pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, screen: &mut Screen) {
-    let Some(active) = app.active.filter(|_| area.width > 0 && area.height > 0) else {
+    let Some(active) = app
+        .active_tab_index()
+        .filter(|_| area.width > 0 && area.height > 0)
+    else {
         return;
     };
     let labels: Vec<_> = app

@@ -40,7 +40,10 @@ fn scrollbars_drag_independently_in_editor_explorer_and_shortcuts() -> io::Resul
     let screen = render(&mut terminal, &mut app);
     drag_to_end(&mut app, &screen, screen.editor_scroll);
     let tab = app.active_tab().expect("file is still open");
-    assert_eq!(tab.top, 101 - usize::from(screen.editor_text.height));
+    assert_eq!(
+        tab.views[0].top,
+        101 - usize::from(screen.editor_text.height)
+    );
     assert_eq!(tab.document.buffer.position(), (0, 0));
     let screen = render(&mut terminal, &mut app);
     mouse(
@@ -50,7 +53,7 @@ fn scrollbars_drag_independently_in_editor_explorer_and_shortcuts() -> io::Resul
         screen.editor_scroll.thumb.as_position(),
     );
     assert_eq!(
-        app.active_tab().expect("file is open").top,
+        app.active_tab().expect("file is open").views[0].top,
         98 - usize::from(screen.editor_text.height)
     );
     let screen = render(&mut terminal, &mut app);
@@ -67,7 +70,7 @@ fn scrollbars_drag_independently_in_editor_explorer_and_shortcuts() -> io::Resul
         MouseEventKind::Up(MouseButton::Left),
         bar.track.as_position(),
     );
-    assert_eq!(app.active_tab().expect("file is open").top, 0);
+    assert_eq!(app.active_tab().expect("file is open").views[0].top, 0);
 
     let screen = render(&mut terminal, &mut app);
     mouse(
@@ -241,7 +244,9 @@ fn wraps_visually_and_persists_turning_wrap_off() -> io::Result<()> {
     assert!(app.settings.preferences.wrap_lines);
     assert!(screen_contains(&terminal, "tail"));
     assert_eq!(
-        app.active_tab().expect("file is open").viewport.row_count,
+        app.active_tab().expect("file is open").views[0]
+            .viewport
+            .row_count,
         4
     );
     let (x, y) = (screen.editor_text.x, screen.editor_text.y);

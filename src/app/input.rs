@@ -9,8 +9,8 @@ use crossterm::event::{
 use ratatui::layout::Position;
 
 use super::{
-    App, Command, ConsoleAction, DiscardAction, Focus, GitAction, GitDialog, Menu, Overlay,
-    clipboard::ClipboardAction, shortcut_count,
+    App, Command, ConsoleAction, DiscardAction, EditorSide, Focus, GitAction, GitDialog, Menu,
+    Overlay, clipboard::ClipboardAction, shortcut_count,
 };
 use crate::{
     editor::text::{Movement, TextBuffer},
@@ -31,30 +31,42 @@ impl App {
             Event::Mouse(mouse) if mouse.kind == MouseEventKind::Moved => {
                 let point = Position::new(mouse.column, mouse.row);
                 let hover_target = |point| {
-                    screen
-                        .tab_at(point)
-                        .map(|tab| (tab.index, tab.close.contains(point)))
+                    (
+                        screen
+                            .tab_at(point)
+                            .map(|tab| (tab.index, tab.close.contains(point))),
+                        screen.editor_split_button.contains(point),
+                        screen.markdown_preview_button.contains(point),
+                        screen.markdown_side_button.contains(point),
+                    )
                 };
-                let previous = self.pointer.and_then(hover_target);
+                let previous = self.pointer.map(hover_target);
                 let panes = |point| {
                     (
                         screen.explorer.contains(point),
                         screen.editor.contains(point),
                         screen.pane_divider.contains(point).then_some(point),
+                        screen
+                            .panel_divider_at(point)
+                            .map(|(panel, _)| (panel, point)),
+                        screen
+                            .console_split_divider
+                            .contains(point)
+                            .then_some(point),
+                        screen.editor_view_at(point).map(|view| view.side),
+                        screen.editor_split_divider.contains(point).then_some(point),
                     )
                 };
                 let previous_panes = self.pointer.map(panes).unwrap_or_default();
                 self.pointer = Some(point);
-                return previous != hover_target(point) || previous_panes != panes(point);
+                return previous != Some(hover_target(point)) || previous_panes != panes(point);
             }
             Event::Mouse(mouse) => self.mouse(mouse, screen),
             Event::Paste(text) => self.paste(&text),
             Event::Resize(..) => {
                 self.scroll_drag = None;
                 self.selecting_text = false;
-                if let Some(tab) = self.active_tab_mut() {
-                    tab.reveal_cursor = true;
-                }
+                self.reveal_editor_cursors();
                 if let Some(explorer) = &mut self.explorer {
                     explorer.reveal_selection = true;
                 }
@@ -121,7 +133,19 @@ impl App {
             }
             KeyCode::F(6) if key.modifiers.is_empty() => {
                 self.focus = match self.focus {
-                    Focus::Explorer => Focus::Editor,
+                    Focus::Explorer => {
+                        if screen.editor_views.len() == 2 {
+                            self.focus_editor_side(EditorSide::Primary);
+                        }
+                        Focus::Editor
+                    }
+                    Focus::Editor
+                        if self.editor_side == EditorSide::Primary
+                            && screen.editor_views.len() == 2 =>
+                    {
+                        self.focus_editor_side(EditorSide::Secondary);
+                        Focus::Editor
+                    }
                     Focus::Editor if self.consoles.visible => Focus::Terminal,
                     Focus::Editor | Focus::Terminal if self.git.visible => Focus::Git,
                     _ => Focus::Explorer,
@@ -214,6 +238,7 @@ impl App {
                     return;
                 }
                 match dialog.as_mut() {
+                    GitDialog::GithubSetup { .. } => {}
                     GitDialog::Branch { input, .. } => edit_text(input, key, None),
                     GitDialog::Choices {
                         selected, items, ..
@@ -275,13 +300,29 @@ impl App {
     }
 
     fn editor_key(&mut self, key: KeyEvent, screen: &Screen) {
+        let side = self.editor_side;
+        if let Some((preview, _)) = self.markdown_preview(side) {
+            if let Some(view) = screen.editor_view(side)
+                && let Some(last) = view.preview_last
+                && (key.modifiers.is_empty()
+                    || (key.modifiers == KeyModifiers::CONTROL
+                        && matches!(key.code, KeyCode::Home | KeyCode::End)))
+            {
+                preview.top =
+                    scroll_index(preview.top, key.code, view.area.height.saturating_sub(1))
+                        .min(last);
+            }
+            return;
+        }
+        let slot = self.editor_view_slot(self.editor_side);
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
+        let view = &mut tab.views[slot];
         let page = screen.editor_text.height.max(1) as isize;
         let modifiers = key.modifiers - KeyModifiers::SHIFT;
         let extend = key.modifiers.contains(KeyModifiers::SHIFT);
-        if tab.viewport.is_wrapped()
+        if view.viewport.is_wrapped()
             && (modifiers.is_empty() || modifiers == KeyModifiers::CONTROL)
             && let Some(Movement::Rows(rows)) = movement(
                 key.code,
@@ -291,19 +332,19 @@ impl App {
             )
         {
             let (line, column) = tab.document.buffer.position();
-            let (row, column) = tab.viewport.caret(line, column);
+            let (row, column) = view.viewport.caret(line, column);
             let target = row
                 .saturating_add_signed(rows)
-                .min(tab.viewport.row_count - 1);
-            let visual = tab.viewport.row(target);
+                .min(view.viewport.row_count - 1);
+            let visual = view.viewport.row(target);
             let buffer = &mut tab.document.buffer;
             let preferred = buffer.visual_column(column);
             buffer.move_to_visual_row(visual.line, visual.column(preferred), preferred, extend);
-            tab.reveal_cursor = true;
+            view.reveal_cursor = true;
             return;
         }
         edit_text(&mut tab.document.buffer, key, Some(page));
-        tab.reveal_cursor = true;
+        view.reveal_cursor = true;
     }
 
     fn explorer_key(&mut self, code: KeyCode, screen: &Screen) {
@@ -396,7 +437,7 @@ impl App {
     }
 
     fn cycle_tab(&mut self, forward: bool) {
-        if let Some(index) = self.active {
+        if let Some(index) = self.active_tab_index() {
             let count = self.tabs.len();
             let next = if forward {
                 (index + 1) % count
@@ -409,6 +450,7 @@ impl App {
 
     fn paste(&mut self, text: &str) {
         self.selecting_text = false;
+        let editing_source = !self.editor_is_preview(self.editor_side);
         match &mut self.overlay {
             Overlay::OpenPath { input, .. } => input.paste_single_line(text),
             Overlay::Git(dialog) => {
@@ -428,10 +470,11 @@ impl App {
                     self.status = Some(Message::error("terminal-error", error));
                 }
             }
-            Overlay::None if self.focus == Focus::Editor => {
+            Overlay::None if self.focus == Focus::Editor && editing_source => {
+                let slot = self.editor_view_slot(self.editor_side);
                 if let Some(tab) = self.active_tab_mut() {
                     tab.document.buffer.paste(text);
-                    tab.reveal_cursor = true;
+                    tab.views[slot].reveal_cursor = true;
                 }
             }
             _ => {}
@@ -440,6 +483,7 @@ impl App {
 
     /// Routes text clipboard commands according to the focused control.
     fn clipboard_action(&mut self, action: ClipboardAction) {
+        let editing_source = !self.editor_is_preview(self.editor_side);
         let result = match &mut self.overlay {
             Overlay::OpenPath { input, .. } => action.apply(&mut self.clipboard, input, true),
             Overlay::Git(dialog) => match dialog.as_mut() {
@@ -451,13 +495,17 @@ impl App {
             {
                 action.apply(&mut self.clipboard, &mut self.git.message, true)
             }
-            Overlay::None if self.focus == Focus::Editor => {
-                let Some(tab) = self.active.and_then(|index| self.tabs.get_mut(index)) else {
+            Overlay::None if self.focus == Focus::Editor && editing_source => {
+                let slot = self.editor_view_slot(self.editor_side);
+                let Some(tab) = self
+                    .active_tab_index()
+                    .and_then(|index| self.tabs.get_mut(index))
+                else {
                     return;
                 };
                 let result = action.apply(&mut self.clipboard, &mut tab.document.buffer, false);
                 if result.is_ok() && action != ClipboardAction::Copy {
-                    tab.reveal_cursor = true;
+                    tab.views[slot].reveal_cursor = true;
                 }
                 result
             }
@@ -581,18 +629,32 @@ impl App {
     }
 
     fn move_editor_pointer(&mut self, point: Position, screen: &Screen, extend: bool) {
-        let area = screen.editor_text;
-        let Some(tab) = self.active_tab_mut().filter(|_| !area.is_empty()) else {
+        self.move_editor_pointer_in(point, screen.editor_text, self.editor_side, extend);
+    }
+
+    fn move_editor_pointer_in(
+        &mut self,
+        point: Position,
+        area: ratatui::layout::Rect,
+        side: EditorSide,
+        extend: bool,
+    ) {
+        let Some(index) = self.editor_tab_index(side) else {
             return;
         };
-        let visual = tab
+        let slot = self.editor_view_slot(side);
+        let Some(tab) = self.tabs.get_mut(index).filter(|_| !area.is_empty()) else {
+            return;
+        };
+        let view = &mut tab.views[slot];
+        let visual = view
             .viewport
-            .row(pointer_index(tab.top, point.y, area.y, area.height));
-        let column = pointer_index(tab.left, point.x, area.x, area.width);
+            .row(pointer_index(view.top, point.y, area.y, area.height));
+        let column = pointer_index(view.left, point.x, area.x, area.width);
         tab.document
             .buffer
             .move_to(visual.line, visual.column(column), extend);
-        tab.reveal_cursor = true;
+        view.reveal_cursor = true;
     }
 
     fn click(&mut self, point: Position, screen: &Screen, extend: bool) {
@@ -731,6 +793,12 @@ impl App {
             {
                 self.git_action(action);
             }
+        } else if screen.editor_split_button.contains(point) {
+            self.toggle_editor_split();
+        } else if screen.markdown_preview_button.contains(point) {
+            self.command(Command::MarkdownPreview);
+        } else if screen.markdown_side_button.contains(point) {
+            self.command(Command::MarkdownPreviewToSide);
         } else if let Some(tab) = screen.tab_at(point) {
             if tab.close.contains(point) {
                 self.request_discard(DiscardAction::CloseTab(tab.index));
@@ -750,11 +818,19 @@ impl App {
             }
         } else if screen.editor.contains(point) {
             self.focus = Focus::Editor;
-            if screen.editor_text.contains(point) && self.active.is_some() {
-                self.move_editor_pointer(point, screen, extend);
-                self.selecting_text = true;
-            } else if !extend && let Some(tab) = self.active_tab_mut() {
-                tab.document.buffer.clear_selection();
+            if let Some(view) = screen.editor_view_at(point) {
+                let side = view.side;
+                let text = view.text;
+                self.focus_editor_side(side);
+                if self.editor_is_preview(side) {
+                    return;
+                }
+                if text.contains(point) && self.active_tab_index().is_some() {
+                    self.move_editor_pointer_in(point, text, side, extend);
+                    self.selecting_text = true;
+                } else if !extend && let Some(tab) = self.active_tab_mut() {
+                    tab.document.buffer.clear_selection();
+                }
             }
         }
     }
@@ -855,6 +931,13 @@ fn movement(code: KeyCode, control: bool, extend: bool, page: Option<isize>) -> 
 
 fn shortcut(key: KeyEvent) -> Option<Command> {
     let modifiers = key.modifiers;
+    if key.code == KeyCode::F(9) {
+        return match modifiers {
+            KeyModifiers::NONE => Some(Command::MarkdownPreview),
+            KeyModifiers::SHIFT => Some(Command::MarkdownPreviewToSide),
+            _ => None,
+        };
+    }
     if key.code == KeyCode::F(4) && modifiers == KeyModifiers::CONTROL | KeyModifiers::SHIFT {
         return Some(Command::CloseAllTabs);
     }

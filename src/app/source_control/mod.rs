@@ -15,8 +15,15 @@ use std::{
 use crate::{editor::text::TextBuffer, i18n::Message};
 
 use super::{App, Focus, Overlay};
-use git::Operation;
-pub(crate) use git::Repository;
+use git::{CommandError, Operation};
+pub(crate) use git::{HistoryRow, Repository};
+
+/// The official installation command on Windows, or guide URL elsewhere.
+pub(crate) const GITHUB_CLI_INSTALL: &str = if cfg!(windows) {
+    "winget install --id GitHub.cli -e"
+} else {
+    "https://cli.github.com/"
+};
 
 /// A source control action selected from a menu, list, or button.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -83,6 +90,9 @@ impl GitAction {
 
 /// The active repository chooser, branch input, or command output dialog.
 pub(crate) enum GitDialog {
+    GithubSetup {
+        copy_error: Option<Message>,
+    },
     Branch {
         input: TextBuffer,
         left: usize,
@@ -115,7 +125,14 @@ pub(crate) struct SourceControl {
     job: Option<Job>,
     queued: Option<(GitAction, Operation)>,
     next_refresh: Option<Instant>,
-    last_output: Option<(&'static str, String)>,
+    last_output: Option<LastOutput>,
+}
+
+/// Keeps the latest output or setup instructions available from the panel.
+#[derive(Clone)]
+enum LastOutput {
+    Command(&'static str, String),
+    GithubSetup,
 }
 
 impl Default for SourceControl {
@@ -146,7 +163,7 @@ struct Job {
 }
 
 struct Completion {
-    operation: Option<Result<String, String>>,
+    operation: Option<Result<String, CommandError>>,
     snapshot: Option<Result<Option<Repository>, String>>,
 }
 
@@ -194,7 +211,7 @@ impl SourceControl {
         let operation = action.as_ref().map(|(action, _)| *action);
         let update = action
             .as_ref()
-            .is_none_or(|(_, operation)| operation.view().is_none());
+            .is_none_or(|(_, operation)| operation.refreshes_repository());
         let (send, completion) = mpsc::channel();
         let snapshot_path = context.clone();
         match thread::Builder::new().spawn(move || {
@@ -219,14 +236,17 @@ impl SourceControl {
 
     /// Scrolls through the change and commit rows by `delta` terminal rows.
     pub(crate) fn scroll(&mut self, delta: isize, height: u16) {
-        let len = self
-            .repo
-            .as_ref()
-            .map_or(0, |repo| repo.files.len() + repo.commits.len() + 2);
         self.top = self
             .top
             .saturating_add_signed(delta)
-            .min(len.saturating_sub(usize::from(height)));
+            .min(self.last_row(height));
+    }
+
+    /// Returns the last origin that fills the list without scrolling past its end.
+    pub(super) fn last_row(&self, height: u16) -> usize {
+        self.repo.as_ref().map_or(0, |repo| {
+            repo.list_len().saturating_sub(usize::from(height))
+        })
     }
 }
 
@@ -291,6 +311,15 @@ impl App {
         }
         if let (Some(action), Some(operation)) = (action, result.operation) {
             match operation {
+                Ok(_) if action == GitAction::GithubLogin => {
+                    self.launch_console(
+                        false,
+                        Some((
+                            "gh",
+                            &["auth", "login", "--hostname", "github.com", "--web"],
+                        )),
+                    );
+                }
                 Ok(text)
                     if matches!(
                         action,
@@ -302,7 +331,7 @@ impl App {
                 Ok(text) => {
                     self.git.notice = Some(Message::new("git-done"));
                     if !text.is_empty() {
-                        self.git.last_output = Some((action.label(), text));
+                        self.git.last_output = Some(LastOutput::Command(action.label(), text));
                     }
                     if action == GitAction::Commit {
                         self.git.message = TextBuffer::new(String::new());
@@ -310,8 +339,16 @@ impl App {
                     }
                     self.refresh_active();
                 }
-                Err(error) => {
+                Err(CommandError::GithubCliMissing) => {
+                    self.git.notice = Some(Message::new("github-cli-missing"));
+                    self.show_github_setup();
+                }
+                Err(CommandError::Git(error)) => {
                     self.git.notice = Some(Message::error("git-error", &error));
+                    self.show_git_output(action.label(), error);
+                }
+                Err(CommandError::Github(error)) => {
+                    self.git.notice = Some(Message::error("github-cli-error", &error));
                     self.show_git_output(action.label(), error);
                 }
             }
@@ -347,19 +384,11 @@ impl App {
                 self.refresh_source_control(true);
                 return;
             }
-            GitAction::GithubLogin => {
-                self.launch_console(
-                    false,
-                    Some((
-                        "gh",
-                        &["auth", "login", "--hostname", "github.com", "--web"],
-                    )),
-                );
-                return;
-            }
             GitAction::Output => {
-                if let Some((title, text)) = self.git.last_output.clone() {
-                    self.show_git_output(title, text);
+                match self.git.last_output.clone() {
+                    Some(LastOutput::Command(title, text)) => self.show_git_output(title, text),
+                    Some(LastOutput::GithubSetup) => self.show_github_setup(),
+                    None => {}
                 }
                 return;
             }
@@ -373,6 +402,7 @@ impl App {
         self.git.notice = None;
         let operation = match action {
             GitAction::GithubAccount => Operation::GithubAccount,
+            GitAction::GithubLogin => Operation::GithubLogin,
             GitAction::GithubCredentials => Operation::GithubCredentials,
             GitAction::GithubRepo => Operation::GithubRepo,
             GitAction::GithubPullRequests => Operation::GithubPullRequests,
@@ -445,7 +475,9 @@ impl App {
                         }
                     }
                     GitAction::ShowCommit(index) => {
-                        let Some(commit) = repo.commits.get(index) else {
+                        let Some(commit) =
+                            repo.history.get(index).and_then(|row| row.commit.as_ref())
+                        else {
                             return;
                         };
                         Operation::ShowCommit(commit.hash.clone())
@@ -482,6 +514,20 @@ impl App {
             return;
         };
         let (action, operation) = match dialog.as_ref() {
+            GitDialog::GithubSetup { .. } => {
+                match self.clipboard.copy(GITHUB_CLI_INSTALL) {
+                    Ok(()) => {
+                        self.overlay = Overlay::None;
+                        self.status = Some(Message::new("github-cli-copied"));
+                    }
+                    Err(error) => {
+                        self.overlay = Overlay::Git(Box::new(GitDialog::GithubSetup {
+                            copy_error: Some(Message::error("status-clipboard-error", error)),
+                        }));
+                    }
+                }
+                return;
+            }
             GitDialog::Branch { input, .. } => {
                 let branch = input.as_str().trim();
                 if branch.is_empty() || branch.starts_with('-') {
@@ -541,7 +587,7 @@ impl App {
     }
 
     fn show_git_output(&mut self, title: &'static str, text: String) {
-        self.git.last_output = Some((title, text.clone()));
+        self.git.last_output = Some(LastOutput::Command(title, text.clone()));
         if matches!(self.overlay, Overlay::None) {
             let text = if text.trim().is_empty() {
                 self.language().text("git-empty-output").into_owned()
@@ -556,4 +602,15 @@ impl App {
             }));
         }
     }
+
+    fn show_github_setup(&mut self) {
+        self.git.last_output = Some(LastOutput::GithubSetup);
+        if matches!(self.overlay, Overlay::None) {
+            self.overlay = Overlay::Git(Box::new(GitDialog::GithubSetup { copy_error: None }));
+        }
+    }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/app/github_setup.rs"]
+mod tests;

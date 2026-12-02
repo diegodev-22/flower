@@ -24,16 +24,22 @@ use std::{
 use ratatui::layout::Position;
 
 use crate::{
-    editor::{DiskChange, Document, syntax::SyntaxHighlight, text::TextBuffer, viewport::Viewport},
+    editor::{
+        DiskChange, Document,
+        syntax::worker::{SyntaxDocument, SyntaxWorker},
+        text::TextBuffer,
+        viewport::Viewport,
+    },
     i18n::{Language, Message},
     settings::{Preferences, Settings},
+    ui::MarkdownPreview,
 };
 use clipboard::Clipboard;
 pub(crate) use consoles::{ConsoleAction, Consoles};
 use explorer::Explorer;
 pub(crate) use general::{General, GeneralField};
 pub(crate) use menu::{Menu, MenuItem, ShortcutRow, shortcut_count, shortcuts};
-pub(crate) use source_control::{GitAction, GitDialog, Repository};
+pub(crate) use source_control::{GITHUB_CLI_INSTALL, GitAction, GitDialog, HistoryRow, Repository};
 
 /// Controls which pane receives unmodified keys and shows a focused border.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -44,6 +50,27 @@ pub(crate) enum Focus {
     Git,
 }
 
+/// Selects the editor group whose document receives keyboard and mouse input.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum EditorSide {
+    #[default]
+    Primary,
+    Secondary,
+}
+
+impl EditorSide {
+    fn slot(self) -> usize {
+        usize::from(self == Self::Secondary)
+    }
+
+    fn other(self) -> Self {
+        match self {
+            Self::Primary => Self::Secondary,
+            Self::Secondary => Self::Primary,
+        }
+    }
+}
+
 /// Commands that operate on the workspace or editor tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Command {
@@ -51,6 +78,8 @@ pub(crate) enum Command {
     OpenFile,
     Save,
     SaveAll,
+    MarkdownPreview,
+    MarkdownPreviewToSide,
     CloseTab,
     CloseAllTabs,
     Quit,
@@ -63,6 +92,8 @@ impl Command {
             Self::OpenFile => ("command-open-file", "Ctrl+O"),
             Self::Save => ("command-save", "Ctrl+S"),
             Self::SaveAll => ("command-save-all", "Ctrl+Shift+S"),
+            Self::MarkdownPreview => ("command-markdown-preview", "F9"),
+            Self::MarkdownPreviewToSide => ("command-markdown-preview-side", "Shift+F9"),
             Self::CloseTab => ("command-close-tab", "Ctrl+W"),
             Self::CloseAllTabs => ("command-close-all-tabs", "Ctrl+Shift+F4"),
             Self::Quit => ("command-quit", "Ctrl+Q"),
@@ -101,23 +132,40 @@ pub(crate) enum DiscardAction {
     CloseAllTabs,
 }
 
-/// Stores independent scroll and cursor state for each open document.
+/// Stores a single document and color cache shared by both editor groups.
 pub(crate) struct Tab {
     pub(crate) document: Document,
-    pub(crate) syntax: Option<SyntaxHighlight>,
+    pub(crate) syntax: SyntaxDocument,
+    /// The second viewport is used only when both groups show this document.
+    pub(crate) views: [EditorView; 2],
+}
+
+/// Keeps wrapping geometry and scroll position for one view of a document.
+pub(crate) struct EditorView {
     pub(crate) top: usize,
     pub(crate) left: usize,
     pub(crate) reveal_cursor: bool,
     pub(crate) viewport: Viewport,
 }
 
-impl Tab {
+impl Default for EditorView {
+    fn default() -> Self {
+        Self {
+            top: 0,
+            left: 0,
+            reveal_cursor: true,
+            viewport: Viewport::default(),
+        }
+    }
+}
+
+impl EditorView {
     /// Reveals a moved caret without undoing deliberate mouse scrolling.
-    pub(crate) fn prepare_view(&mut self, height: usize, width: usize) {
+    pub(crate) fn prepare_view(&mut self, buffer: &TextBuffer, height: usize, width: usize) {
         if !self.reveal_cursor || height == 0 || width == 0 {
             return;
         }
-        let (row, column) = self.document.buffer.position();
+        let (row, column) = buffer.position();
         let (row, column) = self.viewport.caret(row, column);
         self.top = reveal(self.top, row, height);
         self.left = if self.viewport.is_wrapped() {
@@ -144,7 +192,15 @@ pub(crate) struct App {
     pub(crate) settings: Settings,
     pub(crate) explorer: Option<Explorer>,
     pub(crate) tabs: Vec<Tab>,
+    /// Active tab in the primary editor group.
     pub(crate) active: Option<usize>,
+    /// Active tab in the optional secondary editor group.
+    pub(crate) split_active: Option<usize>,
+    /// Editor group that currently receives input.
+    pub(crate) editor_side: EditorSide,
+    /// Requested width of the primary editor view while split.
+    pub(crate) editor_split_width: Option<u16>,
+    previews: [Option<MarkdownPreview>; 2],
     pub(crate) focus: Focus,
     pub(crate) overlay: Overlay,
     pub(crate) status: Option<Message>,
@@ -152,6 +208,7 @@ pub(crate) struct App {
     pub(crate) explorer_width: Option<u16>,
     pub(crate) consoles: Consoles,
     pub(crate) git: source_control::SourceControl,
+    syntax_worker: SyntaxWorker,
     scroll_drag: Option<scroll::ScrollDrag>,
     selecting_text: bool,
     pub(crate) should_exit: bool,
@@ -166,6 +223,10 @@ impl App {
             explorer: None,
             tabs: Vec::new(),
             active: None,
+            split_active: None,
+            editor_side: EditorSide::Primary,
+            editor_split_width: None,
+            previews: Default::default(),
             focus: Focus::Editor,
             overlay: Overlay::None,
             status: None,
@@ -173,6 +234,7 @@ impl App {
             explorer_width: None,
             consoles: Consoles::default(),
             git: source_control::SourceControl::default(),
+            syntax_worker: SyntaxWorker::default(),
             scroll_drag: None,
             selecting_text: false,
             should_exit: false,
@@ -227,8 +289,8 @@ impl App {
     /// Applies the preference even if the user config directory is unavailable.
     fn apply_preferences(&mut self, preferences: Preferences) {
         if self.settings.preferences.wrap_lines != preferences.wrap_lines {
-            for tab in &mut self.tabs {
-                tab.reveal_cursor = true;
+            for view in self.tabs.iter_mut().flat_map(|tab| &mut tab.views) {
+                view.reveal_cursor = true;
             }
         }
         self.status = Some(match self.settings.apply(preferences) {
@@ -276,11 +338,149 @@ impl App {
     }
 
     pub(crate) fn active_tab(&self) -> Option<&Tab> {
-        self.active.and_then(|index| self.tabs.get(index))
+        self.active_tab_index()
+            .and_then(|index| self.tabs.get(index))
     }
 
     pub(crate) fn active_tab_mut(&mut self) -> Option<&mut Tab> {
-        self.active.and_then(|index| self.tabs.get_mut(index))
+        self.active_tab_index()
+            .and_then(|index| self.tabs.get_mut(index))
+    }
+
+    pub(crate) fn active_tab_index(&self) -> Option<usize> {
+        self.editor_tab_index(self.editor_side)
+    }
+
+    pub(crate) fn editor_tab_index(&self, side: EditorSide) -> Option<usize> {
+        match side {
+            EditorSide::Primary => self.active,
+            EditorSide::Secondary => self.split_active,
+        }
+    }
+
+    /// Reports whether the selected document supports a Markdown preview.
+    pub(crate) fn active_is_markdown(&self) -> bool {
+        self.active_tab()
+            .and_then(|tab| tab.document.path.extension()?.to_str())
+            .is_some_and(|extension| {
+                ["md", "markdown", "mdown", "mkd"]
+                    .iter()
+                    .any(|candidate| extension.eq_ignore_ascii_case(candidate))
+            })
+    }
+
+    pub(crate) fn editor_is_preview(&self, side: EditorSide) -> bool {
+        self.previews[side.slot()].is_some()
+    }
+
+    /// Borrows the preview and its source document without duplicating the buffer.
+    pub(crate) fn markdown_preview(
+        &mut self,
+        side: EditorSide,
+    ) -> Option<(&mut MarkdownPreview, &TextBuffer)> {
+        let index = self.editor_tab_index(side)?;
+        Some((
+            self.previews[side.slot()].as_mut()?,
+            &self.tabs.get(index)?.document.buffer,
+        ))
+    }
+
+    fn set_editor_tab(&mut self, side: EditorSide, index: usize) {
+        self.previews[side.slot()] = None;
+        match side {
+            EditorSide::Primary => self.active = Some(index),
+            EditorSide::Secondary => self.split_active = Some(index),
+        }
+    }
+
+    fn preview_markdown(&mut self, beside: bool) {
+        let side = self.editor_side;
+        let Some(index) = self
+            .active_tab_index()
+            .filter(|_| self.active_is_markdown())
+        else {
+            self.status = Some(Message::new("status-preview-markdown-only"));
+            return;
+        };
+        self.focus = Focus::Editor;
+        self.selecting_text = false;
+        self.status = None;
+        if beside {
+            self.previews[side.slot()] = None;
+            let other = side.other();
+            if self.editor_tab_index(other) != Some(index) || !self.editor_is_preview(other) {
+                self.set_editor_tab(other, index);
+                self.previews[other.slot()] = Some(MarkdownPreview::default());
+            }
+        } else {
+            let preview = &mut self.previews[side.slot()];
+            *preview = preview.is_none().then(MarkdownPreview::default);
+        }
+    }
+
+    /// Uses a separate wrap cache when the same document is visible at two widths.
+    pub(crate) fn editor_view_slot(&self, side: EditorSide) -> usize {
+        usize::from(side == EditorSide::Secondary && self.split_active == self.active)
+    }
+
+    pub(crate) fn focus_editor_side(&mut self, side: EditorSide) {
+        self.editor_side = if self.split_active.is_some() {
+            side
+        } else {
+            EditorSide::Primary
+        };
+    }
+
+    pub(crate) fn reveal_editor_cursors(&mut self) {
+        for side in [EditorSide::Primary, EditorSide::Secondary] {
+            if let Some(index) = self.editor_tab_index(side) {
+                let slot = self.editor_view_slot(side);
+                self.tabs[index].views[slot].reveal_cursor = true;
+            }
+        }
+    }
+
+    /// Applies a complete palette and schedules the next visible file, if needed.
+    pub(crate) fn update_syntax(&mut self, allow_edits: bool) -> bool {
+        let mut redraw = false;
+        if let Some(result) = self.syntax_worker.poll()
+            && let Some(tab) = self
+                .tabs
+                .iter_mut()
+                .find(|tab| result.belongs_to(&tab.syntax))
+        {
+            redraw = tab.syntax.accept(&mut tab.document.buffer, result);
+        }
+        if !self.syntax_worker.busy() {
+            let other = match self.editor_side {
+                EditorSide::Primary => self.split_active,
+                EditorSide::Secondary => self.active,
+            };
+            let focused = self.active_tab_index();
+            for index in focused
+                .into_iter()
+                .chain(other.filter(|&index| Some(index) != focused))
+            {
+                let tab = &mut self.tabs[index];
+                if self.syntax_worker.submit(
+                    &tab.document.path,
+                    &mut tab.document.buffer,
+                    &mut tab.syntax,
+                    allow_edits,
+                ) {
+                    if self.syntax_worker.busy() {
+                        break;
+                    }
+                    redraw = true;
+                }
+            }
+        }
+        redraw
+    }
+
+    /// Reports whether the event loop needs to poll the syntax worker.
+    pub(crate) fn syntax_busy(&self) -> bool {
+        self.syntax_worker.busy()
     }
 
     /// Keeps open files and the explorer synchronized with external tools.
@@ -302,10 +502,20 @@ impl App {
         let already_conflicted = tab.document.disk_conflict;
         match tab.document.refresh() {
             DiskChange::Reloaded => {
-                tab.viewport = Viewport::default();
-                tab.syntax =
-                    SyntaxHighlight::for_file(&tab.document.path, tab.document.buffer.as_str());
-                tab.reveal_cursor = true;
+                for view in &mut tab.views {
+                    view.viewport = Viewport::default();
+                    view.reveal_cursor = true;
+                }
+                tab.syntax = SyntaxDocument::default();
+                // Reloads start a new buffer at revision zero.
+                let index = self.active_tab_index();
+                for side in [EditorSide::Primary, EditorSide::Secondary] {
+                    if self.editor_tab_index(side) == index
+                        && let Some(preview) = &mut self.previews[side.slot()]
+                    {
+                        preview.invalidate();
+                    }
+                }
                 self.selecting_text = false;
                 self.status = Some(Message::new("status-reloaded"));
             }
@@ -318,15 +528,29 @@ impl App {
 
     /// Selects an existing tab and checks for changes made while it was hidden.
     fn activate(&mut self, index: usize) {
-        if self.active != Some(index) {
+        if self.active_tab_index() != Some(index) {
             self.status = None;
         }
-        self.active = Some(index);
+        self.set_editor_tab(self.editor_side, index);
         self.focus = Focus::Editor;
         self.tabs[index].document.buffer.break_typing();
-        self.tabs[index].reveal_cursor = true;
+        let slot = self.editor_view_slot(self.editor_side);
+        self.tabs[index].views[slot].reveal_cursor = true;
         self.refresh_active();
         self.refresh_source_control(false);
+    }
+
+    fn toggle_editor_split(&mut self) {
+        if self.split_active.is_some() {
+            self.split_active = None;
+            self.previews[EditorSide::Secondary.slot()] = None;
+            self.editor_side = EditorSide::Primary;
+            self.editor_split_width = None;
+        } else if let Some(index) = self.active_tab_index() {
+            self.set_editor_tab(EditorSide::Secondary, index);
+            self.editor_side = EditorSide::Secondary;
+        }
+        self.focus = Focus::Editor;
     }
 
     fn command(&mut self, command: Command) {
@@ -341,8 +565,13 @@ impl App {
             }
             Command::Save => self.save_active(),
             Command::SaveAll => self.save_all(),
+            Command::MarkdownPreview => self.preview_markdown(false),
+            Command::MarkdownPreviewToSide => self.preview_markdown(true),
+            Command::CloseTab if self.editor_is_preview(self.editor_side) => {
+                self.preview_markdown(false);
+            }
             Command::CloseTab => {
-                if let Some(index) = self.active {
+                if let Some(index) = self.active_tab_index() {
                     self.request_discard(DiscardAction::CloseTab(index));
                 }
             }
@@ -372,6 +601,9 @@ impl App {
             DiscardAction::CloseTab(index) => self.close_tab(index),
             DiscardAction::CloseAllTabs if !self.tabs.is_empty() => {
                 self.tabs.clear();
+                self.split_active = None;
+                self.editor_side = EditorSide::Primary;
+                self.editor_split_width = None;
                 self.clear_active_tab();
             }
             DiscardAction::CloseAllTabs => {}
@@ -381,21 +613,47 @@ impl App {
     /// Keeps the active document when closing a background tab. If the active
     /// tab closes, selects its right neighbor, or the last remaining tab.
     fn close_tab(&mut self, index: usize) {
-        self.tabs.remove(index);
-        match self.active {
-            Some(active) if index < active => self.active = Some(active - 1),
-            Some(active) if index == active => {
-                self.clear_active_tab();
-                if !self.tabs.is_empty() {
-                    self.activate(index.min(self.tabs.len() - 1));
-                }
+        let was_active = self.active_tab_index() == Some(index);
+        for side in [EditorSide::Primary, EditorSide::Secondary] {
+            if self.editor_tab_index(side) == Some(index) {
+                self.previews[side.slot()] = None;
             }
-            _ => {}
+        }
+        self.tabs.remove(index);
+        let next_index = (!self.tabs.is_empty()).then(|| index.min(self.tabs.len() - 1));
+        let adjust = |active: Option<usize>| {
+            active.map(|active| {
+                if active < index {
+                    active
+                } else if active == index {
+                    next_index.unwrap_or_default()
+                } else {
+                    active - 1
+                }
+            })
+        };
+        self.active = adjust(self.active).filter(|_| !self.tabs.is_empty());
+        self.split_active = adjust(self.split_active).filter(|_| !self.tabs.is_empty());
+        if self.split_active.is_none() {
+            self.editor_side = EditorSide::Primary;
+        }
+        if was_active {
+            if let Some(index) = self.active_tab_index() {
+                self.activate(index);
+            } else {
+                self.clear_active_tab();
+            }
+        } else {
+            self.refresh_source_control(false);
         }
     }
 
     fn clear_active_tab(&mut self) {
         self.active = None;
+        self.split_active = None;
+        self.previews = Default::default();
+        self.editor_side = EditorSide::Primary;
+        self.editor_split_width = None;
         self.status = None;
         self.focus = if self.explorer.is_some() {
             Focus::Explorer
@@ -463,14 +721,12 @@ impl App {
         } else {
             let document = Document::open(path)?;
             self.tabs.push(Tab {
-                syntax: SyntaxHighlight::for_file(&document.path, document.buffer.as_str()),
+                syntax: SyntaxDocument::default(),
                 document,
-                top: 0,
-                left: 0,
-                reveal_cursor: true,
-                viewport: Viewport::default(),
+                views: Default::default(),
             });
-            self.active = Some(self.tabs.len() - 1);
+            let index = self.tabs.len() - 1;
+            self.set_editor_tab(self.editor_side, index);
             self.focus = Focus::Editor;
             self.status = None;
             self.refresh_source_control(false);

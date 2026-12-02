@@ -5,7 +5,42 @@ use std::{fs, io};
 use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::{Terminal, backend::TestBackend, layout::Position, style::Color};
 
-use super::{App, active_selection, key, mouse, render};
+use super::{
+    App, Command, Menu, MenuItem, active_selection, click, key, menu_target, mouse, render,
+};
+
+#[test]
+fn saves_incomplete_code_and_keeps_editing_after_the_save() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("main.rs");
+    fs::write(&path, "fn main() {}\r\n")?;
+    let mut app = App::new(folder.path().to_path_buf());
+    app.open_startup_path(&path);
+    let mut terminal = Terminal::new(TestBackend::new(60, 14)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    key(&mut app, &screen, KeyCode::Home, KeyModifiers::CONTROL);
+    key(&mut app, &screen, KeyCode::Char('/'), KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Char('s'), KeyModifiers::CONTROL);
+    assert_eq!(fs::read_to_string(&path)?, "/fn main() {}\r\n");
+
+    app.refresh();
+    let screen = render(&mut terminal, &mut app);
+    key(&mut app, &screen, KeyCode::Char('/'), KeyModifiers::NONE);
+    click(&mut app, &screen, menu_target(&screen, Menu::File));
+    let screen = render(&mut terminal, &mut app);
+    let &(_, save) = screen
+        .menu_rows
+        .iter()
+        .find(|(item, _)| *item == MenuItem::File(Command::Save))
+        .expect("the File menu includes Save");
+    click(&mut app, &screen, save);
+    assert_eq!(fs::read_to_string(&path)?, "//fn main() {}\r\n");
+    let document = &app.active_tab().expect("file is still open").document;
+    assert!(!document.is_dirty());
+    assert!(!document.disk_conflict);
+    assert_eq!(document.buffer.position(), (0, 2));
+    Ok(())
+}
 
 #[test]
 fn drag_selects_wrapped_code_and_keeps_it_selected_until_an_edit_or_click() -> io::Result<()> {
@@ -98,11 +133,14 @@ fn held_selection_scrolls_past_the_last_visible_row() -> io::Result<()> {
         edge,
     );
     let screen = render(&mut terminal, &mut app);
-    let top = app.active_tab().expect("file is open").top;
+    let top = app.active_tab().expect("file is open").views[0].top;
     let length = active_selection(&app).expect("drag selected text").len();
     assert!(app.scroll_text_selection(&screen));
     let screen = render(&mut terminal, &mut app);
-    assert_eq!(app.active_tab().expect("file is open").top, top + 1);
+    assert_eq!(
+        app.active_tab().expect("file is open").views[0].top,
+        top + 1
+    );
     assert_eq!(active_selection(&app).map(str::len), Some(length + 5));
     mouse(
         &mut app,

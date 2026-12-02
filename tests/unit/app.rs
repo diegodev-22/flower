@@ -2,8 +2,12 @@
 
 #[path = "app/editing.rs"]
 mod editing;
+#[path = "app/editor_split.rs"]
+mod editor_split;
 #[path = "app/general.rs"]
 mod general;
+#[path = "app/markdown.rs"]
+mod markdown;
 #[path = "app/panels.rs"]
 mod panels;
 #[path = "app/scroll.rs"]
@@ -287,9 +291,25 @@ fn active_selection(app: &App) -> Option<&str> {
 }
 
 fn render(terminal: &mut Terminal<TestBackend>, app: &mut App) -> Screen {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        app.update_syntax(true);
+        if !app.syntax_busy() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "syntax worker timed out"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    render_frame(terminal, app)
+}
+
+fn render_frame(terminal: &mut Terminal<TestBackend>, app: &mut App) -> Screen {
     let mut screen = Screen::default();
     terminal
-        .draw(|frame| screen = ui::draw(frame, app, true, None))
+        .draw(|frame| screen = ui::draw(frame, app, true))
         .expect("test backend renders");
     screen
 }

@@ -15,6 +15,8 @@ pub(crate) struct VisualRow {
     pub(crate) start: usize,
     pub(crate) end: usize,
     pub(crate) byte_start: usize,
+    /// Byte offset of the next continuation, or the logical line's end.
+    pub(crate) byte_end: Option<usize>,
     /// Virtual cells before the first grapheme on a continuation.
     pub(crate) indent: usize,
     pub(crate) continues: bool,
@@ -146,6 +148,7 @@ impl Viewport {
             line: index - count,
             start: start.map_or(0, |entry| entry.column),
             byte_start: start.map_or(0, |entry| entry.byte),
+            byte_end: end.map(|entry| entry.byte),
             indent: start.map_or(0, |entry| entry.indent),
             end: end.map_or(usize::MAX, |entry| entry.column),
             continues: end.is_some(),

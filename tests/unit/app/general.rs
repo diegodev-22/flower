@@ -46,7 +46,7 @@ fn chooses_border_colors_and_inherits_the_terminal_background() -> io::Result<()
         "Settings › General",
         "Border color",
         "Theme color",
-        "System",
+        "Terminal",
         "Apply",
         "Cancel [Esc]",
     ] {
@@ -60,6 +60,9 @@ fn chooses_border_colors_and_inherits_the_terminal_background() -> io::Result<()
         assert!(!screen_contains(&terminal, hint));
     }
     assert!(screen.general_fields[0].area.bottom() < screen.general_fields[1].area.y);
+    for (target, width) in screen.general_fields.iter().zip([15, 18]) {
+        assert_eq!(target.next.right() - target.previous.left(), width);
+    }
     key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
     key(&mut app, &screen, KeyCode::Left, KeyModifiers::NONE);
     render(&mut terminal, &mut app);
@@ -89,6 +92,14 @@ fn chooses_border_colors_and_inherits_the_terminal_background() -> io::Result<()
     assert_eq!(explorer.fg, editor.fg);
     assert!(explorer.modifier.contains(Modifier::DIM));
     assert!(!editor.modifier.contains(Modifier::DIM));
+
+    app.settings.preferences.language = Language::Spanish;
+    app.settings.preferences.border_color = BorderColor::Yellow;
+    open_general(&mut app);
+    render(&mut terminal, &mut app);
+    for label in ["Color del tema", "Terminal", "Español", "Amarillo"] {
+        assert!(screen_contains(&terminal, label));
+    }
     Ok(())
 }
 

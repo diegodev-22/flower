@@ -69,6 +69,17 @@ to position the cursor, Shift-click to extend a selection, and scroll either
 pane with the mouse wheel or by dragging its scrollbar. Click the `×` on the
 active tab or hover over another tab to close it. To close every tab with the
 mouse, choose **File > Close All Tabs**.
+Select `◫` at the editor's upper-right to split it side by side. Click either
+view to focus it, then open or select a file for that view. Drag the divider to
+resize the views, and select `×` to close the secondary view.
+
+For Markdown files up to 512 KiB, select `⌕` or press `F9` to toggle
+between the source and the formatted preview. Use **File > Preview to Side**,
+the arrow beside `⌕`, or `Shift+F9` to see both at once. The preview
+follows unsaved edits and supports headings, lists, task lists, tables, and code
+blocks. Links are shown as text, images as their descriptions, and HTML as
+literal source.
+
 The bottom bar shows the active file's path or, with no files open, the project
 folder.
 
@@ -123,19 +134,24 @@ while `Ctrl+C` reaches the shell as an interrupt.
 
 With [Git](https://git-scm.com/downloads) on `PATH`, select **Git / GitHub >
 Show or Hide Source Control**. The panel discovers the repository containing
-the open project or active file. Drag the top border to resize it, use `↗` /
-`↘` to expand or restore it, and `×` to hide it. The current branch is shown
-at the bottom; click it to switch branches.
+the open project or active file. Drag the top border to resize it. In the
+top-right corner, use `↻` to refresh, `↗` / `↘` to expand or restore, and `×`
+to hide the panel. The current branch is shown at the bottom; click it to
+switch branches. When changes and history overflow the panel, use the mouse
+wheel or drag the scrollbar on the right.
 
 Click a changed file for its diff, `+` to stage it, or `−` to unstage it.
 Type a commit message and select **Commit** to commit the staged changes.
-Select a commit in the history to inspect it. The menu also offers branch
-creation, fetch, pull, push, publish, and sync. Pull and sync use fast-forward
+**History** shows a compact graph of local branches, with a ring for merge
+commits and the author next to the title when space allows. Select a title
+to read the full commit and its branch names. The menu also offers
+branch creation, fetch, pull, push, publish, and sync. Pull and sync use fast-forward
 updates only; sync pushes after a successful pull. Publish lets you choose one
 of the repository's configured remotes.
 
 The account and pull request commands require [GitHub CLI](https://cli.github.com/)
-on `PATH`. Sign in from the Git / GitHub menu, then use **GitHub Account** to
+on `PATH`. If it is missing, Noria shows installation instructions you can copy.
+Sign in from the Git / GitHub menu, then use **GitHub Account** to
 check the active account. The repository and pull request actions open in the
 browser. Git uses its own credentials unless you choose **Use GitHub CLI
 Credentials for Git**.

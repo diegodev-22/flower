@@ -2,15 +2,16 @@
 
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout},
+    layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
 };
 
-use crate::app::{App, ConsoleAction, Focus, Overlay};
+use crate::app::{App, ConsoleAction, Consoles, Focus, Overlay};
+use crate::editor::text::display_width;
 
 use super::{
-    ACCENT, BAR, INK, MUTED, Screen, TERMINAL_STYLE, buttons_in_row, label, pane, row, style,
-    workbench_border,
+    ACCENT, BAR, INK, MIN_CONSOLE_GRID_WIDTH, MUTED, Screen, TERMINAL_STYLE, TEXT, label, pane,
+    row, style, workbench_border,
 };
 
 pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
@@ -21,24 +22,42 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let language = app.language();
     let focused = app.focus == Focus::Terminal && matches!(app.overlay, Overlay::None);
     let border = workbench_border(app.settings.preferences.border_color, focused);
-    let title = format!(" {} ↕ ", language.text("terminal-title"));
+    let title = format!(" {} ", language.text("terminal-title"));
     let block = pane(&title, border, TERMINAL_STYLE);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let [header, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inner);
-    let toolbar = [
-        (ConsoleAction::New, " + "),
-        (ConsoleAction::Split, " ◫ "),
-        (ConsoleAction::Toggle, " − "),
-    ];
-    buttons_in_row(frame, header, toolbar, &mut screen.console_buttons);
+    draw_toolbar(frame, header, &mut screen.console_buttons);
     if body.is_empty() {
         return;
     }
-    let list_width = (body.width / 4).clamp(5, 21).min(body.width / 2);
-    let [grids, list] =
-        Layout::horizontal([Constraint::Min(0), Constraint::Length(list_width)]).areas(body);
+    let consoles = &app.consoles;
+    let list_width = session_list_width(consoles, body.width);
+    let (grids, list_divider, list) = if list_width == 0 {
+        (body, Rect::ZERO, Rect::ZERO)
+    } else {
+        let [grids, divider, list] = Layout::horizontal([
+            Constraint::Min(0),
+            Constraint::Length(1),
+            Constraint::Length(list_width),
+        ])
+        .areas(body);
+        (grids, divider, list)
+    };
+    screen.console_list_divider = if list_width == 0 {
+        Rect::ZERO
+    } else {
+        Rect::new(list_divider.x, inner.y, 1, inner.height)
+    };
     screen.console_list = list;
+    for y in screen.console_list_divider.top()..screen.console_list_divider.bottom() {
+        label(
+            frame,
+            row(screen.console_list_divider, y - inner.y),
+            "│",
+            border,
+        );
+    }
     let consoles = &mut app.consoles;
     consoles.scroll_list(0, list.height);
     for (line, (index, session)) in consoles
@@ -50,36 +69,67 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         .enumerate()
     {
         let area = row(list, line as u16);
-        let [select, close] =
-            Layout::horizontal([Constraint::Min(0), Constraint::Length(1)]).areas(area);
-        let name = if session.console.exit.is_some() {
-            "○"
+        let marker = if session.console.exit.is_some() {
+            "○ "
         } else {
-            " "
+            ""
         };
-        let title = format!("{name}{} {}", session.number, session.name);
+        let title = format!("{marker}{} {}", session.number, session.name);
+        let split_marker = if consoles.is_split_session(index) {
+            "◫"
+        } else {
+            ""
+        };
+        let split_marker_width = display_width(split_marker) as u16;
+        let select_width =
+            session_button_width(&title, list.width.saturating_sub(split_marker_width));
+        let close_width = u16::from(split_marker_width.saturating_add(select_width) < list.width);
+        let [split, select, close, _] = Layout::horizontal([
+            Constraint::Length(split_marker_width),
+            Constraint::Length(select_width),
+            Constraint::Length(close_width),
+            Constraint::Min(0),
+        ])
+        .areas(area);
+        if !split.is_empty() {
+            label(frame, split, split_marker, style(MUTED, BAR));
+        }
         let selection = if index == consoles.active {
             style(INK, ACCENT)
         } else {
             style(MUTED, BAR)
         };
-        label(frame, select, &title, selection);
-        label(frame, close, "×", style(MUTED, BAR));
+        label(frame, select, &format!(" {title} "), selection);
+        if !close.is_empty() {
+            label(frame, close, "×", style(MUTED, BAR));
+        }
         screen.console_buttons.extend([
             (ConsoleAction::Select(index), select),
             (ConsoleAction::Close(index), close),
         ]);
     }
     let indices: Vec<_> = consoles.visible_sessions().collect();
-    let areas = if indices.len() == 2 && grids.width >= 5 {
+    let areas = if indices.len() == 2 && grids.width > MIN_CONSOLE_GRID_WIDTH * 2 {
+        let available = grids.width - 1;
+        let maximum = available - MIN_CONSOLE_GRID_WIDTH;
+        let left_width = consoles
+            .split_width
+            .unwrap_or(available / 2)
+            .clamp(MIN_CONSOLE_GRID_WIDTH, maximum);
         let [left, seam, right] = Layout::horizontal([
-            Constraint::Percentage(50),
+            Constraint::Length(left_width),
             Constraint::Length(1),
             Constraint::Min(0),
         ])
         .areas(grids);
-        for height in 0..seam.height {
-            label(frame, row(seam, height), "│", border);
+        screen.console_split_divider = Rect::new(seam.x, inner.y, 1, inner.height);
+        for y in screen.console_split_divider.top()..screen.console_split_divider.bottom() {
+            label(
+                frame,
+                row(screen.console_split_divider, y - inner.y),
+                "│",
+                border,
+            );
         }
         vec![(indices[0], left), (indices[1], right)]
     } else {
@@ -136,6 +186,53 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
             frame.set_cursor_position((area.x + x, area.y + y));
         }
     }
+}
+
+fn draw_toolbar(frame: &mut Frame<'_>, area: Rect, targets: &mut Vec<(ConsoleAction, Rect)>) {
+    let buttons = [
+        (ConsoleAction::New, " + "),
+        (ConsoleAction::Split, " ◫ "),
+        (ConsoleAction::Toggle, " − "),
+    ];
+    let mut right = area.right();
+    for (action, title) in buttons.into_iter().rev() {
+        let width = (display_width(title) as u16).min(right.saturating_sub(area.x));
+        if width == 0 || area.height == 0 {
+            break;
+        }
+        let button = Rect::new(right - width, area.y, width, 1);
+        label(frame, button, title, style(TEXT, BAR));
+        targets.push((action, button));
+        right = button.x;
+    }
+}
+
+/// Fits a session label to its text while reserving a cell for its close button.
+fn session_button_width(title: &str, list_width: u16) -> u16 {
+    (display_width(title).saturating_add(2) as u16).min(list_width.saturating_sub(1))
+}
+
+/// Fits the sidebar to its widest row while reserving space for terminal output.
+fn session_list_width(consoles: &Consoles, body_width: u16) -> u16 {
+    let content_width = consoles
+        .sessions
+        .iter()
+        .enumerate()
+        .map(|(index, session)| {
+            let marker = if session.console.exit.is_some() {
+                "○ "
+            } else {
+                ""
+            };
+            let title = format!("{marker}{} {}", session.number, session.name);
+            display_width(&title)
+                .saturating_add(3)
+                .saturating_add(usize::from(consoles.is_split_session(index)))
+        })
+        .max()
+        .unwrap_or_default();
+    let content_width = u16::try_from(content_width).unwrap_or(u16::MAX);
+    content_width.min(21).min(body_width.saturating_sub(1) / 2)
 }
 
 fn color(color: vt100::Color) -> Color {

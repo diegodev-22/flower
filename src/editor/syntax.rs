@@ -1,13 +1,14 @@
 //! Detects and highlights file types using the bundled syntect grammars.
 //!
 //! Grammar state flows across lines so strings and comments remain accurate
-//! when they begin above the viewport. The cache parses only as far as needed
-//! and can resume near an edit rather than starting at the top on each key.
+//! when they begin above the viewport. The worker builds a complete color cache
+//! for each revision and can resume near an edit using a previous checkpoint.
+
+pub(crate) mod worker;
 
 use std::{
     path::Path,
-    sync::LazyLock,
-    time::{Duration, Instant},
+    sync::{Arc, LazyLock},
 };
 
 use syntect::{
@@ -17,8 +18,6 @@ use syntect::{
     },
     parsing::{ParseState, ScopeStack, SyntaxReference, SyntaxSet},
 };
-
-use super::text::TextBuffer;
 
 const CHECKPOINT_INTERVAL: usize = 64;
 const MAX_HIGHLIGHT_BYTES: usize = 512 * 1024;
@@ -57,9 +56,8 @@ impl Checkpoint {
 /// Stores relative color runs and periodic restart points for one file.
 pub(crate) struct SyntaxHighlight {
     name: &'static str,
-    checkpoints: Vec<Checkpoint>,
-    next: Checkpoint,
-    lines: Vec<Vec<SyntaxRun>>,
+    checkpoints: Vec<Arc<Checkpoint>>,
+    lines: Vec<Arc<[SyntaxRun]>>,
 }
 
 impl SyntaxHighlight {
@@ -67,7 +65,7 @@ impl SyntaxHighlight {
     ///
     /// Uses the open buffer so first-line detection does not reread the file.
     /// Unknown files and files explicitly recognized as plain text stay plain.
-    pub(crate) fn for_file(path: &Path, text: &str) -> Option<Self> {
+    fn for_file(path: &Path, text: &str) -> Option<Self> {
         let syntax = path
             .file_name()
             .and_then(|name| name.to_str())
@@ -92,11 +90,9 @@ impl SyntaxHighlight {
                 }
             })
             .filter(|syntax| syntax.name != "Plain Text")?;
-        let next = Checkpoint::new(syntax);
         Some(Self {
             name: &syntax.name,
-            checkpoints: vec![next.clone()],
-            next,
+            checkpoints: vec![Arc::new(Checkpoint::new(syntax))],
             lines: Vec::new(),
         })
     }
@@ -106,67 +102,52 @@ impl SyntaxHighlight {
         self.name
     }
 
-    /// Prepares the requested rows and reports whether any still need parsing.
+    /// Builds a complete snapshot, reusing colors before the last safe checkpoint.
     ///
-    /// An optional time budget limits work to whole lines. A zero budget
-    /// invalidates stale colors immediately while deferring any parsing.
-    pub(crate) fn prepare(
-        &mut self,
-        buffer: &mut TextBuffer,
-        through_row: usize,
-        budget: Option<Duration>,
-    ) -> bool {
-        let oversized = buffer.as_str().len() > MAX_HIGHLIGHT_BYTES;
-        if let Some(changed) = buffer.take_change() {
-            let changed = if oversized { 0 } else { changed };
-            if oversized {
-                // Oversized files intentionally render without syntax colors.
-                self.lines.clear();
+    /// `changed` is the earliest changed logical line's byte offset relative to
+    /// the previous snapshot. A first-line edit can change the detected grammar.
+    fn prepare(
+        path: &Path,
+        text: &str,
+        oversized: bool,
+        previous: Option<&Self>,
+        changed: usize,
+    ) -> Option<Self> {
+        let mut snapshot = if let Some(previous) = previous.filter(|_| changed > 0 && !oversized) {
+            let keep = previous
+                .checkpoints
+                .partition_point(|checkpoint| checkpoint.byte <= changed);
+            let checkpoints = &previous.checkpoints[..keep];
+            let row = checkpoints.last()?.row;
+            Self {
+                name: previous.name,
+                checkpoints: checkpoints.to_vec(),
+                lines: previous.lines[..row].to_vec(),
             }
-            if changed < self.next.byte {
-                let keep = self
-                    .checkpoints
-                    .partition_point(|checkpoint| checkpoint.byte <= changed);
-                self.checkpoints.truncate(keep);
-                self.next = self.checkpoints[keep - 1].clone();
+        } else {
+            Self::for_file(path, text)?
+        };
+        if !oversized {
+            let mut state = snapshot.checkpoints.last()?.as_ref().clone();
+            for line in text[state.byte..].split_inclusive('\n') {
+                if state.row.is_multiple_of(CHECKPOINT_INTERVAL)
+                    && snapshot
+                        .checkpoints
+                        .last()
+                        .is_some_and(|last| last.row != state.row)
+                {
+                    snapshot.checkpoints.push(Arc::new(state.clone()));
+                }
+                snapshot.lines.push(highlight(line, &mut state).into());
+                state.byte += line.len();
+                state.row += 1;
             }
         }
-        if oversized {
-            return false;
-        }
-        let started = Instant::now();
-        let count = through_row.saturating_sub(self.next.row);
-        for line in buffer.as_str()[self.next.byte..]
-            .split_inclusive('\n')
-            .take(count)
-        {
-            if budget.is_some_and(|limit| started.elapsed() >= limit) {
-                return true;
-            }
-            if self.next.row != 0
-                && self.next.row.is_multiple_of(CHECKPOINT_INTERVAL)
-                && self
-                    .checkpoints
-                    .last()
-                    .is_some_and(|checkpoint| checkpoint.row != self.next.row)
-            {
-                self.checkpoints.push(self.next.clone());
-            }
-            let runs = highlight(line, &mut self.next);
-            if self.next.row < self.lines.len() {
-                // Keep existing colors visible until their replacements are ready.
-                self.lines[self.next.row] = runs;
-            } else if self.next.row == self.lines.len() {
-                self.lines.push(runs);
-            }
-            self.next.byte += line.len();
-            self.next.row += 1;
-        }
-        false
+        Some(snapshot)
     }
 
     pub(crate) fn line(&self, row: usize) -> &[SyntaxRun] {
-        self.lines.get(row).map_or(&[], Vec::as_slice)
+        self.lines.get(row).map_or(&[], AsRef::as_ref)
     }
 }
 
@@ -178,14 +159,24 @@ fn highlight(line: &str, state: &mut Checkpoint) -> Vec<SyntaxRun> {
     let Ok(operations) = state.parser.parse_line(input, &SYNTAXES) else {
         return Vec::new();
     };
-    RangedHighlightIterator::new(&mut state.colors, &operations, input, &HIGHLIGHTER)
-        .filter_map(|(style, _, range)| {
-            (!oversized).then_some(SyntaxRun {
+    let mut runs: Vec<SyntaxRun> = Vec::new();
+    for (style, _, range) in
+        RangedHighlightIterator::new(&mut state.colors, &operations, input, &HIGHLIGHTER)
+    {
+        if oversized {
+            continue;
+        }
+        let foreground = [style.foreground.r, style.foreground.g, style.foreground.b];
+        if let Some(last) = runs.last_mut().filter(|last| last.foreground == foreground) {
+            last.end = range.end;
+        } else {
+            runs.push(SyntaxRun {
                 end: range.end,
-                foreground: [style.foreground.r, style.foreground.g, style.foreground.b],
-            })
-        })
-        .collect()
+                foreground,
+            });
+        }
+    }
+    runs
 }
 
 fn build_theme() -> Theme {

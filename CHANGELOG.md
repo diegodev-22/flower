@@ -35,6 +35,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Choose and save a border color for the explorer and editor in General
   settings, with nine presets including gray, pink, green, red, blue, and purple.
 - A subtle vertical scrollbar shows the current position in long files.
+- Split the editor into side-by-side views with independent active files,
+  scrolling, and a draggable divider.
+- Use the editor toolbar icons to preview Markdown in the active pane or
+  beside its source. The read-only preview updates as you edit, including
+  unsaved changes.
 - Scroll the editor, explorer, and keyboard shortcut list with the mouse wheel
   or by clicking and dragging their scrollbars.
 - The status bar shows the active file's detected syntax or, when no file is
@@ -55,14 +60,17 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   stage files, read commit history, commit, manage branches, and publish or
   synchronize with a remote. GitHub CLI integration adds account sign-in and
   browser actions for repositories and pull requests.
+- Drag the Git panel's scrollbar or click its track to navigate changes and
+  commit history when the list is longer than the panel.
 
 ### Changed
 
 - The top bar shows **Noria** at the right, and the bottom bar shows the path
   of the active file or project folder.
 - The tab close button has its own background and highlights on hover.
-- The default System theme inherits the terminal background, including its
-  color and transparency.
+- The default Terminal theme inherits the terminal background, including its
+  color and transparency. General settings uses compact language and border
+  color selectors.
 - Settings uses roomier layouts and groups keyboard shortcuts by task.
   The selected border color also applies to menus and dialogs.
 - Settings keeps descriptions and navigation instructions out of the menus
@@ -74,14 +82,34 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Typing updates the display before syntax highlighting, and wrapping
   recalculates only edited lines when the viewport width stays the same.
 - Existing syntax colors remain visible while updated highlighting is prepared.
+- Recognized source files within the highlighting limits open with colors
+  ready throughout the document. Highlighting now runs in the background, and
+  scrolling reuses the prepared colors in both editor views.
+- Split views of the same file keep separate scroll positions and wrap
+  layouts, avoiding reflow when scrolling between panes of different widths.
 - Long paths in the status bar are shortened so they do not crowd file details.
 - Hovering over the explorer divider shows a resize pointer in compatible
   terminals and a double-headed arrow on the divider in Windows Terminal.
 - Syntax highlighting recognizes more formats, including TypeScript, TOML,
   and Dockerfiles, and detects scripts from recognized first lines.
+- The Git panel separates changes from history, puts its window controls on
+  the right, and shows commit titles without hashes or item counts. Long
+  titles end in `...` and remain readable in the commit details.
+- The Git history shows a compact color-coded branch graph with curved
+  connections, a distinct color for each branch path from fork to join, a ring
+  for merge commits, and muted author names when space allows. Branch names
+  appear in commit details. Bulk staging actions are available from the Git /
+  GitHub menu.
+- The Git and Terminal resize arrows appear only while hovering over their
+  panel dividers.
+- The Terminal panel keeps its actions on the right, sizes its separated
+  session column to fit compact left-aligned buttons, marks split sessions, and
+  lets you drag a full-height divider to resize split shells.
 
 ### Fixed
 
+- GitHub actions show localized, copyable installation instructions when
+  GitHub CLI is missing, including when starting interactive sign-in.
 - Wrapped lines keep the original line's indentation for their continuations
   without adding spaces to the document.
 
