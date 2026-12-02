@@ -5,6 +5,7 @@
 
 mod consoles;
 mod general;
+mod markdown;
 mod menus;
 mod scrollbar;
 mod shortcuts;
@@ -29,6 +30,7 @@ use crate::{
     i18n::{Language, Message},
     settings::BorderColor,
 };
+pub(crate) use markdown::MarkdownPreview;
 pub(crate) use scrollbar::{Axis, ScrollTarget};
 use text::TextLine;
 
@@ -67,6 +69,8 @@ pub(crate) struct Screen {
     pub(crate) editor_horizontal: ScrollTarget,
     pub(crate) editor_left_limit: usize,
     pub(crate) editor_split_button: Rect,
+    pub(crate) markdown_preview_button: Rect,
+    pub(crate) markdown_side_button: Rect,
     pub(crate) editor_split_divider: Rect,
     pub(crate) pane_divider: Rect,
     pub(crate) resize_pointer: bool,
@@ -118,6 +122,8 @@ pub(crate) struct EditorViewTarget {
     pub(crate) scroll: ScrollTarget,
     pub(crate) horizontal: ScrollTarget,
     pub(crate) left_limit: usize,
+    /// Last vertical origin for a Markdown preview; absent in an editable view.
+    pub(crate) preview_last: Option<usize>,
 }
 
 /// The regions that focus and change an editable General setting.
@@ -560,42 +566,52 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let split_button_visible = app.active_tab_index().is_some()
         && (app.split_active.is_some()
             || inner.width > MIN_SPLIT_EDITOR_WIDTH * 2 + EDITOR_SPLIT_BUTTON_WIDTH);
-    let tab_row = row(inner, 0);
-    let tab_area = if split_button_visible {
-        Rect {
-            width: tab_row.width.saturating_sub(EDITOR_SPLIT_BUTTON_WIDTH),
-            ..tab_row
-        }
-    } else {
-        tab_row
-    };
-    tabs::draw(frame, app, tab_area, screen);
-    if split_button_visible && !tab_row.is_empty() {
-        screen.editor_split_button = Rect::new(
-            tab_row.right().saturating_sub(EDITOR_SPLIT_BUTTON_WIDTH),
-            tab_row.y,
-            EDITOR_SPLIT_BUTTON_WIDTH.min(tab_row.width),
-            1,
-        );
-        let hovered = app
-            .pointer
-            .is_some_and(|point| screen.editor_split_button.contains(point));
-        let (symbol, button_style) = if hovered {
-            (
-                if app.split_active.is_some() {
-                    " × "
-                } else {
-                    " ◫ "
-                },
-                style(INK, MUTED),
-            )
-        } else if app.split_active.is_some() {
-            (" × ", style(TEXT, BAR))
+    let mut tab_area = row(inner, 0);
+    if split_button_visible && !tab_area.is_empty() {
+        let width = EDITOR_SPLIT_BUTTON_WIDTH.min(tab_area.width);
+        let symbol = if app.split_active.is_some() {
+            " × "
         } else {
-            (" ◫ ", style(TEXT, BAR))
+            " ◫ "
         };
-        label(frame, screen.editor_split_button, symbol, button_style);
+        screen.editor_split_button =
+            editor_toolbar_button(frame, &mut tab_area, app.pointer, symbol, width);
     }
+    if app.active_is_markdown() {
+        let preview_label = language.text(if app.editor_is_preview(app.editor_side) {
+            "editor-markdown-source"
+        } else {
+            "editor-markdown-preview-button"
+        });
+        let button_width = display_width(&preview_label) as u16 + 2;
+        let min_width = button_width + tabs::MIN_TAB_WIDTH;
+        if inner.width > MIN_SPLIT_EDITOR_WIDTH * 2
+            && tab_area.width >= min_width + EDITOR_SPLIT_BUTTON_WIDTH
+        {
+            let symbol = if app.editor_side == EditorSide::Primary {
+                " ⇥ "
+            } else {
+                " ⇤ "
+            };
+            screen.markdown_side_button = editor_toolbar_button(
+                frame,
+                &mut tab_area,
+                app.pointer,
+                symbol,
+                EDITOR_SPLIT_BUTTON_WIDTH,
+            );
+        }
+        if tab_area.width >= min_width {
+            screen.markdown_preview_button = editor_toolbar_button(
+                frame,
+                &mut tab_area,
+                app.pointer,
+                &format!(" {preview_label} "),
+                button_width,
+            );
+        }
+    }
+    tabs::draw(frame, app, tab_area, screen);
 
     if inner.height <= 1 || inner.width == 0 {
         return;
@@ -647,6 +663,24 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     }
 }
 
+fn editor_toolbar_button(
+    frame: &mut Frame<'_>,
+    tabs: &mut Rect,
+    pointer: Option<Position>,
+    text: &str,
+    width: u16,
+) -> Rect {
+    tabs.width -= width;
+    let target = Rect::new(tabs.right(), tabs.y, width, tabs.height);
+    let color = if pointer.is_some_and(|point| target.contains(point)) {
+        style(INK, MUTED)
+    } else {
+        style(TEXT, BAR)
+    };
+    label(frame, target, text, color);
+    target
+}
+
 fn draw_editor_view(
     frame: &mut Frame<'_>,
     app: &mut App,
@@ -686,6 +720,11 @@ fn draw_editor_view(
     let show_scrollbars = app.show_editor_scrollbars(side, area);
     let show_cursor = focused;
     let language = app.language();
+    if let Some((preview, buffer)) = app.markdown_preview(side) {
+        preview.draw(frame, buffer, &mut target, language, focused);
+        screen.editor_views.push(target);
+        return;
+    }
     let slot = app.editor_view_slot(side);
     let Some(tab) = app.tabs.get_mut(index) else {
         screen.editor_views.push(target);

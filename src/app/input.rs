@@ -36,6 +36,8 @@ impl App {
                             .tab_at(point)
                             .map(|tab| (tab.index, tab.close.contains(point))),
                         screen.editor_split_button.contains(point),
+                        screen.markdown_preview_button.contains(point),
+                        screen.markdown_side_button.contains(point),
                     )
                 };
                 let previous = self.pointer.map(hover_target);
@@ -131,7 +133,19 @@ impl App {
             }
             KeyCode::F(6) if key.modifiers.is_empty() => {
                 self.focus = match self.focus {
-                    Focus::Explorer => Focus::Editor,
+                    Focus::Explorer => {
+                        if screen.editor_views.len() == 2 {
+                            self.focus_editor_side(EditorSide::Primary);
+                        }
+                        Focus::Editor
+                    }
+                    Focus::Editor
+                        if self.editor_side == EditorSide::Primary
+                            && screen.editor_views.len() == 2 =>
+                    {
+                        self.focus_editor_side(EditorSide::Secondary);
+                        Focus::Editor
+                    }
                     Focus::Editor if self.consoles.visible => Focus::Terminal,
                     Focus::Editor | Focus::Terminal if self.git.visible => Focus::Git,
                     _ => Focus::Explorer,
@@ -286,6 +300,20 @@ impl App {
     }
 
     fn editor_key(&mut self, key: KeyEvent, screen: &Screen) {
+        let side = self.editor_side;
+        if let Some((preview, _)) = self.markdown_preview(side) {
+            if let Some(view) = screen.editor_view(side)
+                && let Some(last) = view.preview_last
+                && (key.modifiers.is_empty()
+                    || (key.modifiers == KeyModifiers::CONTROL
+                        && matches!(key.code, KeyCode::Home | KeyCode::End)))
+            {
+                preview.top =
+                    scroll_index(preview.top, key.code, view.area.height.saturating_sub(1))
+                        .min(last);
+            }
+            return;
+        }
         let slot = self.editor_view_slot(self.editor_side);
         let Some(tab) = self.active_tab_mut() else {
             return;
@@ -422,6 +450,7 @@ impl App {
 
     fn paste(&mut self, text: &str) {
         self.selecting_text = false;
+        let editing_source = !self.editor_is_preview(self.editor_side);
         match &mut self.overlay {
             Overlay::OpenPath { input, .. } => input.paste_single_line(text),
             Overlay::Git(dialog) => {
@@ -441,7 +470,7 @@ impl App {
                     self.status = Some(Message::error("terminal-error", error));
                 }
             }
-            Overlay::None if self.focus == Focus::Editor => {
+            Overlay::None if self.focus == Focus::Editor && editing_source => {
                 let slot = self.editor_view_slot(self.editor_side);
                 if let Some(tab) = self.active_tab_mut() {
                     tab.document.buffer.paste(text);
@@ -454,6 +483,7 @@ impl App {
 
     /// Routes text clipboard commands according to the focused control.
     fn clipboard_action(&mut self, action: ClipboardAction) {
+        let editing_source = !self.editor_is_preview(self.editor_side);
         let result = match &mut self.overlay {
             Overlay::OpenPath { input, .. } => action.apply(&mut self.clipboard, input, true),
             Overlay::Git(dialog) => match dialog.as_mut() {
@@ -465,7 +495,7 @@ impl App {
             {
                 action.apply(&mut self.clipboard, &mut self.git.message, true)
             }
-            Overlay::None if self.focus == Focus::Editor => {
+            Overlay::None if self.focus == Focus::Editor && editing_source => {
                 let slot = self.editor_view_slot(self.editor_side);
                 let Some(tab) = self
                     .active_tab_index()
@@ -765,6 +795,10 @@ impl App {
             }
         } else if screen.editor_split_button.contains(point) {
             self.toggle_editor_split();
+        } else if screen.markdown_preview_button.contains(point) {
+            self.command(Command::MarkdownPreview);
+        } else if screen.markdown_side_button.contains(point) {
+            self.command(Command::MarkdownPreviewToSide);
         } else if let Some(tab) = screen.tab_at(point) {
             if tab.close.contains(point) {
                 self.request_discard(DiscardAction::CloseTab(tab.index));
@@ -788,6 +822,9 @@ impl App {
                 let side = view.side;
                 let text = view.text;
                 self.focus_editor_side(side);
+                if self.editor_is_preview(side) {
+                    return;
+                }
                 if text.contains(point) && self.active_tab_index().is_some() {
                     self.move_editor_pointer_in(point, text, side, extend);
                     self.selecting_text = true;
@@ -894,6 +931,13 @@ fn movement(code: KeyCode, control: bool, extend: bool, page: Option<isize>) -> 
 
 fn shortcut(key: KeyEvent) -> Option<Command> {
     let modifiers = key.modifiers;
+    if key.code == KeyCode::F(9) {
+        return match modifiers {
+            KeyModifiers::NONE => Some(Command::MarkdownPreview),
+            KeyModifiers::SHIFT => Some(Command::MarkdownPreviewToSide),
+            _ => None,
+        };
+    }
     if key.code == KeyCode::F(4) && modifiers == KeyModifiers::CONTROL | KeyModifiers::SHIFT {
         return Some(Command::CloseAllTabs);
     }

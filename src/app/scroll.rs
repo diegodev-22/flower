@@ -357,6 +357,12 @@ impl App {
                 let Some(target) = screen.editor_view(side) else {
                     return;
                 };
+                if let Some((preview, _)) = self.markdown_preview(side) {
+                    if let (Axis::Vertical, Some(last)) = (axis, target.preview_last) {
+                        preview.top = position(preview.top).min(last);
+                    }
+                    return;
+                }
                 let slot = self.editor_view_slot(side);
                 let Some(tab) = self.tabs.get_mut(tab_index) else {
                     return;

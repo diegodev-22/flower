@@ -27,11 +27,13 @@ pub(crate) enum MenuItem {
     Git(GitAction),
 }
 
-const FILE_ITEMS: [MenuItem; 7] = [
+const FILE_ITEMS: [MenuItem; 9] = [
     MenuItem::File(Command::OpenFolder),
     MenuItem::File(Command::OpenFile),
     MenuItem::File(Command::Save),
     MenuItem::File(Command::SaveAll),
+    MenuItem::File(Command::MarkdownPreview),
+    MenuItem::File(Command::MarkdownPreviewToSide),
     MenuItem::File(Command::CloseTab),
     MenuItem::File(Command::CloseAllTabs),
     MenuItem::File(Command::Quit),

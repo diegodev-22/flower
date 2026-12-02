@@ -6,6 +6,8 @@ mod editing;
 mod editor_split;
 #[path = "app/general.rs"]
 mod general;
+#[path = "app/markdown.rs"]
+mod markdown;
 #[path = "app/panels.rs"]
 mod panels;
 #[path = "app/scroll.rs"]

@@ -32,6 +32,7 @@ use crate::{
     },
     i18n::{Language, Message},
     settings::{Preferences, Settings},
+    ui::MarkdownPreview,
 };
 use clipboard::Clipboard;
 pub(crate) use consoles::{ConsoleAction, Consoles};
@@ -57,6 +58,19 @@ pub(crate) enum EditorSide {
     Secondary,
 }
 
+impl EditorSide {
+    fn slot(self) -> usize {
+        usize::from(self == Self::Secondary)
+    }
+
+    fn other(self) -> Self {
+        match self {
+            Self::Primary => Self::Secondary,
+            Self::Secondary => Self::Primary,
+        }
+    }
+}
+
 /// Commands that operate on the workspace or editor tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Command {
@@ -64,6 +78,8 @@ pub(crate) enum Command {
     OpenFile,
     Save,
     SaveAll,
+    MarkdownPreview,
+    MarkdownPreviewToSide,
     CloseTab,
     CloseAllTabs,
     Quit,
@@ -76,6 +92,8 @@ impl Command {
             Self::OpenFile => ("command-open-file", "Ctrl+O"),
             Self::Save => ("command-save", "Ctrl+S"),
             Self::SaveAll => ("command-save-all", "Ctrl+Shift+S"),
+            Self::MarkdownPreview => ("command-markdown-preview", "F9"),
+            Self::MarkdownPreviewToSide => ("command-markdown-preview-side", "Shift+F9"),
             Self::CloseTab => ("command-close-tab", "Ctrl+W"),
             Self::CloseAllTabs => ("command-close-all-tabs", "Ctrl+Shift+F4"),
             Self::Quit => ("command-quit", "Ctrl+Q"),
@@ -182,6 +200,7 @@ pub(crate) struct App {
     pub(crate) editor_side: EditorSide,
     /// Requested width of the primary editor view while split.
     pub(crate) editor_split_width: Option<u16>,
+    previews: [Option<MarkdownPreview>; 2],
     pub(crate) focus: Focus,
     pub(crate) overlay: Overlay,
     pub(crate) status: Option<Message>,
@@ -207,6 +226,7 @@ impl App {
             split_active: None,
             editor_side: EditorSide::Primary,
             editor_split_width: None,
+            previews: Default::default(),
             focus: Focus::Editor,
             overlay: Overlay::None,
             status: None,
@@ -338,6 +358,66 @@ impl App {
         }
     }
 
+    /// Reports whether the selected document supports a Markdown preview.
+    pub(crate) fn active_is_markdown(&self) -> bool {
+        self.active_tab()
+            .and_then(|tab| tab.document.path.extension()?.to_str())
+            .is_some_and(|extension| {
+                ["md", "markdown", "mdown", "mkd"]
+                    .iter()
+                    .any(|candidate| extension.eq_ignore_ascii_case(candidate))
+            })
+    }
+
+    pub(crate) fn editor_is_preview(&self, side: EditorSide) -> bool {
+        self.previews[side.slot()].is_some()
+    }
+
+    /// Borrows the preview and its source document without duplicating the buffer.
+    pub(crate) fn markdown_preview(
+        &mut self,
+        side: EditorSide,
+    ) -> Option<(&mut MarkdownPreview, &TextBuffer)> {
+        let index = self.editor_tab_index(side)?;
+        Some((
+            self.previews[side.slot()].as_mut()?,
+            &self.tabs.get(index)?.document.buffer,
+        ))
+    }
+
+    fn set_editor_tab(&mut self, side: EditorSide, index: usize) {
+        self.previews[side.slot()] = None;
+        match side {
+            EditorSide::Primary => self.active = Some(index),
+            EditorSide::Secondary => self.split_active = Some(index),
+        }
+    }
+
+    fn preview_markdown(&mut self, beside: bool) {
+        let side = self.editor_side;
+        let Some(index) = self
+            .active_tab_index()
+            .filter(|_| self.active_is_markdown())
+        else {
+            self.status = Some(Message::new("status-preview-markdown-only"));
+            return;
+        };
+        self.focus = Focus::Editor;
+        self.selecting_text = false;
+        self.status = None;
+        if beside {
+            self.previews[side.slot()] = None;
+            let other = side.other();
+            if self.editor_tab_index(other) != Some(index) || !self.editor_is_preview(other) {
+                self.set_editor_tab(other, index);
+                self.previews[other.slot()] = Some(MarkdownPreview::default());
+            }
+        } else {
+            let preview = &mut self.previews[side.slot()];
+            *preview = preview.is_none().then(MarkdownPreview::default);
+        }
+    }
+
     /// Uses a separate wrap cache when the same document is visible at two widths.
     pub(crate) fn editor_view_slot(&self, side: EditorSide) -> usize {
         usize::from(side == EditorSide::Secondary && self.split_active == self.active)
@@ -427,6 +507,15 @@ impl App {
                     view.reveal_cursor = true;
                 }
                 tab.syntax = SyntaxDocument::default();
+                // Reloads start a new buffer at revision zero.
+                let index = self.active_tab_index();
+                for side in [EditorSide::Primary, EditorSide::Secondary] {
+                    if self.editor_tab_index(side) == index
+                        && let Some(preview) = &mut self.previews[side.slot()]
+                    {
+                        preview.invalidate();
+                    }
+                }
                 self.selecting_text = false;
                 self.status = Some(Message::new("status-reloaded"));
             }
@@ -442,10 +531,7 @@ impl App {
         if self.active_tab_index() != Some(index) {
             self.status = None;
         }
-        match self.editor_side {
-            EditorSide::Primary => self.active = Some(index),
-            EditorSide::Secondary => self.split_active = Some(index),
-        }
+        self.set_editor_tab(self.editor_side, index);
         self.focus = Focus::Editor;
         self.tabs[index].document.buffer.break_typing();
         let slot = self.editor_view_slot(self.editor_side);
@@ -457,10 +543,11 @@ impl App {
     fn toggle_editor_split(&mut self) {
         if self.split_active.is_some() {
             self.split_active = None;
+            self.previews[EditorSide::Secondary.slot()] = None;
             self.editor_side = EditorSide::Primary;
             self.editor_split_width = None;
         } else if let Some(index) = self.active_tab_index() {
-            self.split_active = Some(index);
+            self.set_editor_tab(EditorSide::Secondary, index);
             self.editor_side = EditorSide::Secondary;
         }
         self.focus = Focus::Editor;
@@ -478,6 +565,11 @@ impl App {
             }
             Command::Save => self.save_active(),
             Command::SaveAll => self.save_all(),
+            Command::MarkdownPreview => self.preview_markdown(false),
+            Command::MarkdownPreviewToSide => self.preview_markdown(true),
+            Command::CloseTab if self.editor_is_preview(self.editor_side) => {
+                self.preview_markdown(false);
+            }
             Command::CloseTab => {
                 if let Some(index) = self.active_tab_index() {
                     self.request_discard(DiscardAction::CloseTab(index));
@@ -522,6 +614,11 @@ impl App {
     /// tab closes, selects its right neighbor, or the last remaining tab.
     fn close_tab(&mut self, index: usize) {
         let was_active = self.active_tab_index() == Some(index);
+        for side in [EditorSide::Primary, EditorSide::Secondary] {
+            if self.editor_tab_index(side) == Some(index) {
+                self.previews[side.slot()] = None;
+            }
+        }
         self.tabs.remove(index);
         let next_index = (!self.tabs.is_empty()).then(|| index.min(self.tabs.len() - 1));
         let adjust = |active: Option<usize>| {
@@ -554,6 +651,7 @@ impl App {
     fn clear_active_tab(&mut self) {
         self.active = None;
         self.split_active = None;
+        self.previews = Default::default();
         self.editor_side = EditorSide::Primary;
         self.editor_split_width = None;
         self.status = None;
@@ -628,10 +726,7 @@ impl App {
                 views: Default::default(),
             });
             let index = self.tabs.len() - 1;
-            match self.editor_side {
-                EditorSide::Primary => self.active = Some(index),
-                EditorSide::Secondary => self.split_active = Some(index),
-            }
+            self.set_editor_tab(self.editor_side, index);
             self.focus = Focus::Editor;
             self.status = None;
             self.refresh_source_control(false);
