@@ -8,6 +8,7 @@ use ratatui::{
 
 use crate::{
     app::{CommitComparison, DiffLine, EditorSide},
+    editor::syntax::SyntaxRun,
     i18n::Language,
 };
 
@@ -147,7 +148,9 @@ pub(super) fn draw(
         {
             let code = row(text, offset as u16);
             let gutter = Rect::new(pane.x, code.y, gutters[index], 1);
-            draw_line(frame, gutter, code, pair[index].as_ref(), index, diff.left);
+            let line = pair[index].as_ref();
+            let syntax = line.map_or(&[][..], |line| diff.syntax_line(index, line.number));
+            draw_line(frame, gutter, code, line, syntax, index, diff.left);
         }
         screen.editor_views.push(target);
     }
@@ -158,6 +161,7 @@ fn draw_line(
     gutter: Rect,
     code: Rect,
     line: Option<&DiffLine>,
+    syntax: &[SyntaxRun],
     side: usize,
     left: usize,
 ) {
@@ -198,7 +202,7 @@ fn draw_line(
         column_origin: 0,
         has_ending: false,
         selection: None,
-        syntax: &[],
+        syntax,
         left,
         base: colors,
     }

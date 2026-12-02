@@ -5,7 +5,10 @@
 
 use std::{ffi::OsString, path::Path};
 
-use crate::editor::text::display_width;
+use crate::editor::{
+    syntax::{SyntaxHighlight, SyntaxRun},
+    text::display_width,
+};
 
 use super::{git_text, path_string, run_git};
 
@@ -43,6 +46,15 @@ pub(crate) struct CommitComparison {
     pub(crate) notice: Option<&'static str>,
     pub(crate) top: usize,
     pub(crate) left: usize,
+    syntax: [Option<SyntaxHighlight>; 2],
+}
+
+impl CommitComparison {
+    pub(crate) fn syntax_line(&self, side: usize, number: usize) -> &[SyntaxRun] {
+        self.syntax[side]
+            .as_ref()
+            .map_or(&[], |syntax| syntax.line(number - 1))
+    }
 }
 
 /// Reads NUL-delimited paths and both blob IDs, even for renamed files.
@@ -126,6 +138,7 @@ pub(super) fn compare(
         notice: None,
         top: 0,
         left: 0,
+        syntax: Default::default(),
     };
     let before = result.file.before.as_ref();
     let after = result.file.after.as_ref();
@@ -223,13 +236,27 @@ pub(super) fn compare(
         .position(|row| row.iter().flatten().any(|line| line.changed))
         .unwrap_or_default()
         .saturating_sub(3);
+    // Parse each revision in source order so padding in the split view does
+    // not shift syntax ranges or interrupt multiline strings and comments.
+    let mut revisions = [String::new(), String::new()];
     for row in &result.rows {
         for (side, line) in row.iter().enumerate() {
             if let Some(line) = line {
                 result.widths[side] = result.widths[side].max(display_width(&line.text));
+                revisions[side].push_str(&line.text);
+                revisions[side].push('\n');
             }
         }
     }
+    let current_path = Path::new(&result.file.path);
+    let previous_path = result
+        .file
+        .old_path
+        .as_ref()
+        .map_or(current_path, Path::new);
+    let [previous, current] = revisions;
+    result.syntax = [(previous_path, previous), (current_path, current)]
+        .map(|(path, text)| SyntaxHighlight::for_snapshot(path, &text));
     if result.rows.is_empty() && result.notice.is_none() {
         result.notice = Some("git-comparison-unchanged");
     }

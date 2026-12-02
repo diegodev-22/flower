@@ -316,17 +316,7 @@ fn draw_entries<'a>(
                     .map_or(&[][..], Vec::as_slice);
                 let title_area = draw_graph(frame, text_area, row, graph_width, lane_colors);
                 if let Some(commit) = &row.commit {
-                    let expanded = commit_files(&commit.hash).is_some();
-                    let marker = if expanded { "▾ " } else { "▸ " };
-                    label(frame, title_area, marker, TERMINAL_STYLE.fg(MUTED));
-                    let offset = title_area.width.min(2);
-                    let summary_area = Rect::new(
-                        title_area.x + offset,
-                        title_area.y,
-                        title_area.width - offset,
-                        1,
-                    );
-                    draw_commit_summary(frame, summary_area, &commit.summary, &commit.author);
+                    draw_commit_summary(frame, title_area, &commit.summary, &commit.author);
                     screen
                         .git_buttons
                         .push((GitAction::ShowCommit(history_index), area));

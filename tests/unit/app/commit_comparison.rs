@@ -8,7 +8,7 @@ use std::{
 };
 
 use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEventKind};
-use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+use ratatui::{Terminal, backend::TestBackend, layout::Rect, style::Color};
 
 use crate::app::{EditorSide, GitAction};
 
@@ -32,16 +32,23 @@ fn expands_commit_files_and_compares_the_selected_revisions() -> io::Result<()> 
     git(&["config", "user.name", "Noria Test"])?;
     git(&["config", "user.email", "noria-test@example.invalid"])?;
     git(&["config", "commit.gpgsign", "false"])?;
-    let tail = (0..30).map(|i| format!("tail {i}\n")).collect::<String>();
-    let path = root.join("file [1].txt");
-    fs::write(&path, format!("before\nold value\nsame\n{tail}"))?;
+    let tail = (0..30)
+        .map(|i| format!("    // tail {i}\n"))
+        .collect::<String>();
+    let path = root.join("file [1].rs");
+    fs::write(
+        &path,
+        format!("fn example() {{\n    let value = \"old value\";\n    // same\n{tail}}}\n"),
+    )?;
     fs::write(root.join("old name.txt"), "file to rename\n")?;
     fs::write(root.join("deleted.txt"), "deleted content\n")?;
     git(&["add", "--all"])?;
     git(&["commit", "-m", "Initial files"])?;
     fs::write(
         &path,
-        format!("before\nnew value\nextra value\nsame\n{tail}"),
+        format!(
+            "fn example() {{\n    let value = \"new value\";\n    let extra = \"extra value\";\n    // same\n{tail}}}\n"
+        ),
     )?;
     fs::rename(root.join("old name.txt"), root.join("new name.txt"))?;
     fs::remove_file(root.join("deleted.txt"))?;
@@ -96,7 +103,7 @@ fn expands_commit_files_and_compares_the_selected_revisions() -> io::Result<()> 
     click(
         &mut app,
         &screen,
-        file_button(&screen, &terminal, "file [1].txt"),
+        file_button(&screen, &terminal, "file [1].rs"),
     );
     settle(&mut app);
     let screen = render(&mut terminal, &mut app);
@@ -111,8 +118,28 @@ fn expands_commit_files_and_compares_the_selected_revisions() -> io::Result<()> 
     };
     let y = before.text.y;
     assert_eq!(y, after.text.y);
-    assert!(row_text(&terminal, before.area, y + 1).contains("-  2 old value"));
-    assert!(row_text(&terminal, after.area, y + 1).contains("+  2 new value"));
+    assert!(row_text(&terminal, before.area, y + 1).contains("-  2     let value = \"old value\""));
+    assert!(row_text(&terminal, after.area, y + 1).contains("+  2     let value = \"new value\""));
+    let cells = terminal.backend().buffer();
+    for view in [before, after] {
+        assert_eq!(cells[(view.text.x, y)].fg, Color::Rgb(209, 170, 250));
+        assert_eq!(
+            cells[(view.text.x + 4, y + 1)].fg,
+            Color::Rgb(209, 170, 250)
+        );
+        assert_eq!(
+            cells[(view.text.x + 16, y + 1)].fg,
+            Color::Rgb(167, 223, 161)
+        );
+        assert_eq!(
+            cells[(view.text.x + 4, y + 3)].fg,
+            Color::Rgb(201, 201, 201)
+        );
+    }
+    assert_ne!(
+        cells[(before.text.x + 4, y + 1)].bg,
+        cells[(after.text.x + 4, y + 1)].bg,
+    );
     let before_code = Rect::new(
         before.area.x,
         before.text.y,
@@ -120,9 +147,9 @@ fn expands_commit_files_and_compares_the_selected_revisions() -> io::Result<()> 
         before.text.height,
     );
     assert!(row_text(&terminal, before_code, y + 2).trim().is_empty());
-    assert!(row_text(&terminal, after.area, y + 2).contains("+  3 extra value"));
-    assert!(row_text(&terminal, before.area, y + 3).contains("3 same"));
-    assert!(row_text(&terminal, after.area, y + 3).contains("4 same"));
+    assert!(row_text(&terminal, after.area, y + 2).contains("+  3     let extra"));
+    assert!(row_text(&terminal, before.area, y + 3).contains("3     // same"));
+    assert!(row_text(&terminal, after.area, y + 3).contains("4     // same"));
     mouse(
         &mut app,
         &screen,

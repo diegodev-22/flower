@@ -455,10 +455,10 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     assert_eq!(list_heading(3).trim(), "History");
     let latest = button(GitAction::ShowCommit(0));
     let commit = button(GitAction::ShowCommit(1));
-    assert!(row_text(latest).starts_with(" ●   ▸ Polish Noria"));
+    assert!(row_text(latest).starts_with(" ●   Polish Noria Test"));
     assert_eq!(commit.y, latest.y + 1);
     let text = row_text(commit);
-    assert!(text.starts_with(" ◉─╮ ▸ Fix 表"));
+    assert!(text.starts_with(" ◉─╮ Fix 表"));
     assert!(text.trim_end().ends_with("..."));
     assert!(!text.contains("Noria"));
     assert!(!text.contains(&hash));
@@ -468,8 +468,8 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     let initial = button(GitAction::ShowCommit(3));
     assert_eq!(review.y, commit.y + 1);
     assert_eq!(initial.y, review.y + 1);
-    assert!(row_text(review).starts_with(" │ ● ▸ Review Noria"));
-    assert!(row_text(initial).starts_with(" ●─╯ ▸ Initial commit"));
+    assert!(row_text(review).starts_with(" │ ● Review Noria Test"));
+    assert!(row_text(initial).starts_with(" ●─╯ Initial commit"));
     let main_lane = &buffer[(review.x + 1, review.y)];
     let review_lane = &buffer[(review.x + 3, review.y)];
     assert_eq!(main_lane.symbol(), "│");
@@ -478,9 +478,9 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
         main_lane.fg, review_lane.fg,
         "the main and review lanes need distinct colors"
     );
-    let author = &buffer[(review.x + 14, review.y)];
+    let author = &buffer[(review.x + 12, review.y)];
     assert_eq!(author.symbol(), "N");
-    assert_ne!(author.fg, buffer[(review.x + 7, review.y)].fg);
+    assert_ne!(author.fg, buffer[(review.x + 5, review.y)].fg);
     assert_eq!(author.bg, Color::Reset);
     assert!(screen.git_scroll.track.is_empty());
 

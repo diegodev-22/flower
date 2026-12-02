@@ -145,7 +145,7 @@ pub(crate) struct SourceControl {
     pub(crate) message_left: usize,
     pub(crate) repo: Option<Repository>,
     pub(crate) notice: Option<Message>,
-    pub(crate) comparison: Option<CommitComparison>,
+    pub(crate) comparison: Option<Box<CommitComparison>>,
     expanded_commits: HashMap<String, Vec<CommitFile>>,
     comparison_requested: bool,
     decorations: HashMap<PathBuf, GitDecoration>,

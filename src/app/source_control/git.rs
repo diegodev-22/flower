@@ -99,7 +99,7 @@ pub(super) enum OperationOutput {
         hash: String,
         files: Vec<CommitFile>,
     },
-    Comparison(CommitComparison),
+    Comparison(Box<CommitComparison>),
 }
 
 /// Distinguishes a missing GitHub CLI from a command that ran and failed.
@@ -326,7 +326,7 @@ pub(super) fn execute(
         }
         Operation::CompareCommitFile { hash, file } => {
             return compare(directory, hash, file)
-                .map(OperationOutput::Comparison)
+                .map(|comparison| OperationOutput::Comparison(Box::new(comparison)))
                 .map_err(CommandError::Git);
         }
         Operation::GithubAccount => {
