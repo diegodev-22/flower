@@ -44,6 +44,14 @@ pub(crate) enum Focus {
     Git,
 }
 
+/// Selects the editor group whose document receives keyboard and mouse input.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum EditorSide {
+    #[default]
+    Primary,
+    Secondary,
+}
+
 /// Commands that operate on the workspace or editor tabs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Command {
@@ -144,7 +152,14 @@ pub(crate) struct App {
     pub(crate) settings: Settings,
     pub(crate) explorer: Option<Explorer>,
     pub(crate) tabs: Vec<Tab>,
+    /// Active tab in the primary editor group.
     pub(crate) active: Option<usize>,
+    /// Active tab in the optional secondary editor group.
+    pub(crate) split_active: Option<usize>,
+    /// Editor group that currently receives input.
+    pub(crate) editor_side: EditorSide,
+    /// Requested width of the primary editor view while split.
+    pub(crate) editor_split_width: Option<u16>,
     pub(crate) focus: Focus,
     pub(crate) overlay: Overlay,
     pub(crate) status: Option<Message>,
@@ -166,6 +181,9 @@ impl App {
             explorer: None,
             tabs: Vec::new(),
             active: None,
+            split_active: None,
+            editor_side: EditorSide::Primary,
+            editor_split_width: None,
             focus: Focus::Editor,
             overlay: Overlay::None,
             status: None,
@@ -276,11 +294,40 @@ impl App {
     }
 
     pub(crate) fn active_tab(&self) -> Option<&Tab> {
-        self.active.and_then(|index| self.tabs.get(index))
+        self.active_tab_index()
+            .and_then(|index| self.tabs.get(index))
     }
 
     pub(crate) fn active_tab_mut(&mut self) -> Option<&mut Tab> {
-        self.active.and_then(|index| self.tabs.get_mut(index))
+        self.active_tab_index()
+            .and_then(|index| self.tabs.get_mut(index))
+    }
+
+    pub(crate) fn active_tab_index(&self) -> Option<usize> {
+        self.editor_tab_index(self.editor_side)
+    }
+
+    pub(crate) fn editor_tab_index(&self, side: EditorSide) -> Option<usize> {
+        match side {
+            EditorSide::Primary => self.active,
+            EditorSide::Secondary => self.split_active,
+        }
+    }
+
+    pub(crate) fn focus_editor_side(&mut self, side: EditorSide) {
+        self.editor_side = if self.split_active.is_some() {
+            side
+        } else {
+            EditorSide::Primary
+        };
+    }
+
+    pub(crate) fn reveal_editor_cursors(&mut self) {
+        for index in [self.active, self.split_active].into_iter().flatten() {
+            if let Some(tab) = self.tabs.get_mut(index) {
+                tab.reveal_cursor = true;
+            }
+        }
     }
 
     /// Keeps open files and the explorer synchronized with external tools.
@@ -318,15 +365,30 @@ impl App {
 
     /// Selects an existing tab and checks for changes made while it was hidden.
     fn activate(&mut self, index: usize) {
-        if self.active != Some(index) {
+        if self.active_tab_index() != Some(index) {
             self.status = None;
         }
-        self.active = Some(index);
+        match self.editor_side {
+            EditorSide::Primary => self.active = Some(index),
+            EditorSide::Secondary => self.split_active = Some(index),
+        }
         self.focus = Focus::Editor;
         self.tabs[index].document.buffer.break_typing();
         self.tabs[index].reveal_cursor = true;
         self.refresh_active();
         self.refresh_source_control(false);
+    }
+
+    fn toggle_editor_split(&mut self) {
+        if self.split_active.is_some() {
+            self.split_active = None;
+            self.editor_side = EditorSide::Primary;
+            self.editor_split_width = None;
+        } else if let Some(index) = self.active_tab_index() {
+            self.split_active = Some(index);
+            self.editor_side = EditorSide::Secondary;
+        }
+        self.focus = Focus::Editor;
     }
 
     fn command(&mut self, command: Command) {
@@ -342,7 +404,7 @@ impl App {
             Command::Save => self.save_active(),
             Command::SaveAll => self.save_all(),
             Command::CloseTab => {
-                if let Some(index) = self.active {
+                if let Some(index) = self.active_tab_index() {
                     self.request_discard(DiscardAction::CloseTab(index));
                 }
             }
@@ -372,6 +434,9 @@ impl App {
             DiscardAction::CloseTab(index) => self.close_tab(index),
             DiscardAction::CloseAllTabs if !self.tabs.is_empty() => {
                 self.tabs.clear();
+                self.split_active = None;
+                self.editor_side = EditorSide::Primary;
+                self.editor_split_width = None;
                 self.clear_active_tab();
             }
             DiscardAction::CloseAllTabs => {}
@@ -381,21 +446,41 @@ impl App {
     /// Keeps the active document when closing a background tab. If the active
     /// tab closes, selects its right neighbor, or the last remaining tab.
     fn close_tab(&mut self, index: usize) {
+        let was_active = self.active_tab_index() == Some(index);
         self.tabs.remove(index);
-        match self.active {
-            Some(active) if index < active => self.active = Some(active - 1),
-            Some(active) if index == active => {
-                self.clear_active_tab();
-                if !self.tabs.is_empty() {
-                    self.activate(index.min(self.tabs.len() - 1));
+        let next_index = (!self.tabs.is_empty()).then(|| index.min(self.tabs.len() - 1));
+        let adjust = |active: Option<usize>| {
+            active.map(|active| {
+                if active < index {
+                    active
+                } else if active == index {
+                    next_index.unwrap_or_default()
+                } else {
+                    active - 1
                 }
+            })
+        };
+        self.active = adjust(self.active).filter(|_| !self.tabs.is_empty());
+        self.split_active = adjust(self.split_active).filter(|_| !self.tabs.is_empty());
+        if self.split_active.is_none() {
+            self.editor_side = EditorSide::Primary;
+        }
+        if was_active {
+            if let Some(index) = self.active_tab_index() {
+                self.activate(index);
+            } else {
+                self.clear_active_tab();
             }
-            _ => {}
+        } else {
+            self.refresh_source_control(false);
         }
     }
 
     fn clear_active_tab(&mut self) {
         self.active = None;
+        self.split_active = None;
+        self.editor_side = EditorSide::Primary;
+        self.editor_split_width = None;
         self.status = None;
         self.focus = if self.explorer.is_some() {
             Focus::Explorer
@@ -470,7 +555,11 @@ impl App {
                 reveal_cursor: true,
                 viewport: Viewport::default(),
             });
-            self.active = Some(self.tabs.len() - 1);
+            let index = self.tabs.len() - 1;
+            match self.editor_side {
+                EditorSide::Primary => self.active = Some(index),
+                EditorSide::Secondary => self.split_active = Some(index),
+            }
             self.focus = Focus::Editor;
             self.status = None;
             self.refresh_source_control(false);

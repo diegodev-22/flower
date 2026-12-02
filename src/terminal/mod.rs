@@ -101,11 +101,11 @@ fn drive(app: &mut App, stdout: Stdout, session: &mut Session) -> io::Result<()>
         .fold(next_refresh, Instant::min);
         if event::poll(deadline.saturating_duration_since(Instant::now()))? {
             let previous = app
-                .active
+                .active_tab_index()
                 .zip(app.active_tab().map(|tab| tab.document.buffer.revision()));
             redraw = app.handle(event::read()?, &screen);
             if let Some((index, revision)) = previous
-                && app.active == Some(index)
+                && app.active_tab_index() == Some(index)
                 && app
                     .active_tab()
                     .is_some_and(|tab| tab.document.buffer.revision() != revision)

@@ -4,16 +4,19 @@ use crossterm::event::{KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 
 use crate::i18n::Message;
-use crate::ui::{Axis, MIN_CONSOLE_GRID_WIDTH, Screen, ScrollTarget, clamp_explorer_width};
+use crate::ui::{
+    Axis, MIN_CONSOLE_GRID_WIDTH, MIN_SPLIT_EDITOR_WIDTH, Screen, ScrollTarget,
+    clamp_explorer_width,
+};
 
-use super::{App, Focus, Overlay, shortcut_count};
+use super::{App, EditorSide, Focus, Overlay, shortcut_count};
 
 const SCROLL_LINES: isize = 3;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pane {
     Explorer,
-    Editor,
+    Editor(EditorSide),
     Shortcuts,
 }
 
@@ -22,8 +25,12 @@ impl Pane {
         match (self, axis) {
             (Self::Explorer, Axis::Vertical) => screen.explorer_scroll,
             (Self::Explorer, Axis::Horizontal) => screen.explorer_horizontal,
-            (Self::Editor, Axis::Vertical) => screen.editor_scroll,
-            (Self::Editor, Axis::Horizontal) => screen.editor_horizontal,
+            (Self::Editor(side), Axis::Vertical) => screen
+                .editor_view(side)
+                .map_or(ScrollTarget::default(), |view| view.scroll),
+            (Self::Editor(side), Axis::Horizontal) => screen
+                .editor_view(side)
+                .map_or(ScrollTarget::default(), |view| view.horizontal),
             (Self::Shortcuts, _) => screen.shortcut_scroll,
         }
     }
@@ -45,7 +52,12 @@ pub(super) enum ScrollDrag {
         panel: crate::ui::Panel,
         bottom: u16,
     },
-    ConsoleSplit,
+    ConsoleSplit {
+        x: u16,
+    },
+    EditorSplit {
+        x: u16,
+    },
 }
 
 impl App {
@@ -62,13 +74,23 @@ impl App {
                     point.y.clamp(divider.top(), divider.bottom() - 1),
                 ));
             }
-            Some(ScrollDrag::ConsoleSplit) if divider.width == 1 => {
+            Some(ScrollDrag::ConsoleSplit { x }) if divider.width == 1 && divider.x == x => {
                 return Some(Position::new(
                     point.x.clamp(divider.left(), divider.right() - 1),
                     point.y.clamp(divider.top(), divider.bottom() - 1),
                 ));
             }
-            Some(ScrollDrag::Divider { .. } | ScrollDrag::ConsoleSplit) => return None,
+            Some(ScrollDrag::EditorSplit { x }) if divider.width == 1 && divider.x == x => {
+                return Some(Position::new(
+                    point.x.clamp(divider.left(), divider.right() - 1),
+                    point.y.clamp(divider.top(), divider.bottom() - 1),
+                ));
+            }
+            Some(
+                ScrollDrag::Divider { .. }
+                | ScrollDrag::ConsoleSplit { .. }
+                | ScrollDrag::EditorSplit { .. },
+            ) => return None,
             _ => {}
         }
         divider.contains(point).then_some(point)
@@ -76,14 +98,23 @@ impl App {
 
     /// Keeps a pane's bars visible only while hovered or while dragging one of them.
     pub(crate) fn show_scrollbars(&self, focus: Focus, area: Rect) -> bool {
-        let pane = match focus {
-            Focus::Explorer => Pane::Explorer,
-            Focus::Editor => Pane::Editor,
-            Focus::Terminal | Focus::Git => return false,
-        };
+        if focus == Focus::Editor {
+            return self.show_editor_scrollbars(self.editor_side, area);
+        }
+        if focus != Focus::Explorer {
+            return false;
+        }
+        let pane = Pane::Explorer;
         matches!(self.overlay, Overlay::None)
             && (self.pointer.is_some_and(|point| area.contains(point))
                 || matches!(self.scroll_drag, Some(ScrollDrag::Bar { pane: target, .. }) if target == pane))
+    }
+
+    /// Shows only the scrollbars belonging to the hovered or dragged editor group.
+    pub(crate) fn show_editor_scrollbars(&self, side: EditorSide, area: Rect) -> bool {
+        matches!(self.overlay, Overlay::None)
+            && (self.pointer.is_some_and(|point| area.contains(point))
+                || matches!(self.scroll_drag, Some(ScrollDrag::Bar { pane: Pane::Editor(target), .. }) if target == side))
     }
 
     /// Handles mouse scrolling and resizing before clicks can select content.
@@ -98,9 +129,19 @@ impl App {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.scroll_drag = None;
                 if matches!(self.overlay, Overlay::None)
+                    && screen.editor_split_divider.contains(point)
+                {
+                    self.scroll_drag = Some(ScrollDrag::EditorSplit {
+                        x: screen.editor_split_divider.x,
+                    });
+                    return true;
+                }
+                if matches!(self.overlay, Overlay::None)
                     && screen.console_split_divider.contains(point)
                 {
-                    self.scroll_drag = Some(ScrollDrag::ConsoleSplit);
+                    self.scroll_drag = Some(ScrollDrag::ConsoleSplit {
+                        x: screen.console_split_divider.x,
+                    });
                     return true;
                 }
                 if matches!(self.overlay, Overlay::None)
@@ -152,9 +193,7 @@ impl App {
                             offset,
                             resized: true,
                         });
-                        if let Some(tab) = self.active_tab_mut() {
-                            tab.reveal_cursor = true;
-                        }
+                        self.reveal_editor_cursors();
                     }
                 }
                 Some(ScrollDrag::Panel { panel, bottom }) => {
@@ -162,14 +201,12 @@ impl App {
                     match panel {
                         crate::ui::Panel::Terminal => {
                             self.consoles.height = height;
-                            if let Some(tab) = self.active_tab_mut() {
-                                tab.reveal_cursor = true;
-                            }
+                            self.reveal_editor_cursors();
                         }
                         crate::ui::Panel::Git => self.git.height = height,
                     }
                 }
-                Some(ScrollDrag::ConsoleSplit) => {
+                Some(ScrollDrag::ConsoleSplit { .. }) => {
                     let (Some((_, left)), Some((_, right))) =
                         (screen.console_grids.first(), screen.console_grids.get(1))
                     else {
@@ -178,12 +215,37 @@ impl App {
                     let total_width = left.width.saturating_add(right.width).saturating_add(1);
                     let maximum = total_width.saturating_sub(1 + MIN_CONSOLE_GRID_WIDTH);
                     if maximum >= MIN_CONSOLE_GRID_WIDTH {
-                        self.consoles.split_width = Some(
-                            point
-                                .x
-                                .saturating_sub(left.x)
-                                .clamp(MIN_CONSOLE_GRID_WIDTH, maximum),
-                        );
+                        let width = point
+                            .x
+                            .saturating_sub(left.x)
+                            .clamp(MIN_CONSOLE_GRID_WIDTH, maximum);
+                        self.consoles.split_width = Some(width);
+                        self.scroll_drag = Some(ScrollDrag::ConsoleSplit { x: left.x + width });
+                    }
+                }
+                Some(ScrollDrag::EditorSplit { .. }) => {
+                    let (Some(primary), Some(secondary)) = (
+                        screen.editor_view(EditorSide::Primary),
+                        screen.editor_view(EditorSide::Secondary),
+                    ) else {
+                        return false;
+                    };
+                    let total_width = primary
+                        .area
+                        .width
+                        .saturating_add(secondary.area.width)
+                        .saturating_add(1);
+                    let maximum = total_width.saturating_sub(1 + MIN_SPLIT_EDITOR_WIDTH);
+                    if maximum >= MIN_SPLIT_EDITOR_WIDTH {
+                        let width = point
+                            .x
+                            .saturating_sub(primary.area.x)
+                            .clamp(MIN_SPLIT_EDITOR_WIDTH, maximum);
+                        self.editor_split_width = Some(width);
+                        self.scroll_drag = Some(ScrollDrag::EditorSplit {
+                            x: primary.area.x + width,
+                        });
+                        self.reveal_editor_cursors();
                     }
                 }
                 None => return false,
@@ -235,7 +297,9 @@ impl App {
     fn scroll_pane_at(&self, point: Position, screen: &Screen) -> Option<Pane> {
         match self.overlay {
             Overlay::None if screen.explorer.contains(point) => Some(Pane::Explorer),
-            Overlay::None if screen.editor.contains(point) => Some(Pane::Editor),
+            Overlay::None if screen.editor.contains(point) => screen
+                .editor_view_at(point)
+                .map(|view| Pane::Editor(view.side)),
             Overlay::Shortcuts { .. } if screen.shortcut_rows.contains(point) => {
                 Some(Pane::Shortcuts)
             }
@@ -282,17 +346,20 @@ impl App {
                     Axis::Horizontal => (&mut explorer.left, screen.explorer_left_limit),
                 }
             }
-            (Overlay::None, Pane::Editor) => {
-                let Some(tab) = self.active_tab_mut() else {
+            (Overlay::None, Pane::Editor(side)) => {
+                let Some(tab_index) = self.editor_tab_index(side) else {
+                    return;
+                };
+                let Some(view) = screen.editor_view(side) else {
+                    return;
+                };
+                let Some(tab) = self.tabs.get_mut(tab_index) else {
                     return;
                 };
                 tab.reveal_cursor = false;
                 match axis {
-                    Axis::Vertical => (
-                        &mut tab.top,
-                        last_row(tab.viewport.row_count, screen.editor_text),
-                    ),
-                    Axis::Horizontal => (&mut tab.left, screen.editor_left_limit),
+                    Axis::Vertical => (&mut tab.top, last_row(tab.viewport.row_count, view.text)),
+                    Axis::Horizontal => (&mut tab.left, view.left_limit),
                 }
             }
             (Overlay::Shortcuts { top }, Pane::Shortcuts) if axis == Axis::Vertical => {

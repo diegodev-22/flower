@@ -2,6 +2,8 @@
 
 #[path = "app/editing.rs"]
 mod editing;
+#[path = "app/editor_split.rs"]
+mod editor_split;
 #[path = "app/general.rs"]
 mod general;
 #[path = "app/panels.rs"]

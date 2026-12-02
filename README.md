@@ -69,6 +69,9 @@ to position the cursor, Shift-click to extend a selection, and scroll either
 pane with the mouse wheel or by dragging its scrollbar. Click the `×` on the
 active tab or hover over another tab to close it. To close every tab with the
 mouse, choose **File > Close All Tabs**.
+Select `◫` at the editor's upper-right to split it side by side. Click either
+view to focus it, then open or select a file for that view. Drag the divider to
+resize the views, and select `×` to close the secondary view.
 The bottom bar shows the active file's path or, with no files open, the project
 folder.
 

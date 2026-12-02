@@ -9,8 +9,8 @@ use crossterm::event::{
 use ratatui::layout::Position;
 
 use super::{
-    App, Command, ConsoleAction, DiscardAction, Focus, GitAction, GitDialog, Menu, Overlay,
-    clipboard::ClipboardAction, shortcut_count,
+    App, Command, ConsoleAction, DiscardAction, EditorSide, Focus, GitAction, GitDialog, Menu,
+    Overlay, clipboard::ClipboardAction, shortcut_count,
 };
 use crate::{
     editor::text::{Movement, TextBuffer},
@@ -31,11 +31,14 @@ impl App {
             Event::Mouse(mouse) if mouse.kind == MouseEventKind::Moved => {
                 let point = Position::new(mouse.column, mouse.row);
                 let hover_target = |point| {
-                    screen
-                        .tab_at(point)
-                        .map(|tab| (tab.index, tab.close.contains(point)))
+                    (
+                        screen
+                            .tab_at(point)
+                            .map(|tab| (tab.index, tab.close.contains(point))),
+                        screen.editor_split_button.contains(point),
+                    )
                 };
-                let previous = self.pointer.and_then(hover_target);
+                let previous = self.pointer.map(hover_target);
                 let panes = |point| {
                     (
                         screen.explorer.contains(point),
@@ -48,20 +51,20 @@ impl App {
                             .console_split_divider
                             .contains(point)
                             .then_some(point),
+                        screen.editor_view_at(point).map(|view| view.side),
+                        screen.editor_split_divider.contains(point).then_some(point),
                     )
                 };
                 let previous_panes = self.pointer.map(panes).unwrap_or_default();
                 self.pointer = Some(point);
-                return previous != hover_target(point) || previous_panes != panes(point);
+                return previous != Some(hover_target(point)) || previous_panes != panes(point);
             }
             Event::Mouse(mouse) => self.mouse(mouse, screen),
             Event::Paste(text) => self.paste(&text),
             Event::Resize(..) => {
                 self.scroll_drag = None;
                 self.selecting_text = false;
-                if let Some(tab) = self.active_tab_mut() {
-                    tab.reveal_cursor = true;
-                }
+                self.reveal_editor_cursors();
                 if let Some(explorer) = &mut self.explorer {
                     explorer.reveal_selection = true;
                 }
@@ -403,7 +406,7 @@ impl App {
     }
 
     fn cycle_tab(&mut self, forward: bool) {
-        if let Some(index) = self.active {
+        if let Some(index) = self.active_tab_index() {
             let count = self.tabs.len();
             let next = if forward {
                 (index + 1) % count
@@ -459,7 +462,10 @@ impl App {
                 action.apply(&mut self.clipboard, &mut self.git.message, true)
             }
             Overlay::None if self.focus == Focus::Editor => {
-                let Some(tab) = self.active.and_then(|index| self.tabs.get_mut(index)) else {
+                let Some(tab) = self
+                    .active_tab_index()
+                    .and_then(|index| self.tabs.get_mut(index))
+                else {
                     return;
                 };
                 let result = action.apply(&mut self.clipboard, &mut tab.document.buffer, false);
@@ -588,8 +594,20 @@ impl App {
     }
 
     fn move_editor_pointer(&mut self, point: Position, screen: &Screen, extend: bool) {
-        let area = screen.editor_text;
-        let Some(tab) = self.active_tab_mut().filter(|_| !area.is_empty()) else {
+        self.move_editor_pointer_in(point, screen.editor_text, self.editor_side, extend);
+    }
+
+    fn move_editor_pointer_in(
+        &mut self,
+        point: Position,
+        area: ratatui::layout::Rect,
+        side: EditorSide,
+        extend: bool,
+    ) {
+        let Some(index) = self.editor_tab_index(side) else {
+            return;
+        };
+        let Some(tab) = self.tabs.get_mut(index).filter(|_| !area.is_empty()) else {
             return;
         };
         let visual = tab
@@ -738,6 +756,8 @@ impl App {
             {
                 self.git_action(action);
             }
+        } else if screen.editor_split_button.contains(point) {
+            self.toggle_editor_split();
         } else if let Some(tab) = screen.tab_at(point) {
             if tab.close.contains(point) {
                 self.request_discard(DiscardAction::CloseTab(tab.index));
@@ -757,11 +777,16 @@ impl App {
             }
         } else if screen.editor.contains(point) {
             self.focus = Focus::Editor;
-            if screen.editor_text.contains(point) && self.active.is_some() {
-                self.move_editor_pointer(point, screen, extend);
-                self.selecting_text = true;
-            } else if !extend && let Some(tab) = self.active_tab_mut() {
-                tab.document.buffer.clear_selection();
+            if let Some(view) = screen.editor_view_at(point) {
+                let side = view.side;
+                let text = view.text;
+                self.focus_editor_side(side);
+                if text.contains(point) && self.active_tab_index().is_some() {
+                    self.move_editor_pointer_in(point, text, side, extend);
+                    self.selecting_text = true;
+                } else if !extend && let Some(tab) = self.active_tab_mut() {
+                    tab.document.buffer.clear_selection();
+                }
             }
         }
     }

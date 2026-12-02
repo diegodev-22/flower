@@ -35,6 +35,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Choose and save a border color for the explorer and editor in General
   settings, with nine presets including gray, pink, green, red, blue, and purple.
 - A subtle vertical scrollbar shows the current position in long files.
+- Split the editor into side-by-side views with independent active files,
+  scrolling, and a draggable divider.
 - Scroll the editor, explorer, and keyboard shortcut list with the mouse wheel
   or by clicking and dragging their scrollbars.
 - The status bar shows the active file's detected syntax or, when no file is
