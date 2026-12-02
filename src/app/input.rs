@@ -322,6 +322,7 @@ impl App {
             return;
         }
         let slot = self.editor_view_slot(self.editor_side);
+        let rust = self.active_is_rust();
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
@@ -351,7 +352,17 @@ impl App {
             return;
         }
         let revision = tab.document.buffer.revision();
-        edit_text(&mut tab.document.buffer, key, Some(page));
+        let buffer = &mut tab.document.buffer;
+        if is_text_input(key.modifiers) {
+            match key.code {
+                KeyCode::Enter => buffer.insert_newline(rust),
+                KeyCode::Tab => buffer.insert_indent(rust),
+                KeyCode::Char('}') if rust => buffer.type_rust_closing_brace(),
+                _ => edit_text(buffer, key, Some(page)),
+            }
+        } else {
+            edit_text(buffer, key, Some(page));
+        }
         view.reveal_cursor = true;
         if tab.document.buffer.revision() != revision
             && matches!(key.code, KeyCode::Char(_) | KeyCode::Backspace)
@@ -877,7 +888,7 @@ fn pointer_index(origin: usize, point: u16, start: u16, extent: u16) -> usize {
 
 /// Shares editing and navigation between a document and the path field.
 ///
-/// Only documents accept line breaks, tabs, and vertical navigation.
+/// `page` enables vertical navigation in documents.
 fn edit_text(buffer: &mut TextBuffer, key: KeyEvent, page: Option<isize>) {
     if let KeyCode::Char(character) = key.code {
         let character = character.to_ascii_lowercase();
@@ -915,8 +926,6 @@ fn edit_text(buffer: &mut TextBuffer, key: KeyEvent, page: Option<isize>) {
     }
     match key.code {
         KeyCode::Esc => buffer.clear_selection(),
-        KeyCode::Enter if page.is_some() => buffer.insert_newline(),
-        KeyCode::Tab if page.is_some() => buffer.insert("\t"),
         KeyCode::Backspace => buffer.backspace(),
         KeyCode::Delete => buffer.delete(),
         KeyCode::Char(character) if !character.is_control() => buffer.type_character(character),

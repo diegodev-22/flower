@@ -122,6 +122,10 @@ overwrite the changed file.
 
 ### Rust completion
 
+While editing Rust, `Enter` preserves indentation and indents a new line
+after an opening brace. `Tab` inserts four spaces on space-indented lines
+when a completion is not selected.
+
 Install the local language server and standard library sources for the Rust
 toolchain used by your Cargo project:
 

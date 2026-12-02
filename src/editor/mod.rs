@@ -18,6 +18,12 @@ use std::{
 
 use text::TextBuffer;
 
+/// Returns whether the path names a Rust source file.
+pub(crate) fn is_rust_source(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("rs"))
+}
+
 /// Bounds the memory and I/O of opening and checking files in the first editor.
 const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
 const UTF8_BOM: &str = "\u{feff}";

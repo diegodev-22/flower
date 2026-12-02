@@ -8,7 +8,6 @@ mod protocol;
 
 use std::{
     env,
-    ffi::OsStr,
     io::{self, BufReader},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -23,6 +22,8 @@ use std::{
 
 use serde_json::{Value, json};
 use url::Url;
+
+use crate::editor::is_rust_source;
 
 use completion::{Suggestion, suggestions};
 use protocol::{read_message, write_message};
@@ -412,7 +413,7 @@ fn analyzer() -> Option<PathBuf> {
 
 /// Finds the nearest Cargo manifest above a Rust source file.
 pub(crate) fn cargo_root(path: &Path) -> Option<&Path> {
-    if !path.extension()?.eq_ignore_ascii_case(OsStr::new("rs")) {
+    if !is_rust_source(path) {
         return None;
     }
     path.parent()?

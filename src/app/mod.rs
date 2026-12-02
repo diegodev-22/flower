@@ -372,6 +372,12 @@ impl App {
             })
     }
 
+    /// Recognizes Rust source independently of background syntax detection.
+    pub(crate) fn active_is_rust(&self) -> bool {
+        self.active_tab()
+            .is_some_and(|tab| crate::editor::is_rust_source(&tab.document.path))
+    }
+
     pub(crate) fn editor_is_preview(&self, side: EditorSide) -> bool {
         self.previews[side.slot()].is_some()
     }

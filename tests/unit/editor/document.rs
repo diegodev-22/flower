@@ -11,7 +11,7 @@ fn saves_utf8_signature_and_preserves_line_endings() -> io::Result<()> {
     fs::write(&path, "\u{feff}alpha\r\nbeta\n")?;
     let mut document = Document::open(path.canonicalize()?)?;
     document.buffer.insert("é");
-    document.buffer.insert_newline();
+    document.buffer.insert_newline(false);
     document.save()?;
     assert!(!document.is_dirty());
     assert_eq!(fs::read_to_string(path)?, "\u{feff}é\r\nalpha\r\nbeta\n");

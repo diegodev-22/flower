@@ -360,8 +360,62 @@ impl TextBuffer {
         }
     }
 
-    pub(crate) fn insert_newline(&mut self) {
-        self.insert(self.newline);
+    /// Carries indentation onto a new line and opens space inside Rust braces.
+    pub(crate) fn insert_newline(&mut self, rust: bool) {
+        let mut range = self
+            .selection()
+            .unwrap_or(self.cursor_byte..self.cursor_byte);
+        let (start, line) = self.line(self.row_at(range.start));
+        let before = &line[..(range.start - start).min(line.len())];
+        let indent = leading_indent(before);
+        let mut insertion = format!("{}{indent}", self.newline);
+        let code = before.trim_end();
+        // Leave comment lines alone. This is a local typing aid, so it can
+        // work even when an unfinished file cannot yet be parsed.
+        let trimmed_code = code.trim_start();
+        let opens_block = rust
+            && code.ends_with('{')
+            && !code.contains("//")
+            && !trimmed_code.starts_with("/*")
+            && !trimmed_code.starts_with("* ");
+        if opens_block {
+            insertion.push_str(rust_indent(indent));
+        }
+        let caret = range.start + insertion.len();
+        let after = &self.text[range.end..];
+        let trimmed = after.trim_start_matches([' ', '\t']);
+        if opens_block && range.is_empty() && trimmed.starts_with('}') {
+            range.end += after.len() - trimmed.len();
+            insertion.push_str(self.newline);
+            insertion.push_str(indent);
+        }
+        self.replace_with_caret(range, &insertion, caret, false);
+    }
+
+    /// Uses four spaces in Rust unless the line already uses tabs.
+    pub(crate) fn insert_indent(&mut self, rust: bool) {
+        let (_, line) = self.line(self.row_at(self.cursor_byte));
+        let indent = if rust {
+            rust_indent(leading_indent(line))
+        } else {
+            "\t"
+        };
+        self.insert(indent);
+    }
+
+    /// Outdents a Rust closing brace typed on an otherwise blank line.
+    pub(crate) fn type_rust_closing_brace(&mut self) {
+        let (start, line) = self.line(self.row_at(self.cursor_byte));
+        let column = self.cursor_byte - start;
+        let before = &line[..column.min(line.len())];
+        if self.selection().is_none() && line.trim().is_empty() {
+            let indent = rust_indent(before);
+            if let Some(outdented) = before.strip_suffix(indent) {
+                self.replace(start + outdented.len()..self.cursor_byte, "}", false);
+                return;
+            }
+        }
+        self.type_character('}');
     }
 
     /// Adapts pasted line endings to the document and strips unsupported controls.
@@ -530,6 +584,14 @@ impl TextBuffer {
         self.edited = true;
         self.revision = self.revision.wrapping_add(1);
     }
+}
+
+fn leading_indent(line: &str) -> &str {
+    &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
+}
+
+fn rust_indent(indent: &str) -> &'static str {
+    if indent.ends_with('\t') { "\t" } else { "    " }
 }
 
 /// Skips whitespace followed by a word or a run of punctuation.
