@@ -48,6 +48,7 @@ discard-hint = Y to discard; N or Esc to keep editing.
 quit-question = Quit and discard unsaved changes?
 close-tab-question = Close { $file } and discard unsaved changes?
 close-all-tabs-question = Close all tabs and discard unsaved changes?
+switch-project-question = Switch projects and discard unsaved changes?
 
 ## Commands and keyboard reference
 

@@ -405,6 +405,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
                     file_name(&app.tabs[index].document.path).into_owned(),
                 ),
                 DiscardAction::CloseAllTabs => Message::new("close-all-tabs-question"),
+                DiscardAction::SwitchProject => Message::new("switch-project-question"),
             };
             let inner = dialog(frame, (76, 7), &language.text("discard-title"), border);
             label(

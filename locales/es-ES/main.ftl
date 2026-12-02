@@ -48,6 +48,7 @@ discard-hint = S para descartar; N o Esc para seguir editando.
 quit-question = ¿Salir y descartar los cambios sin guardar?
 close-tab-question = ¿Cerrar { $file } y descartar los cambios sin guardar?
 close-all-tabs-question = ¿Cerrar todas las pestañas y descartar los cambios sin guardar?
+switch-project-question = ¿Cambiar de proyecto y descartar los cambios sin guardar?
 
 ## Commands and keyboard reference
 

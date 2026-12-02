@@ -87,6 +87,101 @@ fn starts_without_a_project_when_the_saved_folder_is_missing() -> io::Result<()>
 }
 
 #[test]
+fn switching_projects_clears_all_clean_tabs_and_editor_groups() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let cwd = folder.path();
+    let first = cwd.join("first");
+    let second = cwd.join("second");
+    fs::create_dir(&first)?;
+    fs::create_dir(&second)?;
+    fs::write(first.join("one.md"), "# one")?;
+    fs::write(first.join("two.txt"), "two")?;
+    fs::write(second.join("three.txt"), "three")?;
+    let mut app = App::start(
+        cwd.to_path_buf(),
+        Settings::at(cwd.join("config"), cwd.join("state")),
+        Some(&first),
+    );
+    app.open_startup_path(Path::new("two.txt"));
+    app.open_startup_path(Path::new("one.md"));
+    app.preview_markdown(true);
+    assert_eq!(app.tabs.len(), 2);
+    assert!(app.split_active.is_some());
+    assert!(app.previews.iter().any(Option::is_some));
+
+    let screen = Screen::default();
+    key(
+        &mut app,
+        &screen,
+        KeyCode::Char('O'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    );
+    app.handle(Event::Paste(second.display().to_string()), &screen);
+    key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
+
+    assert_eq!(root(&app), Some(second.canonicalize()?.as_path()));
+    assert!(app.tabs.is_empty());
+    assert!(app.active.is_none());
+    assert!(app.split_active.is_none());
+    assert!(app.previews.iter().all(Option::is_none));
+    assert!(matches!(app.overlay, super::super::Overlay::None));
+    Ok(())
+}
+
+#[test]
+fn dirty_tabs_require_confirmation_before_switching_projects() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let cwd = folder.path();
+    let first = cwd.join("first");
+    let second = cwd.join("second");
+    fs::create_dir(&first)?;
+    fs::create_dir(&second)?;
+    fs::write(first.join("one.txt"), "one")?;
+    fs::write(first.join("two.txt"), "two")?;
+    let mut app = App::start(
+        cwd.to_path_buf(),
+        Settings::at(cwd.join("config"), cwd.join("state")),
+        Some(&first),
+    );
+    app.open_startup_path(Path::new("one.txt"));
+    app.open_startup_path(Path::new("two.txt"));
+    app.handle(Event::Paste(String::from("unsaved")), &Screen::default());
+
+    let screen = Screen::default();
+    let open_project = |app: &mut App| {
+        key(
+            app,
+            &screen,
+            KeyCode::Char('O'),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        );
+        app.handle(Event::Paste(second.display().to_string()), &screen);
+        key(app, &screen, KeyCode::Enter, KeyModifiers::NONE);
+    };
+
+    open_project(&mut app);
+    assert!(matches!(
+        app.overlay,
+        super::super::Overlay::ConfirmDiscard(super::super::DiscardAction::SwitchProject)
+    ));
+    assert_eq!(root(&app), Some(first.canonicalize()?.as_path()));
+    assert_eq!(app.tabs.len(), 2);
+
+    key(&mut app, &screen, KeyCode::Char('n'), KeyModifiers::NONE);
+    assert_eq!(root(&app), Some(first.canonicalize()?.as_path()));
+    assert_eq!(app.tabs.len(), 2);
+    assert!(app.tabs.iter().any(|tab| tab.document.is_dirty()));
+
+    open_project(&mut app);
+    key(&mut app, &screen, KeyCode::Char('y'), KeyModifiers::NONE);
+    assert_eq!(root(&app), Some(second.canonicalize()?.as_path()));
+    assert!(app.tabs.is_empty());
+    assert!(app.active.is_none());
+    assert!(app.split_active.is_none());
+    Ok(())
+}
+
+#[test]
 fn reports_project_languages_and_uses_the_active_files_own_syntax() -> io::Result<()> {
     let fixture = tempfile::tempdir()?;
     let cwd = fixture.path();

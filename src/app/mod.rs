@@ -135,6 +135,7 @@ pub(crate) enum DiscardAction {
     Quit,
     CloseTab(usize),
     CloseAllTabs,
+    SwitchProject,
 }
 
 /// Stores a single document and color cache shared by both editor groups.
@@ -198,6 +199,7 @@ pub(crate) struct App {
     pub(crate) settings: Settings,
     pub(crate) explorer: Option<Explorer>,
     pub(crate) tabs: Vec<Tab>,
+    pending_project: Option<Explorer>,
     /// Active tab in the primary editor group.
     pub(crate) active: Option<usize>,
     /// Active tab in the optional secondary editor group.
@@ -229,6 +231,7 @@ impl App {
             settings: Settings::default(),
             explorer: None,
             tabs: Vec::new(),
+            pending_project: None,
             active: None,
             split_active: None,
             editor_side: EditorSide::Primary,
@@ -605,7 +608,9 @@ impl App {
     fn request_discard(&mut self, action: DiscardAction) {
         let affected = match action {
             DiscardAction::CloseTab(index) => &self.tabs[index..=index],
-            DiscardAction::CloseAllTabs | DiscardAction::Quit => &self.tabs,
+            DiscardAction::CloseAllTabs | DiscardAction::Quit | DiscardAction::SwitchProject => {
+                &self.tabs
+            }
         };
         if affected.iter().any(|tab| tab.document.is_dirty()) {
             self.overlay = Overlay::ConfirmDiscard(action);
@@ -620,14 +625,37 @@ impl App {
             DiscardAction::Quit => self.should_exit = true,
             DiscardAction::CloseTab(index) => self.close_tab(index),
             DiscardAction::CloseAllTabs if !self.tabs.is_empty() => {
-                self.tabs.clear();
-                self.split_active = None;
-                self.editor_side = EditorSide::Primary;
-                self.editor_split_width = None;
+                self.reset_tabs();
                 self.clear_active_tab();
             }
             DiscardAction::CloseAllTabs => {}
+            DiscardAction::SwitchProject => {
+                if let Some(explorer) = self.pending_project.take() {
+                    self.reset_tabs();
+                    self.open_workspace(explorer);
+                }
+            }
         }
+    }
+
+    /// Clears every editor group and its documents without refreshing workspace state.
+    fn reset_tabs(&mut self) {
+        self.dismiss_completion();
+        self.tabs.clear();
+        self.active = None;
+        self.split_active = None;
+        self.previews = Default::default();
+        self.editor_side = EditorSide::Primary;
+        self.editor_split_width = None;
+        self.selecting_text = false;
+        self.scroll_drag = None;
+        self.status = None;
+    }
+
+    /// Cancels the current overlay and any project switch waiting for confirmation.
+    fn cancel_overlay(&mut self) {
+        self.pending_project = None;
+        self.overlay = Overlay::None;
     }
 
     /// Keeps the active document when closing a background tab. If the active
@@ -740,23 +768,38 @@ impl App {
 
     /// Opens a picker result and preserves its path in the manual-entry dialog on error.
     pub(crate) fn accept_path_picker_selection(&mut self, command: Command, path: PathBuf) {
-        if self.open_path_value(command, &path) {
+        if self.open_path_value(command, &path) && matches!(self.overlay, Overlay::OpenPath { .. })
+        {
             self.overlay = Overlay::None;
         } else if let Overlay::OpenPath { input, .. } = &mut self.overlay {
             **input = TextBuffer::new(path.to_string_lossy().into_owned());
         }
     }
 
-    /// Replaces the explorer root without closing any open documents.
+    /// Opens a different project after confirming before discarding dirty tabs.
     fn open_folder(&mut self, path: PathBuf) -> io::Result<()> {
         let explorer = Explorer::open(path)?;
+        if self
+            .explorer
+            .as_ref()
+            .is_some_and(|current| current.root == explorer.root)
+        {
+            self.open_workspace(explorer);
+        } else {
+            self.pending_project = Some(explorer);
+            self.request_discard(DiscardAction::SwitchProject);
+        }
+        Ok(())
+    }
+
+    /// Remembers and displays an accepted workspace.
+    fn open_workspace(&mut self, explorer: Explorer) {
         self.status = self
             .settings
             .remember_project(&explorer.root)
             .err()
             .map(|error| Message::error("status-project-not-saved", error));
         self.show_workspace(explorer);
-        Ok(())
     }
 
     fn show_workspace(&mut self, explorer: Explorer) {

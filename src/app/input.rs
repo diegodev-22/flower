@@ -172,7 +172,7 @@ impl App {
 
     fn overlay_key(&mut self, key: KeyEvent, screen: &Screen) {
         if key.code == KeyCode::Esc {
-            self.overlay = Overlay::None;
+            self.cancel_overlay();
             return;
         }
         let yes = self.language().yes_key();
@@ -284,7 +284,7 @@ impl App {
                     let action = *action;
                     self.discard(action);
                 }
-                KeyCode::Char('n' | 'N') | KeyCode::Enter => self.overlay = Overlay::None,
+                KeyCode::Char('n' | 'N') | KeyCode::Enter => self.cancel_overlay(),
                 _ => {}
             },
             _ => {}
@@ -462,7 +462,7 @@ impl App {
             return;
         };
         let (command, text) = (*command, input.as_str().to_owned());
-        if self.open_path(command, &text) {
+        if self.open_path(command, &text) && matches!(self.overlay, Overlay::OpenPath { .. }) {
             self.overlay = Overlay::None;
         }
     }
@@ -793,7 +793,7 @@ impl App {
                     let action = *action;
                     self.discard(action);
                 } else if screen.cancel.contains(point) {
-                    self.overlay = Overlay::None;
+                    self.cancel_overlay();
                 }
                 return;
             }
