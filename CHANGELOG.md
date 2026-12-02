@@ -126,6 +126,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Show and activate the resize handle on both borders shared by Explorer/Git
+  and Editor/Terminal, so either panel can be resized by dragging its divider.
 - Explain separately when completion is unavailable for the current language
   and when a Rust file has no Cargo project.
 

@@ -163,7 +163,7 @@ impl Screen {
             .find(|grid| grid.area.contains(point))
     }
 
-    pub(crate) fn panel_divider_at(&self, point: Position) -> Option<(Panel, u16)> {
+    pub(crate) fn panel_divider_at(&self, point: Position) -> Option<(Panel, u16, u16)> {
         [
             (
                 Panel::Terminal,
@@ -174,7 +174,9 @@ impl Screen {
         ]
         .into_iter()
         .find_map(|(panel, divider, area)| {
-            divider.contains(point).then_some((panel, area.bottom()))
+            divider
+                .contains(point)
+                .then_some((panel, area.bottom(), area.y))
         })
     }
 }
@@ -221,12 +223,12 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
             Rect::ZERO
         },
         terminal_panel,
-        console_grid_divider: row(terminal_panel, 0),
+        console_grid_divider: panel_divider(editor, terminal_panel),
         git_panel,
         git_divider: if app.git.expanded {
             Rect::ZERO
         } else {
-            row(git_panel, 0)
+            panel_divider(explorer, git_panel)
         },
         ..Screen::default()
     };
@@ -287,7 +289,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
     }
     if matches!(app.overlay, Overlay::None)
         && let Some(point) = app.pointer
-        && let Some((panel, _)) = screen.panel_divider_at(point)
+        && let Some((panel, _, _)) = screen.panel_divider_at(point)
     {
         let divider = match panel {
             Panel::Terminal => screen.console_grid_divider,
@@ -418,6 +420,14 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
         Overlay::None => {}
     }
     screen
+}
+
+/// Covers both adjacent borders between vertically stacked panels.
+fn panel_divider(upper: Rect, lower: Rect) -> Rect {
+    if upper.is_empty() || lower.is_empty() {
+        return Rect::ZERO;
+    }
+    Rect::new(lower.x, lower.y.saturating_sub(1), lower.width, 2)
 }
 
 /// Keeps enough rows for both panes unless the user expands the lower one.

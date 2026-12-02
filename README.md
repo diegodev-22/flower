@@ -190,14 +190,16 @@ current project or the active file's folder. **Split Terminal** opens a second
 shell beside the selected one. Use the list on the right to switch sessions
 and `×` to close one. Closing a terminal stops its processes; hiding the panel
 with **Show or Hide Terminal** or `` Ctrl+` `` leaves them running. Drag the
-panel's top border to resize it. `Ctrl+Shift+V` pastes into the focused shell,
+shared divider between the editor and terminal (either border row) to resize
+both; hover over it to see `↕`. `Ctrl+Shift+V` pastes into the focused shell,
 while `Ctrl+C` reaches the shell as an interrupt.
 
 ## Git and GitHub
 
 With [Git](https://git-scm.com/downloads) on `PATH`, select **Git / GitHub >
 Show or Hide Source Control**. The panel discovers the repository containing
-the open project or active file. Drag the top border to resize it. In the
+the open project or active file. Drag the shared divider between the explorer
+and Git (either border row) to resize both; hover over it to see `↕`. In the
 top-right corner, use `↻` to refresh, `↗` / `↘` to expand or restore, and `×`
 to hide the panel. The current branch is shown at the bottom; click it to
 switch branches. When changes and history overflow the panel, use the mouse

@@ -60,6 +60,7 @@ pub(super) enum ScrollDrag {
     Panel {
         panel: crate::ui::Panel,
         bottom: u16,
+        offset: u16,
     },
     ConsoleSplit {
         x: u16,
@@ -154,9 +155,14 @@ impl App {
                     return true;
                 }
                 if matches!(self.overlay, Overlay::None)
-                    && let Some((panel, bottom)) = screen.panel_divider_at(point)
+                    && let Some((panel, bottom, boundary)) = screen.panel_divider_at(point)
                 {
-                    self.scroll_drag = Some(ScrollDrag::Panel { panel, bottom });
+                    let offset = boundary.saturating_sub(point.y);
+                    self.scroll_drag = Some(ScrollDrag::Panel {
+                        panel,
+                        bottom,
+                        offset,
+                    });
                     return true;
                 }
                 if matches!(self.overlay, Overlay::None) && screen.pane_divider.contains(point) {
@@ -205,8 +211,12 @@ impl App {
                         self.reveal_editor_cursors();
                     }
                 }
-                Some(ScrollDrag::Panel { panel, bottom }) => {
-                    let height = Some(bottom.saturating_sub(point.y));
+                Some(ScrollDrag::Panel {
+                    panel,
+                    bottom,
+                    offset,
+                }) => {
+                    let height = Some(bottom.saturating_sub(point.y.saturating_add(offset)));
                     match panel {
                         crate::ui::Panel::Terminal => {
                             self.consoles.height = height;

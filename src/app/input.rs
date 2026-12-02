@@ -48,7 +48,7 @@ impl App {
                         screen.pane_divider.contains(point).then_some(point),
                         screen
                             .panel_divider_at(point)
-                            .map(|(panel, _)| (panel, point)),
+                            .map(|(panel, _, _)| (panel, point)),
                         screen
                             .console_split_divider
                             .contains(point)
