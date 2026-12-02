@@ -18,13 +18,14 @@ use ratatui::{
     Frame,
     layout::{Constraint, Layout, Margin, Position, Rect},
     style::{Color, Modifier, Style},
+    text::{Line, Span},
     widgets::{Block, BorderType, Clear, Paragraph},
 };
 
 use crate::{
     app::{
-        App, Command, ConsoleAction, DiscardAction, EditorSide, Focus, GeneralField, GitAction,
-        GitDecoration, Menu, MenuItem, Overlay, file_name, reveal,
+        App, Command, ConsoleAction, DiscardAction, EditorSide, Entry, Focus, GeneralField,
+        GitAction, GitDecoration, Menu, MenuItem, Overlay, file_name, reveal,
     },
     editor::text::{clip_line, display_width},
     i18n::{Language, Message},
@@ -44,6 +45,11 @@ const TEXT: Color = Color::Rgb(232, 232, 232);
 const MUTED: Color = Color::Rgb(170, 170, 170);
 const ACCENT: Color = Color::Rgb(218, 218, 218);
 const WARNING: Color = Color::Rgb(245, 192, 101);
+const FOLDER_ICON: Color = Color::Rgb(220, 184, 105);
+const TREE_GUIDE: Color = Color::Rgb(88, 94, 104);
+const INDENT_GUIDE: Color = Color::Rgb(79, 85, 95);
+const ACTIVE_INDENT_GUIDE: Color = Color::Rgb(119, 128, 142);
+const DEFAULT_INDENT_WIDTH: usize = 4;
 const SCROLL_THUMB: Color = Color::Rgb(130, 130, 130);
 const SCROLL_TRACK: Color = Color::Rgb(74, 74, 74);
 const MIN_EXPLORER_WIDTH: u16 = 10;
@@ -516,7 +522,7 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         return;
     };
 
-    let title = format!(" {}", file_name(&explorer.root));
+    let title = format!(" 📂 {}", file_name(&explorer.root));
     label(
         frame,
         row(inner, 0),
@@ -572,39 +578,84 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     {
         let selected = focused && explorer.top + line == explorer.selected;
         let row = row(area, line as u16);
-        let mut row_style = match (app.git.decoration(&entry.path), selected) {
-            (Some(change), selected) => {
-                let color = match change {
-                    GitDecoration::Untracked | GitDecoration::Added => Color::Rgb(115, 201, 145),
-                    GitDecoration::Modified => WARNING,
-                    GitDecoration::Conflict => Color::Rgb(241, 130, 130),
-                };
-                let style = TERMINAL_STYLE.fg(color);
-                let style = if selected { style.bg(BAR) } else { style };
-                // Keep the status visible even when the file name scrolls out of view.
-                if vertical_space > 0 {
-                    let badge = if entry.directory {
-                        "•"
-                    } else {
-                        change.badge()
-                    };
-                    label(
-                        frame,
-                        Rect::new(rows.right() - 1, row.y, 1, 1),
-                        badge,
-                        style,
-                    );
-                }
-                style
-            }
-            (None, true) => style(INK, ACCENT),
-            (None, false) => TERMINAL_STYLE,
-        };
-        if entry.directory && !selected {
-            row_style = row_style.add_modifier(Modifier::BOLD);
+        let decoration = app.git.decoration(&entry.path);
+        draw_explorer_entry(frame, row, entry, explorer.left, selected, decoration);
+        // Keep the status visible even when the file name scrolls out of view.
+        if vertical_space > 0
+            && let Some(change) = decoration
+        {
+            let foreground = git_decoration_color(change);
+            let badge = if entry.directory {
+                "•"
+            } else {
+                change.badge()
+            };
+            label(
+                frame,
+                Rect::new(rows.right() - 1, row.y, 1, 1),
+                badge,
+                TERMINAL_STYLE
+                    .fg(foreground)
+                    .bg(if selected { ACCENT } else { Color::Reset }),
+            );
         }
-        let text = clip_line(&entry.label(), explorer.left, width);
-        label(frame, row, &text, row_style);
+    }
+}
+
+/// Renders clipped tree segments separately so connectors, icons, and Git colors stay distinct.
+fn draw_explorer_entry(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    entry: &Entry,
+    left: usize,
+    selected: bool,
+    decoration: Option<GitDecoration>,
+) {
+    let background = if selected { ACCENT } else { Color::Reset };
+    let base = TERMINAL_STYLE.bg(background);
+    let name_color = decoration.map_or(
+        if selected { INK } else { Color::Reset },
+        git_decoration_color,
+    );
+    let name_style = base.fg(name_color).add_modifier(if entry.directory {
+        Modifier::BOLD
+    } else {
+        Modifier::empty()
+    });
+    let tree_style = base.fg(if selected { INK } else { TREE_GUIDE });
+    let icon_style = base.fg(if selected { INK } else { FOLDER_ICON });
+    let mut column = 0_usize;
+    let mut spans = Vec::with_capacity(4);
+    for (text, text_style) in [
+        (entry.tree_prefix(), tree_style),
+        (
+            entry.folder_icon().unwrap_or_default().to_owned(),
+            icon_style,
+        ),
+        (
+            if entry.directory { " " } else { "" }.to_owned(),
+            name_style,
+        ),
+        (entry.name(), name_style),
+    ] {
+        let end = column.saturating_add(display_width(&text));
+        let visible_start = left.max(column);
+        let visible_end = left.saturating_add(usize::from(area.width)).min(end);
+        if visible_start < visible_end {
+            let clipped = clip_line(&text, visible_start - column, visible_end - visible_start);
+            spans.push(Span::styled(clipped, text_style));
+        }
+        column = end;
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)).style(base), area);
+}
+
+/// Maps an explorer Git status to its change color.
+fn git_decoration_color(change: GitDecoration) -> Color {
+    match change {
+        GitDecoration::Untracked | GitDecoration::Added => Color::Rgb(115, 201, 145),
+        GitDecoration::Modified => WARNING,
+        GitDecoration::Conflict => Color::Rgb(241, 130, 130),
     }
 }
 
@@ -846,6 +897,8 @@ fn draw_editor_view(
     let (cursor_row, cursor_column) = view.viewport.caret(cursor_line, cursor_column);
     let selection = buffer.selection();
     let first_line = view.viewport.row(view.top).line;
+    let last_line = view.viewport.row(end - 1).line;
+    let indent_width = indentation_guide_width(buffer, first_line, last_line);
     let mut lines = buffer.lines_from(first_line).peekable();
     let mut logical = first_line;
     for row_index in view.top..end {
@@ -889,6 +942,17 @@ fn draw_editor_view(
             base: TERMINAL_STYLE,
         }
         .draw(frame, area);
+        draw_indent_guides(
+            frame,
+            row(text_area, (row_index - view.top) as u16),
+            line,
+            visual.start,
+            visual.indent,
+            view.left,
+            wrap,
+            indent_width,
+            active_row,
+        );
     }
     let cursor_column = if wrap {
         cursor_column.min(width.saturating_sub(1))
@@ -908,6 +972,91 @@ fn draw_editor_view(
         frame.set_cursor_position(caret);
     }
     screen.editor_views.push(target);
+}
+
+/// Infers a file's indentation unit from the visible lines.
+fn indentation_guide_width(
+    buffer: &crate::editor::text::TextBuffer,
+    first_line: usize,
+    last_line: usize,
+) -> usize {
+    let mut common = 0;
+    for (_, line) in buffer
+        .lines_from(first_line)
+        .take(last_line.saturating_sub(first_line) + 1)
+    {
+        let unindented = line.trim_start_matches([' ', '\t']);
+        if unindented.is_empty() {
+            continue;
+        }
+        let prefix = &line[..line.len() - unindented.len()];
+        let indent = display_width(prefix);
+        if indent > 0 {
+            common = greatest_common_divisor(common, indent);
+        }
+    }
+    if common == 0 || common.is_multiple_of(DEFAULT_INDENT_WIDTH) {
+        DEFAULT_INDENT_WIDTH
+    } else if common.is_multiple_of(2) {
+        2
+    } else {
+        common.min(DEFAULT_INDENT_WIDTH)
+    }
+}
+
+/// Finds a shared indentation step for lines with different nesting levels.
+fn greatest_common_divisor(mut left: usize, mut right: usize) -> usize {
+    while right != 0 {
+        (left, right) = (right, left % right);
+    }
+    left
+}
+
+/// Draws subtle guides over indentation whitespace without changing document text.
+#[allow(clippy::too_many_arguments)]
+fn draw_indent_guides(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    line: &str,
+    visual_start: usize,
+    continuation_indent: usize,
+    left: usize,
+    wrap: bool,
+    indent_width: usize,
+    active_row: bool,
+) {
+    let unindented = line.trim_start_matches([' ', '\t']);
+    let leading = &line[..line.len() - unindented.len()];
+    let leading_width = display_width(leading);
+    let visible_indent = if wrap && visual_start > 0 {
+        continuation_indent
+    } else {
+        leading_width
+    };
+    let guide_color = if active_row {
+        ACTIVE_INDENT_GUIDE
+    } else {
+        INDENT_GUIDE
+    };
+    let mut column = indent_width.saturating_sub(1);
+    while column < visible_indent && indent_width > 0 {
+        let screen_column = if wrap {
+            column
+        } else if column >= left {
+            column - left
+        } else {
+            column = column.saturating_add(indent_width);
+            continue;
+        };
+        if let Ok(offset) = u16::try_from(screen_column)
+            && offset < area.width
+        {
+            frame.buffer_mut()[(area.x + offset, area.y)]
+                .set_symbol("│")
+                .set_fg(guide_color);
+        }
+        column = column.saturating_add(indent_width);
+    }
 }
 
 fn draw_completion(frame: &mut Frame<'_>, app: &App, screen: &Screen) {

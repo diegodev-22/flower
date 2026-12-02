@@ -19,17 +19,47 @@ pub(crate) struct Entry {
     pub(crate) depth: usize,
     pub(crate) directory: bool,
     pub(crate) expanded: bool,
+    /// Whether each ancestor has more siblings below it in the displayed tree.
+    pub(crate) continuing_ancestors: Vec<bool>,
+    /// Whether this entry is the last visible child of its parent.
+    pub(crate) last_sibling: bool,
 }
 
 impl Entry {
+    /// Returns the tree connectors before this entry's icon or name.
+    pub(crate) fn tree_prefix(&self) -> String {
+        let mut prefix = String::with_capacity(self.continuing_ancestors.len() * 4 + 4);
+        for &continues in &self.continuing_ancestors {
+            prefix.push_str(if continues { "│   " } else { "    " });
+        }
+        prefix.push_str(if self.last_sibling {
+            "└── "
+        } else {
+            "├── "
+        });
+        prefix
+    }
+
+    /// Returns a folder glyph that distinguishes expanded and collapsed folders.
+    pub(crate) fn folder_icon(&self) -> Option<&'static str> {
+        self.directory
+            .then_some(if self.expanded { "📂" } else { "📁" })
+    }
+
+    /// Returns the entry name without its tree prefix or folder icon.
+    pub(crate) fn name(&self) -> String {
+        file_name(&self.path).into_owned()
+    }
+
+    /// Returns the complete display label used to measure horizontal scrolling.
     pub(crate) fn label(&self) -> String {
-        let indent = " ".repeat(self.depth.saturating_mul(2));
-        let marker = match (self.directory, self.expanded) {
-            (true, true) => "v ",
-            (true, false) => "> ",
-            (false, _) => "  ",
-        };
-        format!(" {indent}{marker}{}", file_name(&self.path))
+        let mut label = self.tree_prefix();
+        if let Some(icon) = self.folder_icon() {
+            label.push_str(icon);
+            label.push(' ');
+        }
+        label.push_str(&self.name());
+        label
     }
 }
 
@@ -66,7 +96,7 @@ impl Explorer {
 
     /// Rebuilds the visible tree without following symlinks or junctions.
     pub(super) fn refresh(&mut self) -> io::Result<()> {
-        let mut pending = children(&self.root, 0, &self.expanded)?;
+        let mut pending = children(&self.root, 0, Vec::new(), &self.expanded)?;
         self.languages = project::languages(
             pending
                 .iter()
@@ -78,7 +108,14 @@ impl Explorer {
         while let Some(mut entry) = pending.pop() {
             if entry.expanded {
                 // A disappearing subfolder should not hide its siblings.
-                match children(&entry.path, entry.depth + 1, &self.expanded) {
+                let mut continuing_ancestors = entry.continuing_ancestors.clone();
+                continuing_ancestors.push(!entry.last_sibling);
+                match children(
+                    &entry.path,
+                    entry.depth + 1,
+                    continuing_ancestors,
+                    &self.expanded,
+                ) {
                     Ok(children) => {
                         expanded.insert(entry.path.clone());
                         pending.extend(children);
@@ -155,7 +192,12 @@ impl Explorer {
 }
 
 /// Returns siblings in reverse display order for a last-in, first-out traversal.
-fn children(root: &Path, depth: usize, expanded: &HashSet<PathBuf>) -> io::Result<Vec<Entry>> {
+fn children(
+    root: &Path,
+    depth: usize,
+    continuing_ancestors: Vec<bool>,
+    expanded: &HashSet<PathBuf>,
+) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(root)? {
         let Ok(entry) = entry else { continue };
@@ -177,6 +219,8 @@ fn children(root: &Path, depth: usize, expanded: &HashSet<PathBuf>) -> io::Resul
             directory: kind.is_dir(),
             expanded: kind.is_dir() && expanded.contains(&path),
             depth,
+            continuing_ancestors: continuing_ancestors.clone(),
+            last_sibling: false,
             path,
         });
     }
@@ -190,6 +234,10 @@ fn children(root: &Path, depth: usize, expanded: &HashSet<PathBuf>) -> io::Resul
             std::cmp::Reverse(entry.path.clone()),
         )
     });
+    // `pending` is a stack, so the first reversed entry is the last one drawn.
+    if let Some(last) = entries.first_mut() {
+        last.last_sibling = true;
+    }
     Ok(entries)
 }
 

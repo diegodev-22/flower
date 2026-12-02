@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Add folder icons and tree guides to the explorer, plus indentation guides in
+  the editor for clearer code and project structure.
 - Color Git changes in the explorer and show badges for changed files and
   folders, even when the source control panel is hidden.
 - Automatically insert and skip matching delimiters in supported source

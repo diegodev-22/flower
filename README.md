@@ -87,6 +87,10 @@ literal source.
 The bottom bar shows the active file's path or, with no files open, the project
 folder.
 
+The explorer uses folder icons and branch guides to show the project tree.
+Subtle indentation guides in the editor help track nested code blocks, using
+the indentation style visible in the current view.
+
 Drag the divider between the explorer and editor to resize them. For long
 names in the explorer or unwrapped lines in the editor, drag the horizontal
 scrollbar or use `Shift` with the mouse wheel.

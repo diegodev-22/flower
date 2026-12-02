@@ -70,6 +70,92 @@ fn indents_supported_languages_without_starting_a_server() -> io::Result<()> {
 }
 
 #[test]
+fn renders_nested_and_two_space_indentation_guides() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("main.rs");
+    fs::write(
+        &path,
+        "fn main() {\n    if ready {\n        run();\n    }\n}\n",
+    )?;
+    let mut app = App::new(folder.path().to_path_buf());
+    app.open_startup_path(&path);
+    let mut terminal = Terminal::new(TestBackend::new(80, 16)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    let guide = Color::Rgb(79, 85, 95);
+    let buffer = terminal.backend().buffer();
+    assert_eq!(
+        buffer[(screen.editor_text.x + 3, screen.editor_text.y + 1)].symbol(),
+        "│"
+    );
+    assert_eq!(
+        buffer[(screen.editor_text.x + 3, screen.editor_text.y + 1)].fg,
+        guide
+    );
+    assert_eq!(
+        buffer[(screen.editor_text.x + 3, screen.editor_text.y + 2)].symbol(),
+        "│"
+    );
+    assert_eq!(
+        buffer[(screen.editor_text.x + 7, screen.editor_text.y + 2)].symbol(),
+        "│"
+    );
+    assert_ne!(
+        buffer[(screen.editor_text.x + 3, screen.editor_text.y)].symbol(),
+        "│"
+    );
+    assert_ne!(
+        buffer[(screen.editor_text.x + 3, screen.editor_text.y + 4)].symbol(),
+        "│"
+    );
+
+    let path = folder.path().join("nested.js");
+    fs::write(&path, "if (ready) {\n  run();\n    nested();\n}\n")?;
+    app.open_startup_path(&path);
+    let screen = render(&mut terminal, &mut app);
+    let buffer = terminal.backend().buffer();
+    assert_eq!(
+        buffer[(screen.editor_text.x + 1, screen.editor_text.y + 1)].symbol(),
+        "│"
+    );
+    assert_eq!(
+        buffer[(screen.editor_text.x + 1, screen.editor_text.y + 2)].symbol(),
+        "│"
+    );
+    assert_eq!(
+        buffer[(screen.editor_text.x + 3, screen.editor_text.y + 2)].symbol(),
+        "│"
+    );
+    Ok(())
+}
+
+#[test]
+fn keeps_indentation_guides_aligned_on_wrapped_lines() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("wrapped.rs");
+    fs::write(&path, format!("    let value = \"{}\";\n", "a".repeat(100)))?;
+    let mut app = App::new(folder.path().to_path_buf());
+    app.open_startup_path(&path);
+    let mut terminal = Terminal::new(TestBackend::new(50, 14)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    assert!(
+        app.active_tab().expect("file is open").views[0]
+            .viewport
+            .row_count
+            > 1
+    );
+    let buffer = terminal.backend().buffer();
+    assert_eq!(
+        buffer[(screen.editor_text.x + 3, screen.editor_text.y)].symbol(),
+        "│"
+    );
+    assert_eq!(
+        buffer[(screen.editor_text.x + 3, screen.editor_text.y + 1)].symbol(),
+        "│"
+    );
+    Ok(())
+}
+
+#[test]
 fn auto_closes_and_skips_delimiters_in_supported_languages() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
     let mut app = App::new(folder.path().to_path_buf());

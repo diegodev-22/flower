@@ -11,6 +11,8 @@ use std::{
 use crossterm::event::{Event, KeyCode, KeyModifiers};
 use ratatui::{Terminal, backend::TestBackend, style::Color};
 
+use crate::editor::text::display_width;
+
 use super::{App, Screen, Settings, key, render, screen_contains};
 
 #[test]
@@ -129,7 +131,7 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
     let folder = tempfile::tempdir()?;
     let repo = folder.path().join("repo");
     let project = repo.join("workspace");
-    fs::create_dir_all(project.join("config"))?;
+    fs::create_dir_all(project.join("config/deep"))?;
     fs::create_dir(project.join("new folder"))?;
     let git = |args: &[&str]| -> io::Result<()> {
         let output = Command::new("git").current_dir(&repo).args(args).output()?;
@@ -145,6 +147,7 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
     git(&["config", "user.email", "noria-test@example.invalid"])?;
     git(&["config", "commit.gpgsign", "false"])?;
     fs::write(project.join("config/env.ts"), "old\n")?;
+    fs::write(project.join("config/deep/nested.ts"), "nested\n")?;
     fs::write(project.join("clean.ts"), "clean\n")?;
     fs::write(repo.join(".gitignore"), "*.ignored\n")?;
     git(&["add", "--all"])?;
@@ -182,7 +185,11 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
         let area = screen.explorer_rows;
         let y = area.y + (index - explorer.top) as u16;
         let buffer = terminal.backend().buffer();
-        let color = buffer[(area.x + 3 + (explorer.rows[index].depth * 2) as u16, y)].fg;
+        let entry = &explorer.rows[index];
+        let name_column = display_width(&entry.tree_prefix())
+            + entry.folder_icon().map_or(0, display_width)
+            + usize::from(entry.directory);
+        let color = buffer[(area.x + name_column as u16, y)].fg;
         let badge = buffer[(area.right() + 1, y)].symbol().to_owned();
         (color, badge)
     };
@@ -208,6 +215,58 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
         decoration(&app, &screen, &terminal, "env.ts"),
         (amber, "M".to_owned())
     );
+    let explorer = app.explorer.as_ref().expect("workspace is open");
+    let entry_row = |name: &str| {
+        explorer
+            .rows
+            .iter()
+            .position(|entry| entry.path.file_name().is_some_and(|file| file == name))
+            .expect("entry is listed")
+    };
+    let tree_symbol = |index: usize, column: u16| {
+        let y = screen.explorer_rows.y + (index - explorer.top) as u16;
+        terminal.backend().buffer()[(screen.explorer_rows.x + column, y)]
+            .symbol()
+            .to_owned()
+    };
+    let config_row = entry_row("config");
+    assert_eq!(tree_symbol(config_row, 0), "├");
+    assert_eq!(tree_symbol(config_row, 4), "📂");
+    assert_eq!(tree_symbol(config_row, 7), "c");
+    let nested_row = entry_row("env.ts");
+    assert_eq!(tree_symbol(nested_row, 0), "│");
+    assert_eq!(tree_symbol(nested_row, 4), "└");
+    assert_eq!(tree_symbol(nested_row, 8), "e");
+    let deep_row = entry_row("deep");
+    assert_eq!(tree_symbol(deep_row, 0), "│");
+    assert_eq!(tree_symbol(deep_row, 4), "├");
+    assert_eq!(tree_symbol(deep_row, 8), "📁");
+
+    key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
+    let screen = render(&mut terminal, &mut app);
+    key(&mut app, &screen, KeyCode::Right, KeyModifiers::NONE);
+    let screen = render(&mut terminal, &mut app);
+    let explorer = app.explorer.as_ref().expect("workspace is open");
+    let nested_row = explorer
+        .rows
+        .iter()
+        .position(|entry| {
+            entry
+                .path
+                .file_name()
+                .is_some_and(|file| file == "nested.ts")
+        })
+        .expect("nested file is listed");
+    let y = screen.explorer_rows.y + (nested_row - explorer.top) as u16;
+    let tree_symbol = |column: u16| {
+        terminal.backend().buffer()[(screen.explorer_rows.x + column, y)]
+            .symbol()
+            .to_owned()
+    };
+    assert_eq!(tree_symbol(0), "│");
+    assert_eq!(tree_symbol(4), "│");
+    assert_eq!(tree_symbol(8), "└");
+    assert_eq!(tree_symbol(12), "n");
 
     git(&["add", "--all"])?;
     git(&["commit", "-m", "Save changes"])?;
