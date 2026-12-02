@@ -8,6 +8,7 @@ use std::{
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
+    editor::rust_snippets::{self, Snippet},
     i18n::Message,
     lsp::{self, Client, Failure, Request, completion::Suggestion},
 };
@@ -29,6 +30,20 @@ struct Query {
     manual: bool,
 }
 
+pub(crate) enum Choice {
+    Snippet(Snippet),
+    Server(Suggestion),
+}
+
+impl Choice {
+    pub(crate) fn label(&self) -> &str {
+        match self {
+            Self::Snippet(snippet) => snippet.label(),
+            Self::Server(suggestion) => &suggestion.label,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Completion {
     client: Option<Client>,
@@ -36,7 +51,8 @@ pub(super) struct Completion {
     target: Option<Query>,
     queued: Option<Query>,
     automatic_at: Option<Instant>,
-    items: Vec<Suggestion>,
+    visible: Option<Query>,
+    items: Vec<Choice>,
     selected: usize,
 }
 
@@ -67,17 +83,21 @@ impl App {
         }
         completion.queued = None;
         completion.automatic_at = None;
+        completion.visible = None;
         completion.items.clear();
         completion.selected = 0;
     }
 
-    fn request_completion(&mut self, manual: bool) {
+    pub(super) fn request_completion(&mut self, manual: bool) {
         self.completion.automatic_at = None;
         let Some(anchor) = self.completion_anchor() else {
             return;
         };
+        if manual {
+            self.show_snippets(&anchor, true);
+        }
         let Some(root) = lsp::cargo_root(&anchor.path) else {
-            if manual {
+            if manual && self.completion.items.is_empty() {
                 self.status = Some(Message::new("completion-needs-cargo"));
             }
             return;
@@ -101,7 +121,10 @@ impl App {
                 return;
             }
             let root = root.to_owned();
-            self.completion = Completion::default();
+            self.completion.client = None;
+            self.completion.waiting = false;
+            self.completion.target = None;
+            self.completion.queued = None;
             match Client::start(root) {
                 Ok(client) => self.completion.client = Some(client),
                 Err(error) => {
@@ -110,9 +133,7 @@ impl App {
                 }
             }
         }
-        self.completion.items.clear();
-        self.completion.selected = 0;
-        if manual {
+        if manual && self.completion.items.is_empty() {
             self.status = Some(Message::new("completion-waiting"));
         }
         let query = Query { anchor, manual };
@@ -149,15 +170,38 @@ impl App {
             self.completion.target = Some(query);
             self.completion.waiting = true;
         } else {
-            self.completion = Completion::default();
+            self.completion.client = None;
             if query.manual {
                 self.status = Some(Message::new("completion-unavailable"));
             }
         }
     }
 
+    fn show_snippets(&mut self, anchor: &Anchor, manual: bool) {
+        let items: Vec<_> = self
+            .active_tab()
+            .filter(|_| self.active_is_rust())
+            .map(|tab| {
+                rust_snippets::matching(&tab.document.buffer, manual)
+                    .map(Choice::Snippet)
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.completion.visible = (!items.is_empty()).then(|| Query {
+            anchor: anchor.clone(),
+            manual,
+        });
+        self.completion.items = items;
+        self.completion.selected = 0;
+    }
+
     /// Debounces member and path completions after the user has started the server.
     pub(super) fn schedule_completion(&mut self) {
+        if self.active_is_rust()
+            && let Some(anchor) = self.completion_anchor()
+        {
+            self.show_snippets(&anchor, false);
+        }
         let Some(client) = &self.completion.client else {
             return;
         };
@@ -229,14 +273,17 @@ impl App {
             return false;
         };
         let notice = match reply {
-            Ok(items) if items.is_empty() => Some(Message::new("completion-empty")),
+            Ok(items) if items.is_empty() && self.completion.items.is_empty() => {
+                Some(Message::new("completion-empty"))
+            }
             Ok(items) => {
-                self.completion.items = items;
-                self.completion.selected = 0;
+                self.completion
+                    .items
+                    .extend(items.into_iter().map(Choice::Server));
                 if target.manual {
                     self.status = None;
                 }
-                self.completion.target = Some(target);
+                self.completion.visible = Some(target);
                 return true;
             }
             Err(Failure::Missing) => Some(Message::new("completion-unavailable")),
@@ -252,11 +299,11 @@ impl App {
     }
 
     /// Returns the visible choices only if their document and caret still match.
-    pub(crate) fn completion_choices(&self) -> Option<(&[Suggestion], usize)> {
+    pub(crate) fn completion_choices(&self) -> Option<(&[Choice], usize)> {
         let completion = &self.completion;
         (!completion.items.is_empty()
             && completion
-                .target
+                .visible
                 .as_ref()
                 .is_some_and(|query| self.completion_anchor().as_ref() == Some(&query.anchor)))
         .then_some((&completion.items, completion.selected))
@@ -277,14 +324,28 @@ impl App {
                 KeyCode::Down => {
                     completion.selected = (completion.selected + 1).min(completion.items.len() - 1);
                 }
+                KeyCode::Enter
+                    if completion
+                        .visible
+                        .as_ref()
+                        .is_some_and(|query| !query.manual) =>
+                {
+                    self.dismiss_completion();
+                    return false;
+                }
                 KeyCode::Enter | KeyCode::Tab => {
                     let suggestion = completion.items.swap_remove(completion.selected);
                     self.dismiss_completion();
                     let slot = self.editor_view_slot(self.editor_side);
-                    if let Some(tab) = self.active_tab_mut()
-                        && suggestion.apply(&mut tab.document.buffer)
-                    {
-                        tab.views[slot].reveal_cursor = true;
+                    if let Some(tab) = self.active_tab_mut() {
+                        let buffer = &mut tab.document.buffer;
+                        let applied = match suggestion {
+                            Choice::Snippet(snippet) => snippet.apply(buffer),
+                            Choice::Server(suggestion) => suggestion.apply(buffer),
+                        };
+                        if applied {
+                            tab.views[slot].reveal_cursor = true;
+                        }
                     }
                 }
                 KeyCode::Esc => self.dismiss_completion(),

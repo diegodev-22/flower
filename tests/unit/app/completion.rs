@@ -1,4 +1,4 @@
-//! Exercises Rust completion through editor events with a real language server.
+//! Exercises local templates and Rust completion through editor input.
 
 use std::{
     fs, io, thread,
@@ -8,7 +8,52 @@ use std::{
 use crossterm::event::{Event, KeyCode, KeyModifiers};
 use ratatui::{Terminal, backend::TestBackend};
 
-use super::{App, key, render, screen_contains};
+use super::{App, click, key, render, screen_contains};
+
+#[test]
+fn offers_templates_from_the_toolbar_and_while_typing_without_cargo() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let file = folder.path().join("standalone.rs");
+    fs::write(&file, "fn demo() {\r\n    \r\n}")?;
+    let mut app = App::new(folder.path().to_path_buf());
+    app.open_startup_path(&file);
+    let mut terminal = Terminal::new(TestBackend::new(100, 25)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "Suggest"));
+    key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::End, KeyModifiers::NONE);
+    click(&mut app, &screen, screen.rust_completion_button);
+    let choices = app.completion_choices().expect("local templates").0;
+    assert_eq!(choices.len(), 3);
+    assert!(
+        choices
+            .iter()
+            .any(|item| item.label().starts_with("const "))
+    );
+    assert!(!app.completion_busy());
+    key(&mut app, &screen, KeyCode::Esc, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Char('f'), KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Char('o'), KeyModifiers::NONE);
+    let screen = render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "for item in iterable"));
+    key(&mut app, &screen, KeyCode::Tab, KeyModifiers::NONE);
+    let buffer = &app.active_tab().expect("open Rust file").document.buffer;
+    assert_eq!(buffer.selected_text(), Some("item"));
+    assert_eq!(
+        buffer.as_str(),
+        "fn demo() {\r\n    for item in iterable {\r\n        \r\n    }\r\n}"
+    );
+    key(&mut app, &screen, KeyCode::Char('z'), KeyModifiers::CONTROL);
+    let buffer = &app.active_tab().expect("open Rust file").document.buffer;
+    assert_eq!(buffer.as_str(), "fn demo() {\r\n    fo\r\n}");
+    key(&mut app, &screen, KeyCode::Char('r'), KeyModifiers::NONE);
+    let screen = render(&mut terminal, &mut app);
+    assert!(app.completion_choices().is_some());
+    key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
+    let buffer = &app.active_tab().expect("open Rust file").document.buffer;
+    assert_eq!(buffer.as_str(), "fn demo() {\r\n    for\r\n    \r\n}");
+    Ok(())
+}
 
 #[test]
 #[ignore = "requires rust-analyzer and rust-src on the local Rust toolchain"]
@@ -36,7 +81,7 @@ fn completes_unsaved_rust_text_with_the_local_server() -> io::Result<()> {
     let screen = render(&mut terminal, &mut app);
     assert!(
         app.completion_choices()
-            .is_some_and(|(items, _)| { items.iter().any(|item| item.label == "result_value") }),
+            .is_some_and(|(items, _)| { items.iter().any(|item| item.label() == "result_value") }),
         "rust-analyzer completion was not displayed: {:?}",
         app.status
             .as_ref()
@@ -73,9 +118,9 @@ fn completes_unsaved_rust_text_with_the_local_server() -> io::Result<()> {
     let screen = render(&mut terminal, &mut app);
     assert!(
         app.completion_choices()
-            .is_some_and(|(items, _)| { items.iter().any(|item| item.label == "next_value") })
+            .is_some_and(|(items, _)| { items.iter().any(|item| item.label() == "next_value") })
     );
-    key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Tab, KeyModifiers::NONE);
     assert!(
         app.active_tab()
             .expect("Rust file open")

@@ -70,6 +70,7 @@ pub(crate) struct Screen {
     pub(crate) editor_horizontal: ScrollTarget,
     pub(crate) editor_left_limit: usize,
     pub(crate) editor_split_button: Rect,
+    pub(crate) rust_completion_button: Rect,
     pub(crate) markdown_preview_button: Rect,
     pub(crate) markdown_side_button: Rect,
     pub(crate) editor_split_divider: Rect,
@@ -629,6 +630,19 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
             );
         }
     }
+    if app.active_is_rust() {
+        let title = format!(" {} ", language.text("editor-suggest"));
+        let width = display_width(&title) as u16;
+        let (title, width) = if tab_area.width >= width + tabs::MIN_TAB_WIDTH {
+            (title.as_str(), width)
+        } else {
+            (" F4 ", 4)
+        };
+        if tab_area.width >= width + tabs::MIN_TAB_WIDTH {
+            screen.rust_completion_button =
+                editor_toolbar_button(frame, &mut tab_area, app.pointer, title, width);
+        }
+    }
     tabs::draw(frame, app, tab_area, screen);
 
     if inner.height <= 1 || inner.width == 0 {
@@ -913,7 +927,7 @@ fn draw_completion(frame: &mut Frame<'_>, app: &App, screen: &Screen) {
         label(
             frame,
             row(area, offset as u16),
-            &format!(" {}", item.label),
+            &format!(" {}", item.label()),
             colors,
         );
     }

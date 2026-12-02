@@ -126,6 +126,10 @@ While editing Rust, `Enter` preserves indentation and indents a new line
 after an opening brace. `Tab` inserts four spaces on space-indented lines
 when a completion is not selected.
 
+Type `if`, `for`, or `const` and press `Tab` to insert the offered template.
+Noria selects the first placeholder for editing. These templates work even in
+a standalone Rust file without Cargo or rust-analyzer.
+
 Install the local language server and standard library sources for the Rust
 toolchain used by your Cargo project:
 
@@ -133,8 +137,10 @@ toolchain used by your Cargo project:
 rustup component add rust-analyzer rust-src
 ```
 
-Open a `.rs` file in a Cargo project and press `Ctrl+Space` or `F4`. Use `↑` and `↓`
-to select a suggestion, `Tab` or `Enter` to insert it, and `Esc` to cancel.
+Open a `.rs` file in a Cargo project and click **Suggest**, or press
+`Ctrl+Space` or `F4`. Use `↑` and `↓` to select a suggestion, `Tab` to insert
+it, and `Esc` to cancel. `Enter` accepts manually requested suggestions;
+while automatic suggestions are visible, it still inserts a new line.
 Suggestions use the current unsaved buffer. The first request starts
 rust-analyzer and may take longer while it loads the project. After that,
 typing `.` or `::` shows contextual suggestions in the same project after a

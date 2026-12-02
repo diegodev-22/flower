@@ -36,6 +36,7 @@ impl App {
                             .tab_at(point)
                             .map(|tab| (tab.index, tab.close.contains(point))),
                         screen.editor_split_button.contains(point),
+                        screen.rust_completion_button.contains(point),
                         screen.markdown_preview_button.contains(point),
                         screen.markdown_side_button.contains(point),
                     )
@@ -821,6 +822,9 @@ impl App {
             {
                 self.git_action(action);
             }
+        } else if screen.rust_completion_button.contains(point) {
+            self.focus = Focus::Editor;
+            self.request_completion(true);
         } else if screen.editor_split_button.contains(point) {
             self.toggle_editor_split();
         } else if screen.markdown_preview_button.contains(point) {

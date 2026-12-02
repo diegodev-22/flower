@@ -528,6 +528,20 @@ impl TextBuffer {
         caret: usize,
         typed: bool,
     ) {
+        self.replace_with_selection(range, replacement, caret, None, typed);
+    }
+
+    /// Replaces a byte range and records a new selection for undo and redo.
+    ///
+    /// The anchor, when present, must be a grapheme boundary within the replacement.
+    pub(super) fn replace_with_selection(
+        &mut self,
+        range: Range<usize>,
+        replacement: &str,
+        caret: usize,
+        anchor: Option<usize>,
+        typed: bool,
+    ) {
         let before_selection = (self.cursor_byte, self.anchor_byte);
         let before = self.text[range.clone()].to_owned();
         let start = range.start;
@@ -538,17 +552,23 @@ impl TextBuffer {
             self.cursor_byte = self.next_boundary().unwrap_or(self.text.len());
         }
         self.preferred_column = None;
-        self.anchor_byte = None;
+        self.anchor_byte = anchor;
         self.history.record(
             Edit {
                 start,
                 before,
                 after: replacement.to_owned(),
                 before_selection,
-                after_selection: (self.cursor_byte, None),
+                after_selection: (self.cursor_byte, anchor),
             },
             typed,
         );
+    }
+
+    /// Returns the logical line's leading spaces and tabs.
+    pub(super) fn current_indent(&self) -> &str {
+        let (_, line) = self.line(self.row_at(self.cursor_byte));
+        leading_indent(line)
     }
 
     /// Applies a byte replacement and updates only affected line starts.
@@ -590,7 +610,7 @@ fn leading_indent(line: &str) -> &str {
     &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
 }
 
-fn rust_indent(indent: &str) -> &'static str {
+pub(super) fn rust_indent(indent: &str) -> &'static str {
     if indent.ends_with('\t') { "\t" } else { "    " }
 }
 

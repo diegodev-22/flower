@@ -4,6 +4,7 @@
 //! each document remembers which line ending to insert when typing.
 
 mod history;
+pub(crate) mod rust_snippets;
 pub(crate) mod syntax;
 pub(crate) mod text;
 pub(crate) mod viewport;

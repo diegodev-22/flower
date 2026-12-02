@@ -11,6 +11,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Preserve indentation on Enter, indent Rust blocks automatically, and use
   four spaces for Rust indentation unless the line uses tabs.
+- Offer local Rust templates for `if`, `for`, and `const`, and add a Suggest
+  action to the Rust editor toolbar.
 - Request context-aware Rust completions in Cargo projects with `Ctrl+Space` or `F4`
   using a locally installed rust-analyzer.
 - After the first Rust completion request, show suggestions automatically
