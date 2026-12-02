@@ -62,6 +62,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   browser actions for repositories and pull requests.
 - Drag the Git panel's scrollbar or click its track to navigate changes and
   commit history when the list is longer than the panel.
+- Drag the scrollbar or click its track to browse each integrated terminal's
+  output history, including in split sessions.
 
 ### Changed
 

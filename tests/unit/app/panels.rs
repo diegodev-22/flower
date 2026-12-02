@@ -228,7 +228,7 @@ fn aligns_terminal_controls_and_resizes_compact_split_sessions() -> std::io::Res
         terminal.backend().buffer()[(divider.x, divider.y)].symbol(),
         "↔"
     );
-    let first_grid = screen.console_grids[0].1;
+    let first_grid = screen.console_grids[0].area;
     let target = Position::new(first_grid.x + 12, divider.y);
     mouse(
         &mut app,
@@ -250,7 +250,104 @@ fn aligns_terminal_controls_and_resizes_compact_split_sessions() -> std::io::Res
     );
     assert_eq!(app.consoles.split_width, Some(12));
     let resized = render(&mut terminal, &mut app);
-    assert_eq!(resized.console_grids[0].1.width, 12);
+    assert_eq!(resized.console_grids[0].area.width, 12);
+    Ok(())
+}
+
+#[test]
+fn scrolls_each_terminal_history_with_its_own_scrollbar() -> std::io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut app = App::new(root.path().to_path_buf());
+    let command: (&str, &[&str]) = if cfg!(windows) {
+        (
+            "powershell.exe",
+            &[
+                "-NoProfile",
+                "-Command",
+                "1..120 | ForEach-Object { Write-Output \"Line $_\" }; Write-Output 'NORIA-END'",
+            ],
+        )
+    } else {
+        (
+            "sh",
+            &[
+                "-c",
+                "i=1; while [ \"$i\" -le 120 ]; do echo \"Line $i\"; i=$((i+1)); done; echo NORIA-END",
+            ],
+        )
+    };
+    app.launch_console(false, Some(command));
+    app.launch_console(true, Some(command));
+    assert_eq!(app.consoles.sessions.len(), 2);
+    let mut terminal = Terminal::new(TestBackend::new(100, 40)).expect("test backend initializes");
+    render(&mut terminal, &mut app);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        app.consoles.drain();
+        if app
+            .consoles
+            .sessions
+            .iter()
+            .all(|session| session.console.screen().contents().contains("NORIA-END"))
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "terminal history did not arrive");
+        thread::sleep(Duration::from_millis(10));
+    }
+
+    let screen = render(&mut terminal, &mut app);
+    let left = &screen.console_grids[0];
+    let right = &screen.console_grids[1];
+    for grid in [left, right] {
+        assert_eq!(grid.scroll.track.right(), grid.area.right());
+        assert_eq!(grid.scroll.track.height, grid.area.height);
+        assert_eq!(grid.scroll.thumb.bottom(), grid.scroll.track.bottom());
+    }
+
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Down(MouseButton::Left),
+        left.scroll.thumb.as_position(),
+    );
+    let oldest = Position::new(right.scroll.track.x, left.scroll.track.y);
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Drag(MouseButton::Left),
+        oldest,
+    );
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Up(MouseButton::Left),
+        oldest,
+    );
+    let left_terminal = app.consoles.sessions[0].console.screen();
+    assert!(left_terminal.scrollback_len() > 0);
+    assert_eq!(left_terminal.scrollback(), left_terminal.scrollback_len());
+    assert_eq!(app.consoles.sessions[1].console.screen().scrollback(), 0);
+    assert_eq!(app.consoles.active, 1);
+
+    let scrolled = render(&mut terminal, &mut app);
+    let left_bar = scrolled.console_grids[0].scroll;
+    assert_eq!(left_bar.thumb.y, left_bar.track.y);
+    click(
+        &mut app,
+        &scrolled,
+        Rect::new(left_bar.track.x, left_bar.track.bottom() - 1, 1, 1),
+    );
+    assert_eq!(app.consoles.sessions[0].console.screen().scrollback(), 0);
+    let live = render(&mut terminal, &mut app);
+    mouse(
+        &mut app,
+        &live,
+        MouseEventKind::ScrollUp,
+        live.console_grids[1].scroll.track.as_position(),
+    );
+    assert_eq!(app.consoles.sessions[0].console.screen().scrollback(), 0);
+    assert_eq!(app.consoles.sessions[1].console.screen().scrollback(), 3);
     Ok(())
 }
 

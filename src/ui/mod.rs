@@ -88,7 +88,7 @@ pub(crate) struct Screen {
     pub(crate) console_split_divider: Rect,
     pub(crate) console_list_divider: Rect,
     pub(crate) console_buttons: Vec<(ConsoleAction, Rect)>,
-    pub(crate) console_grids: Vec<(usize, Rect)>,
+    pub(crate) console_grids: Vec<ConsoleGridTarget>,
     pub(crate) console_list: Rect,
     pub(crate) git_panel: Rect,
     pub(crate) git_divider: Rect,
@@ -111,6 +111,13 @@ pub(crate) struct TabTarget {
     pub(crate) index: usize,
     pub(crate) area: Rect,
     pub(crate) close: Rect,
+}
+
+/// The bounds and scrollbar of one rendered terminal session.
+pub(crate) struct ConsoleGridTarget {
+    pub(crate) index: usize,
+    pub(crate) area: Rect,
+    pub(crate) scroll: ScrollTarget,
 }
 
 /// The hit targets and scroll ranges for one visible editor group.
@@ -147,6 +154,12 @@ impl Screen {
 
     pub(crate) fn tab_at(&self, point: Position) -> Option<&TabTarget> {
         self.tabs.iter().find(|tab| tab.area.contains(point))
+    }
+
+    pub(crate) fn console_at(&self, point: Position) -> Option<&ConsoleGridTarget> {
+        self.console_grids
+            .iter()
+            .find(|grid| grid.area.contains(point))
     }
 
     pub(crate) fn panel_divider_at(&self, point: Position) -> Option<(Panel, u16)> {

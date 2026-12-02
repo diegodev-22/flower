@@ -155,6 +155,12 @@ impl Console {
         screen.set_scrollback(screen.scrollback().saturating_add_signed(rows));
     }
 
+    /// Scrolls to a row counted from the oldest retained output.
+    pub(crate) fn scroll_to(&mut self, row: usize) {
+        let screen = self.parser.screen_mut();
+        screen.set_scrollback(screen.scrollback_len().saturating_sub(row));
+    }
+
     /// Encodes a key for the child, using its current cursor-key mode.
     ///
     /// # Errors

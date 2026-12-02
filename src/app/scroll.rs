@@ -17,6 +17,7 @@ const SCROLL_LINES: isize = 3;
 pub(super) enum Pane {
     Explorer,
     Editor(EditorSide),
+    Console(usize),
     Git,
     Shortcuts,
 }
@@ -32,8 +33,13 @@ impl Pane {
             (Self::Editor(side), Axis::Horizontal) => screen
                 .editor_view(side)
                 .map_or(ScrollTarget::default(), |view| view.horizontal),
+            (Self::Console(index), Axis::Vertical) => screen
+                .console_grids
+                .iter()
+                .find(|grid| grid.index == index)
+                .map_or_else(ScrollTarget::default, |grid| grid.scroll),
             (Self::Git, Axis::Vertical) => screen.git_scroll,
-            (Self::Git, Axis::Horizontal) => ScrollTarget::default(),
+            (Self::Console(_) | Self::Git, Axis::Horizontal) => ScrollTarget::default(),
             (Self::Shortcuts, _) => screen.shortcut_scroll,
         }
     }
@@ -210,11 +216,10 @@ impl App {
                     }
                 }
                 Some(ScrollDrag::ConsoleSplit { .. }) => {
-                    let (Some((_, left)), Some((_, right))) =
-                        (screen.console_grids.first(), screen.console_grids.get(1))
-                    else {
+                    let [left, right] = screen.console_grids.as_slice() else {
                         return false;
                     };
+                    let (left, right) = (left.area, right.area);
                     let total_width = left.width.saturating_add(right.width).saturating_add(1);
                     let maximum = total_width.saturating_sub(1 + MIN_CONSOLE_GRID_WIDTH);
                     if maximum >= MIN_CONSOLE_GRID_WIDTH {
@@ -300,6 +305,9 @@ impl App {
     fn scroll_pane_at(&self, point: Position, screen: &Screen) -> Option<Pane> {
         match self.overlay {
             Overlay::None if screen.git_panel.contains(point) => Some(Pane::Git),
+            Overlay::None if screen.terminal_panel.contains(point) => screen
+                .console_at(point)
+                .map(|grid| Pane::Console(grid.index)),
             Overlay::None if screen.explorer.contains(point) => Some(Pane::Explorer),
             Overlay::None if screen.editor.contains(point) => screen
                 .editor_view_at(point)
@@ -323,9 +331,14 @@ impl App {
             self.scroll_drag = None;
             return;
         }
-        self.scroll_view(pane, bar.axis, screen, |_| {
-            bar.origin_at(point, offset.min(bar.axis.extent(bar.thumb) - 1))
-        });
+        let origin = bar.origin_at(point, offset.min(bar.axis.extent(bar.thumb) - 1));
+        if let Pane::Console(index) = pane {
+            if let Some(session) = self.consoles.sessions.get_mut(index) {
+                session.console.scroll_to(origin);
+            }
+        } else {
+            self.scroll_view(pane, bar.axis, screen, |_| origin);
+        }
     }
 
     /// Moves the viewport without moving the selected file or the editor caret.
