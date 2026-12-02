@@ -1,6 +1,9 @@
 //! Coordinates Rust completion requests and guards against stale editor edits.
 
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -11,6 +14,8 @@ use crate::{
 
 use super::{App, EditorSide, Focus, Overlay};
 
+const COMPLETION_IDLE: Duration = Duration::from_millis(180);
+
 #[derive(Clone, PartialEq, Eq)]
 struct Anchor {
     path: PathBuf,
@@ -19,12 +24,18 @@ struct Anchor {
     side: EditorSide,
 }
 
+struct Query {
+    anchor: Anchor,
+    manual: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Completion {
     client: Option<Client>,
     waiting: bool,
-    target: Option<Anchor>,
-    queued: Option<Anchor>,
+    target: Option<Query>,
+    queued: Option<Query>,
+    automatic_at: Option<Instant>,
     items: Vec<Suggestion>,
     selected: usize,
 }
@@ -49,27 +60,35 @@ impl App {
 
     pub(super) fn dismiss_completion(&mut self) {
         let completion = &mut self.completion;
-        if completion.target.take().is_some() && completion.waiting {
+        let manual = completion.target.take().is_some_and(|query| query.manual)
+            || completion.queued.as_ref().is_some_and(|query| query.manual);
+        if manual && completion.waiting {
             self.status = None;
         }
         completion.queued = None;
+        completion.automatic_at = None;
         completion.items.clear();
         completion.selected = 0;
     }
 
-    fn request_completion(&mut self) {
+    fn request_completion(&mut self, manual: bool) {
+        self.completion.automatic_at = None;
         let Some(anchor) = self.completion_anchor() else {
             return;
         };
-        let Some(root) = lsp::cargo_root(&anchor.path).map(ToOwned::to_owned) else {
-            self.status = Some(Message::new("completion-needs-cargo"));
+        let Some(root) = lsp::cargo_root(&anchor.path) else {
+            if manual {
+                self.status = Some(Message::new("completion-needs-cargo"));
+            }
             return;
         };
         let Some(tab) = self.active_tab() else {
             return;
         };
         if tab.document.buffer.as_str().len() > lsp::MAX_DOCUMENT_BYTES {
-            self.status = Some(Message::new("completion-file-too-large"));
+            if manual {
+                self.status = Some(Message::new("completion-file-too-large"));
+            }
             return;
         }
         if self
@@ -78,6 +97,10 @@ impl App {
             .as_ref()
             .is_none_or(|client| client.root != root)
         {
+            if !manual {
+                return;
+            }
+            let root = root.to_owned();
             self.completion = Completion::default();
             match Client::start(root) {
                 Ok(client) => self.completion.client = Some(client),
@@ -89,17 +112,21 @@ impl App {
         }
         self.completion.items.clear();
         self.completion.selected = 0;
-        self.status = Some(Message::new("completion-waiting"));
+        if manual {
+            self.status = Some(Message::new("completion-waiting"));
+        }
+        let query = Query { anchor, manual };
         if self.completion.waiting {
-            if self.completion.target.as_ref() != Some(&anchor) {
-                self.completion.queued = Some(anchor);
+            match &mut self.completion.target {
+                Some(pending) if pending.anchor == query.anchor => pending.manual |= manual,
+                _ => self.completion.queued = Some(query),
             }
         } else {
-            self.submit_completion(anchor);
+            self.submit_completion(query);
         }
     }
 
-    fn submit_completion(&mut self, anchor: Anchor) {
+    fn submit_completion(&mut self, query: Query) {
         let Some(client) = &self.completion.client else {
             return;
         };
@@ -113,18 +140,50 @@ impl App {
         };
         let text = buffer.as_str();
         let request = Request {
-            path: anchor.path.clone(),
-            position: lsp::completion::position(row, &text[start..anchor.caret]),
+            path: query.anchor.path.clone(),
+            position: lsp::completion::position(row, &text[start..query.anchor.caret]),
             text: text.to_owned(),
-            caret: anchor.caret,
+            caret: query.anchor.caret,
         };
         if client.request(request) {
-            self.completion.target = Some(anchor);
+            self.completion.target = Some(query);
             self.completion.waiting = true;
         } else {
             self.completion = Completion::default();
-            self.status = Some(Message::new("completion-unavailable"));
+            if query.manual {
+                self.status = Some(Message::new("completion-unavailable"));
+            }
         }
+    }
+
+    /// Debounces member and path completions after the user has started the server.
+    pub(super) fn schedule_completion(&mut self) {
+        let Some(client) = &self.completion.client else {
+            return;
+        };
+        let Some(tab) = self.active_tab() else {
+            return;
+        };
+        let path = &tab.document.path;
+        let buffer = &tab.document.buffer;
+        if !path.starts_with(&client.root)
+            || !path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("rs"))
+            || buffer.as_str().len() > lsp::MAX_DOCUMENT_BYTES
+        {
+            return;
+        }
+        let before = buffer.as_str()[..buffer.cursor_byte()]
+            .trim_end_matches(|character: char| character.is_alphanumeric() || character == '_');
+        if before.ends_with('.') || before.ends_with("::") {
+            self.completion.automatic_at = Some(Instant::now() + COMPLETION_IDLE);
+        }
+    }
+
+    /// Returns the pending auto-completion deadline for the terminal event loop.
+    pub(crate) fn completion_deadline(&self) -> Option<Instant> {
+        self.completion.automatic_at
     }
 
     /// Keeps the event loop polling while a completion request is outstanding.
@@ -134,6 +193,12 @@ impl App {
 
     /// Reads suggestions without blocking and ignores results for an old caret.
     pub(crate) fn poll_completion(&mut self) -> bool {
+        if self
+            .completion_deadline()
+            .is_some_and(|deadline| Instant::now() >= deadline)
+        {
+            self.request_completion(false);
+        }
         if !self.completion.waiting {
             return false;
         }
@@ -142,29 +207,37 @@ impl App {
         };
         self.completion.waiting = false;
         let current = self.completion_anchor();
-        let target = self.completion.target.take();
+        let target = self
+            .completion
+            .target
+            .take()
+            .filter(|target| Some(&target.anchor) == current.as_ref());
         let queued = self
             .completion
             .queued
             .take()
-            .filter(|queued| Some(queued) == current.as_ref());
+            .filter(|queued| Some(&queued.anchor) == current.as_ref());
         let connection_failed = matches!(reply, Err(Failure::Missing | Failure::Connection(_)));
         if connection_failed {
             self.completion.client = None;
-        } else if let Some(queued) = queued.as_ref() {
-            self.submit_completion(queued.clone());
-            return true;
+        } else if let Some(queued) = queued {
+            let manual = queued.manual;
+            self.submit_completion(queued);
+            return manual;
         }
-        if current.is_none() || (current != target && queued.is_none()) {
+        let Some(target) = target.or(queued) else {
             return false;
-        }
-        self.status = match reply {
+        };
+        let notice = match reply {
             Ok(items) if items.is_empty() => Some(Message::new("completion-empty")),
             Ok(items) => {
                 self.completion.items = items;
                 self.completion.selected = 0;
-                self.completion.target = target;
-                None
+                if target.manual {
+                    self.status = None;
+                }
+                self.completion.target = Some(target);
+                return true;
             }
             Err(Failure::Missing) => Some(Message::new("completion-unavailable")),
             Err(Failure::Request(error)) => Some(Message::error("completion-error", error)),
@@ -172,23 +245,29 @@ impl App {
                 Some(Message::error("completion-connection-error", error))
             }
         };
-        true
+        if target.manual {
+            self.status = notice;
+        }
+        target.manual
     }
 
     /// Returns the visible choices only if their document and caret still match.
     pub(crate) fn completion_choices(&self) -> Option<(&[Suggestion], usize)> {
         let completion = &self.completion;
-        (!completion.items.is_empty() && completion.target == self.completion_anchor())
-            .then_some((&completion.items, completion.selected))
+        (!completion.items.is_empty()
+            && completion
+                .target
+                .as_ref()
+                .is_some_and(|query| self.completion_anchor().as_ref() == Some(&query.anchor)))
+        .then_some((&completion.items, completion.selected))
     }
 
     pub(super) fn completion_key(&mut self, key: KeyEvent) -> bool {
-        if self.focus == Focus::Editor
-            && matches!(self.overlay, Overlay::None)
-            && matches!(key.code, KeyCode::Char(' ' | '@') | KeyCode::Null)
-            && (key.modifiers == KeyModifiers::CONTROL || key.code == KeyCode::Null)
-        {
-            self.request_completion();
+        let invoke = matches!(key.code, KeyCode::Char(' ' | '@'))
+            && key.modifiers == KeyModifiers::CONTROL
+            || matches!(key.code, KeyCode::F(4) | KeyCode::Null) && key.modifiers.is_empty();
+        if self.focus == Focus::Editor && matches!(self.overlay, Overlay::None) && invoke {
+            self.request_completion(true);
             return true;
         }
         if self.completion_choices().is_some() && key.modifiers.is_empty() {

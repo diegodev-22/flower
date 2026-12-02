@@ -32,12 +32,7 @@ fn completes_unsaved_rust_text_with_the_local_server() -> io::Result<()> {
         &screen,
     );
     key(&mut app, &screen, KeyCode::Char(' '), KeyModifiers::CONTROL);
-    let deadline = Instant::now() + Duration::from_secs(35);
-    while app.completion_busy() {
-        app.poll_completion();
-        assert!(Instant::now() < deadline, "rust-analyzer did not respond");
-        thread::sleep(Duration::from_millis(10));
-    }
+    wait_for_completion(&mut app);
     let screen = render(&mut terminal, &mut app);
     assert!(
         app.completion_choices()
@@ -57,9 +52,50 @@ fn completes_unsaved_rust_text_with_the_local_server() -> io::Result<()> {
             .as_str()
             .ends_with("sample.result_value")
     );
+
+    app.handle(
+        Event::Paste(
+            ";\n}\nstruct Other { next_value: u64 }\nfn other(value: Other) { let _ = value"
+                .to_owned(),
+        ),
+        &screen,
+    );
+    key(&mut app, &screen, KeyCode::Char('.'), KeyModifiers::NONE);
+    assert!(app.completion_deadline().is_some());
+    key(&mut app, &screen, KeyCode::Left, KeyModifiers::NONE);
+    assert!(
+        app.completion_deadline().is_none(),
+        "moving the caret cancels the request"
+    );
+    key(&mut app, &screen, KeyCode::Right, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Char('n'), KeyModifiers::NONE);
+    wait_for_completion(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    assert!(
+        app.completion_choices()
+            .is_some_and(|(items, _)| { items.iter().any(|item| item.label == "next_value") })
+    );
+    key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(
+        app.active_tab()
+            .expect("Rust file open")
+            .document
+            .buffer
+            .as_str()
+            .ends_with("value.next_value")
+    );
     assert_eq!(
         fs::read_to_string(file)?,
         "struct Sample { result_value: u32 }\n"
     );
     Ok(())
+}
+
+fn wait_for_completion(app: &mut App) {
+    let deadline = Instant::now() + Duration::from_secs(35);
+    while app.completion_busy() || app.completion_deadline().is_some() {
+        app.poll_completion();
+        assert!(Instant::now() < deadline, "rust-analyzer did not respond");
+        thread::sleep(Duration::from_millis(10));
+    }
 }

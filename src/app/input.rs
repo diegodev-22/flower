@@ -350,8 +350,14 @@ impl App {
             view.reveal_cursor = true;
             return;
         }
+        let revision = tab.document.buffer.revision();
         edit_text(&mut tab.document.buffer, key, Some(page));
         view.reveal_cursor = true;
+        if tab.document.buffer.revision() != revision
+            && matches!(key.code, KeyCode::Char(_) | KeyCode::Backspace)
+        {
+            self.schedule_completion();
+        }
     }
 
     fn explorer_key(&mut self, code: KeyCode, screen: &Screen) {
@@ -536,8 +542,17 @@ impl App {
     fn mouse(&mut self, mouse: MouseEvent, screen: &Screen) {
         let point = Position::new(mouse.column, mouse.row);
         let previous = self.pointer.replace(point);
-        if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
+        if matches!(
+            mouse.kind,
+            MouseEventKind::Down(_)
+                | MouseEventKind::ScrollUp
+                | MouseEventKind::ScrollDown
+                | MouseEventKind::ScrollLeft
+                | MouseEventKind::ScrollRight
+        ) {
             self.dismiss_completion();
+        }
+        if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
             self.selecting_text = false;
         }
         if self.selecting_text {

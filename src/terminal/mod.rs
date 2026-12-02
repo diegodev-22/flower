@@ -90,6 +90,7 @@ fn drive(app: &mut App, stdout: Stdout, session: &mut Session) -> io::Result<()>
             app.syntax_busy().then(|| now + SYNTAX_POLL_INTERVAL),
             (!edits_ready).then_some(edit_idle_until),
             selection_scroll,
+            app.completion_deadline(),
             (!app.consoles.sessions.is_empty() || app.git.needs_poll() || app.completion_busy())
                 .then(|| now + PANEL_POLL_INTERVAL),
         ]
