@@ -28,6 +28,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   using a locally installed rust-analyzer.
 - Show Rust completions automatically for identifier prefixes and after `.` or
   `::` in Cargo projects, without requiring a first manual request.
+- Browse for files and folders in native dialogs, while keeping manual path
+  entry available.
 
 - A workbench for Windows Terminal with a black theme, a project explorer,
   a tabbed editor, and a File menu.

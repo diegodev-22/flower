@@ -12,6 +12,8 @@ mod general;
 mod markdown;
 #[path = "app/panels.rs"]
 mod panels;
+#[path = "app/path_dialog.rs"]
+mod path_dialog;
 #[path = "app/scroll.rs"]
 mod scroll;
 #[path = "app/tabs.rs"]

@@ -49,6 +49,7 @@ open another from the File menu.
 | --- | --- |
 | `F10` | Open the menu bar. Use `Left` / `Right` to switch menus, `Up` / `Down` to select an item, and `Enter` to open it. |
 | `Ctrl+O` / `Ctrl+Shift+O` | Open a file / folder. Enter an absolute path or a path relative to the workspace (or launch directory). |
+| `Ctrl+B` in the path dialog | Browse for a file or folder using the native picker. |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save the active file / all modified files. |
 | `Ctrl+W` / `Ctrl+Shift+F4` | Close the active tab / all tabs. Confirm first if the tabs being closed have unsaved changes. |
 | `F6` | Cycle focus through the explorer, editor, and any open panels. |

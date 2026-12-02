@@ -235,6 +235,13 @@ impl App {
                 }
                 .min(last);
             }
+            Overlay::OpenPath {
+                browse_requested, ..
+            } if matches!(key.code, KeyCode::Char('b' | 'B'))
+                && key.modifiers == KeyModifiers::CONTROL =>
+            {
+                *browse_requested = true;
+            }
             Overlay::OpenPath { input, .. } => match key.code {
                 KeyCode::Enter if key.modifiers.is_empty() => self.submit_path(),
                 _ => edit_text(input, key, None),
@@ -760,9 +767,16 @@ impl App {
                 }
                 return;
             }
-            Overlay::OpenPath { input, left, .. } => {
+            Overlay::OpenPath {
+                input,
+                left,
+                browse_requested,
+                ..
+            } => {
                 if screen.accept.contains(point) {
                     self.submit_path();
+                } else if screen.browse.contains(point) {
+                    *browse_requested = true;
                 } else if screen.cancel.contains(point) {
                     self.overlay = Overlay::None;
                 } else if screen.path_input.contains(point) {

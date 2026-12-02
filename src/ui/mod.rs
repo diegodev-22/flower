@@ -88,6 +88,7 @@ pub(crate) struct Screen {
     pub(crate) shortcut_scroll: ScrollTarget,
     pub(crate) path_input: Rect,
     pub(crate) accept: Rect,
+    pub(crate) browse: Rect,
     pub(crate) cancel: Rect,
     pub(crate) wrap_toggle: Rect,
     pub(crate) terminal_panel: Rect,
@@ -350,13 +351,14 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
             command,
             input,
             left,
+            ..
         } => {
             let title = if *command == Command::OpenFolder {
                 "command-open-folder"
             } else {
                 "command-open-file"
             };
-            let inner = dialog(frame, (62, 7), &language.text(title), border);
+            let inner = dialog(frame, (72, 7), &language.text(title), border);
             label(
                 frame,
                 row(inner, 0),
@@ -384,10 +386,11 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
                     screen.path_input.y,
                 ));
             }
-            buttons(
+            path_buttons(
                 frame,
                 row(inner, 3),
                 &language.text("button-open"),
+                &language.text("button-browse"),
                 &language.text("button-cancel"),
                 &mut screen,
             );
@@ -1135,6 +1138,34 @@ fn buttons(frame: &mut Frame<'_>, area: Rect, accept: &str, cancel: &str, screen
     screen.accept = accept_area;
     screen.cancel = cancel_area;
     label(frame, accept_area, &accept, style(INK, ACCENT));
+    label(frame, cancel_area, &cancel, style(TEXT, BAR));
+}
+
+fn path_buttons(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    accept: &str,
+    browse: &str,
+    cancel: &str,
+    screen: &mut Screen,
+) {
+    let accept = format!(" {accept} ");
+    let browse = format!(" {browse} ");
+    let cancel = format!(" {cancel} ");
+    let [accept_area, _, browse_area, _, cancel_area, _] = Layout::horizontal([
+        Constraint::Length(display_width(&accept) as u16),
+        Constraint::Length(1),
+        Constraint::Length(display_width(&browse) as u16),
+        Constraint::Length(1),
+        Constraint::Length(display_width(&cancel) as u16),
+        Constraint::Min(0),
+    ])
+    .areas(area);
+    screen.accept = accept_area;
+    screen.browse = browse_area;
+    screen.cancel = cancel_area;
+    label(frame, accept_area, &accept, style(INK, ACCENT));
+    label(frame, browse_area, &browse, style(TEXT, BAR));
     label(frame, cancel_area, &cancel, style(TEXT, BAR));
 }
 

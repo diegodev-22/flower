@@ -123,6 +123,7 @@ pub(crate) enum Overlay {
         command: Command,
         input: Box<TextBuffer>,
         left: usize,
+        browse_requested: bool,
     },
     ConfirmDiscard(DiscardAction),
     Git(Box<GitDialog>),
@@ -579,6 +580,7 @@ impl App {
                     command,
                     input: Box::new(TextBuffer::new(String::new())),
                     left: 0,
+                    browse_requested: false,
                 };
             }
             Command::Save => self.save_active(),
@@ -700,18 +702,49 @@ impl App {
             self.status = Some(Message::new("status-enter-path"));
             return false;
         }
-        let result = self
-            .resolve(Path::new(path))
-            .and_then(|path| match command {
-                Command::OpenFolder => self.open_folder(path),
-                Command::OpenFile => self.open_file(path),
-                _ => Ok(()),
-            });
+        self.open_path_value(command, Path::new(path))
+    }
+
+    fn open_path_value(&mut self, command: Command, path: &Path) -> bool {
+        let result = self.resolve(path).and_then(|path| match command {
+            Command::OpenFolder => self.open_folder(path),
+            Command::OpenFile => self.open_file(path),
+            _ => Ok(()),
+        });
         if let Err(error) = result {
             self.status = Some(Message::error("status-path-error", error));
             return false;
         }
         true
+    }
+
+    /// Returns the workspace or launch directory for the native path picker.
+    pub(crate) fn path_picker_directory(&self) -> &Path {
+        self.explorer
+            .as_ref()
+            .map_or(self.cwd.as_path(), |explorer| &explorer.root)
+    }
+
+    /// Completes a native picker request after the terminal has resumed.
+    pub(crate) fn take_path_picker_request(&mut self) -> Option<Command> {
+        let Overlay::OpenPath {
+            command,
+            browse_requested,
+            ..
+        } = &mut self.overlay
+        else {
+            return None;
+        };
+        std::mem::take(browse_requested).then_some(*command)
+    }
+
+    /// Opens a picker result and preserves its path in the manual-entry dialog on error.
+    pub(crate) fn accept_path_picker_selection(&mut self, command: Command, path: PathBuf) {
+        if self.open_path_value(command, &path) {
+            self.overlay = Overlay::None;
+        } else if let Overlay::OpenPath { input, .. } = &mut self.overlay {
+            **input = TextBuffer::new(path.to_string_lossy().into_owned());
+        }
     }
 
     /// Replaces the explorer root without closing any open documents.
