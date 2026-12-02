@@ -6,6 +6,7 @@
 mod git;
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, TryRecvError},
     thread,
@@ -17,6 +18,27 @@ use crate::{editor::text::TextBuffer, i18n::Message};
 use super::{App, Focus, Overlay};
 use git::{CommandError, Operation};
 pub(crate) use git::{HistoryRow, Repository};
+
+/// A Git change shown in the explorer, ordered by priority in mixed folders.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum GitDecoration {
+    Untracked,
+    Added,
+    Modified,
+    Conflict,
+}
+
+impl GitDecoration {
+    /// Returns the Git badge used for a file; directories use a dot instead.
+    pub(crate) fn badge(self) -> &'static str {
+        match self {
+            Self::Untracked => "U",
+            Self::Added => "A",
+            Self::Modified => "M",
+            Self::Conflict => "!",
+        }
+    }
+}
 
 /// The official installation command on Windows, or guide URL elsewhere.
 pub(crate) const GITHUB_CLI_INSTALL: &str = if cfg!(windows) {
@@ -121,6 +143,7 @@ pub(crate) struct SourceControl {
     pub(crate) message_left: usize,
     pub(crate) repo: Option<Repository>,
     pub(crate) notice: Option<Message>,
+    decorations: HashMap<PathBuf, GitDecoration>,
     context: Option<PathBuf>,
     job: Option<Job>,
     queued: Option<(GitAction, Operation)>,
@@ -147,6 +170,7 @@ impl Default for SourceControl {
             message_left: 0,
             repo: None,
             notice: None,
+            decorations: HashMap::new(),
             context: None,
             job: None,
             queued: None,
@@ -159,15 +183,82 @@ impl Default for SourceControl {
 struct Job {
     context: PathBuf,
     operation: Option<GitAction>,
+    include_details: bool,
     completion: Receiver<Completion>,
 }
 
 struct Completion {
     operation: Option<Result<String, CommandError>>,
-    snapshot: Option<Result<Option<Repository>, String>>,
+    snapshot: Option<Result<Snapshot, String>>,
+}
+
+struct Snapshot {
+    decorations: HashMap<PathBuf, GitDecoration>,
+    repository: Result<Option<Repository>, String>,
+}
+
+impl Snapshot {
+    /// Prepares path lookups and rolls changes up to folders even if they are collapsed.
+    fn read(context: &Path, include_details: bool) -> Result<Self, String> {
+        let mut decorations = HashMap::<PathBuf, GitDecoration>::new();
+        let repository = if let Some((root, files)) = git::read_status(context)? {
+            // Git and the explorer may spell the same Windows path differently.
+            let canonical_root = root.canonicalize().unwrap_or_else(|_| root.clone());
+            for file in &files {
+                let path = canonical_root.join(&file.path);
+                if !path.starts_with(context) {
+                    continue;
+                }
+                let change = match (file.index, file.worktree) {
+                    ('?', '?') => GitDecoration::Untracked,
+                    ('U', _) | (_, 'U') | ('A', 'A') | ('D', 'D') => GitDecoration::Conflict,
+                    ('A', _) => GitDecoration::Added,
+                    _ => GitDecoration::Modified,
+                };
+                for path in path.ancestors().take_while(|path| *path != context) {
+                    if decorations
+                        .get(path)
+                        .is_some_and(|&current| current >= change)
+                    {
+                        break;
+                    }
+                    decorations.insert(path.to_path_buf(), change);
+                }
+            }
+            if include_details {
+                git::read_repository(root, files).map(Some)
+            } else {
+                Ok(None)
+            }
+        } else {
+            Ok(None)
+        };
+        Ok(Self {
+            repository,
+            decorations,
+        })
+    }
 }
 
 impl SourceControl {
+    /// Looks up the decoration for an explorer entry by its absolute path.
+    pub(crate) fn decoration(&self, path: &Path) -> Option<GitDecoration> {
+        self.decorations.get(path).copied()
+    }
+
+    fn update_repository(&mut self, result: Result<Option<Repository>, String>) {
+        match result {
+            Ok(repo) => {
+                self.repo = repo;
+                self.scroll(0, 0);
+            }
+            Err(error) => {
+                self.repo = None;
+                self.notice = Some(Message::error("git-error", error));
+            }
+        }
+    }
+
     /// Returns whether a user command is running or waiting on a status read.
     pub(crate) fn busy(&self) -> bool {
         self.queued.is_some() || self.job.as_ref().is_some_and(|job| job.operation.is_some())
@@ -183,6 +274,7 @@ impl SourceControl {
             self.context = Some(context.to_path_buf());
             self.repo = None;
             self.notice = None;
+            self.decorations.clear();
             self.top = 0;
             self.message = TextBuffer::new(String::new());
             self.message_left = 0;
@@ -209,6 +301,7 @@ impl SourceControl {
             .as_ref()
             .map_or_else(|| context.clone(), |repo| repo.root.clone());
         let operation = action.as_ref().map(|(action, _)| *action);
+        let include_details = self.visible || action.is_some();
         let update = action
             .as_ref()
             .is_none_or(|(_, operation)| operation.refreshes_repository());
@@ -216,7 +309,7 @@ impl SourceControl {
         let snapshot_path = context.clone();
         match thread::Builder::new().spawn(move || {
             let operation = action.map(|(_, operation)| git::execute(&directory, operation));
-            let snapshot = update.then(|| git::inspect(&snapshot_path));
+            let snapshot = update.then(|| Snapshot::read(&snapshot_path, include_details));
             let _ = send.send(Completion {
                 operation,
                 snapshot,
@@ -227,6 +320,7 @@ impl SourceControl {
                 self.job = Some(Job {
                     context,
                     operation,
+                    include_details,
                     completion,
                 })
             }
@@ -261,7 +355,7 @@ impl App {
     }
 
     pub(super) fn refresh_source_control(&mut self, force: bool) {
-        if self.git.visible {
+        if self.git.visible || self.explorer.is_some() {
             let context = self.workspace_directory().to_path_buf();
             self.git.set_context(&context);
             if force
@@ -286,6 +380,7 @@ impl App {
         }
         let job_context = job.context.clone();
         let action = job.operation;
+        let include_details = job.include_details;
         self.git.job = None;
         if job_context != self.workspace_directory() {
             self.git.queued = None;
@@ -299,13 +394,17 @@ impl App {
         };
         if let Some(snapshot) = result.snapshot {
             match snapshot {
-                Ok(repo) => {
-                    self.git.repo = repo;
-                    self.git.scroll(0, 0);
+                Ok(snapshot) => {
+                    self.git.decorations = snapshot.decorations;
+                    if include_details {
+                        self.git.update_repository(snapshot.repository);
+                    }
                 }
                 Err(error) => {
-                    self.git.repo = None;
-                    self.git.notice = Some(Message::error("git-error", error));
+                    self.git.decorations.clear();
+                    if include_details {
+                        self.git.update_repository(Err(error));
+                    }
                 }
             }
         }
@@ -355,6 +454,8 @@ impl App {
         }
         if let Some(action) = self.git.queued.take() {
             self.git.start(Some(action));
+        } else if !include_details && self.git.visible {
+            self.refresh_source_control(true);
         }
         true
     }

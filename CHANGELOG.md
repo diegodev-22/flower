@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Color Git changes in the explorer and show badges for changed files and
+  folders, even when the source control panel is hidden.
 - Automatically insert and skip matching delimiters in supported source
   files, and remove an empty pair with `Backspace`.
 - Add local completions for TypeScript, JavaScript, and Python. TypeScript and

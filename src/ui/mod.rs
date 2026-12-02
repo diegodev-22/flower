@@ -24,7 +24,7 @@ use ratatui::{
 use crate::{
     app::{
         App, Command, ConsoleAction, DiscardAction, EditorSide, Focus, GeneralField, GitAction,
-        Menu, MenuItem, Overlay, file_name, reveal,
+        GitDecoration, Menu, MenuItem, Overlay, file_name, reveal,
     },
     editor::text::{clip_line, display_width},
     i18n::{Language, Message},
@@ -570,16 +570,41 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         .take(height)
         .enumerate()
     {
-        let selected = explorer.top + line == explorer.selected;
-        let row_style = if selected && focused {
-            style(INK, ACCENT)
-        } else if entry.directory {
-            TERMINAL_STYLE.add_modifier(Modifier::BOLD)
-        } else {
-            TERMINAL_STYLE
+        let selected = focused && explorer.top + line == explorer.selected;
+        let row = row(area, line as u16);
+        let mut row_style = match (app.git.decoration(&entry.path), selected) {
+            (Some(change), selected) => {
+                let color = match change {
+                    GitDecoration::Untracked | GitDecoration::Added => Color::Rgb(115, 201, 145),
+                    GitDecoration::Modified => WARNING,
+                    GitDecoration::Conflict => Color::Rgb(241, 130, 130),
+                };
+                let style = TERMINAL_STYLE.fg(color);
+                let style = if selected { style.bg(BAR) } else { style };
+                // Keep the status visible even when the file name scrolls out of view.
+                if vertical_space > 0 {
+                    let badge = if entry.directory {
+                        "•"
+                    } else {
+                        change.badge()
+                    };
+                    label(
+                        frame,
+                        Rect::new(rows.right() - 1, row.y, 1, 1),
+                        badge,
+                        style,
+                    );
+                }
+                style
+            }
+            (None, true) => style(INK, ACCENT),
+            (None, false) => TERMINAL_STYLE,
         };
+        if entry.directory && !selected {
+            row_style = row_style.add_modifier(Modifier::BOLD);
+        }
         let text = clip_line(&entry.label(), explorer.left, width);
-        label(frame, row(area, line as u16), &text, row_style);
+        label(frame, row, &text, row_style);
     }
 }
 

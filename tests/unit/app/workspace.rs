@@ -1,9 +1,15 @@
 //! Exercises reopening projects with isolated, on-disk user state.
 
-use std::{fs, io, path::Path};
+use std::{
+    fs, io,
+    path::Path,
+    process::Command,
+    thread,
+    time::{Duration, Instant},
+};
 
 use crossterm::event::{Event, KeyCode, KeyModifiers};
-use ratatui::{Terminal, backend::TestBackend};
+use ratatui::{Terminal, backend::TestBackend, style::Color};
 
 use super::{App, Screen, Settings, key, render, screen_contains};
 
@@ -115,6 +121,104 @@ fn reports_project_languages_and_uses_the_active_files_own_syntax() -> io::Resul
     app.open_startup_path(Path::new("readme.txt"));
     render(&mut terminal, &mut app);
     assert!(screen_contains(&terminal, "Plain Text  |  Ln 1, Col 1"));
+    Ok(())
+}
+
+#[test]
+fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let repo = folder.path().join("repo");
+    let project = repo.join("workspace");
+    fs::create_dir_all(project.join("config"))?;
+    fs::create_dir(project.join("new folder"))?;
+    let git = |args: &[&str]| -> io::Result<()> {
+        let output = Command::new("git").current_dir(&repo).args(args).output()?;
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
+    };
+    git(&["init"])?;
+    git(&["config", "user.name", "Noria Test"])?;
+    git(&["config", "user.email", "noria-test@example.invalid"])?;
+    git(&["config", "commit.gpgsign", "false"])?;
+    fs::write(project.join("config/env.ts"), "old\n")?;
+    fs::write(project.join("clean.ts"), "clean\n")?;
+    fs::write(repo.join(".gitignore"), "*.ignored\n")?;
+    git(&["add", "--all"])?;
+    git(&["commit", "-m", "Initial files"])?;
+    fs::write(project.join("config/env.ts"), "changed\n")?;
+    fs::write(project.join("new folder/client.ts"), "new\n")?;
+    fs::write(project.join("client ñ.ts"), "untracked\n")?;
+    fs::write(project.join("staged.ts"), "staged\n")?;
+    fs::write(project.join("temp.ignored"), "ignored\n")?;
+    git(&["add", "--", "workspace/staged.ts"])?;
+
+    let settings = Settings::at(folder.path().join("config"), folder.path().join("state"));
+    let mut app = App::start(folder.path().to_path_buf(), settings, Some(&project));
+    let wait_for_status = |app: &mut App| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while app.git.needs_poll() {
+            assert!(Instant::now() < deadline, "Git status did not finish");
+            if !app.poll_source_control() {
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+    };
+    wait_for_status(&mut app);
+    assert!(app.git.repo.is_none(), "hidden panel does not load history");
+    let mut terminal = Terminal::new(TestBackend::new(100, 20)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    assert!(screen.git_panel.is_empty());
+    let decoration = |app: &App, screen: &Screen, terminal: &Terminal<TestBackend>, name: &str| {
+        let explorer = app.explorer.as_ref().expect("workspace is open");
+        let index = explorer
+            .rows
+            .iter()
+            .position(|entry| entry.path.file_name().is_some_and(|file| file == name))
+            .expect("entry is listed");
+        let area = screen.explorer_rows;
+        let y = area.y + (index - explorer.top) as u16;
+        let buffer = terminal.backend().buffer();
+        let color = buffer[(area.x + 3 + (explorer.rows[index].depth * 2) as u16, y)].fg;
+        let badge = buffer[(area.right() + 1, y)].symbol().to_owned();
+        (color, badge)
+    };
+    let amber = Color::Rgb(245, 192, 101);
+    let green = Color::Rgb(115, 201, 145);
+    for (name, color, badge) in [
+        ("config", amber, "•"),
+        ("new folder", green, "•"),
+        ("client ñ.ts", green, "U"),
+        ("staged.ts", green, "A"),
+        ("clean.ts", Color::Reset, " "),
+        ("temp.ignored", Color::Reset, " "),
+    ] {
+        assert_eq!(
+            decoration(&app, &screen, &terminal, name),
+            (color, badge.to_owned()),
+            "{name}"
+        );
+    }
+    key(&mut app, &screen, KeyCode::Right, KeyModifiers::NONE);
+    let screen = render(&mut terminal, &mut app);
+    assert_eq!(
+        decoration(&app, &screen, &terminal, "env.ts"),
+        (amber, "M".to_owned())
+    );
+
+    git(&["add", "--all"])?;
+    git(&["commit", "-m", "Save changes"])?;
+    key(&mut app, &screen, KeyCode::F(5), KeyModifiers::NONE);
+    wait_for_status(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    assert_eq!(
+        decoration(&app, &screen, &terminal, "env.ts"),
+        (Color::Reset, " ".to_owned())
+    );
+    assert_eq!(decoration(&app, &screen, &terminal, "config").1, " ");
     Ok(())
 }
 

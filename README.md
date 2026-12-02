@@ -196,6 +196,11 @@ while `Ctrl+C` reaches the shell as an interrupt.
 
 ## Git and GitHub
 
+The explorer shows modified files in amber (`M`), new files in green (`U`
+for untracked and `A` for staged additions), and conflicts in red (`!`).
+Folders with changes show a colored dot even when collapsed. The colors
+update from Git even with the source control panel closed.
+
 With [Git](https://git-scm.com/downloads) on `PATH`, select **Git / GitHub >
 Show or Hide Source Control**. The panel discovers the repository containing
 the open project or active file. Drag the shared divider between the explorer
