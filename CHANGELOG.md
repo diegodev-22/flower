@@ -37,8 +37,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - A subtle vertical scrollbar shows the current position in long files.
 - Split the editor into side-by-side views with independent active files,
   scrolling, and a draggable divider.
-- Preview Markdown in the active editor pane or beside its source. The
-  read-only terminal preview updates as you edit, including unsaved changes.
+- Use the editor toolbar icons to preview Markdown in the active pane or
+  beside its source. The read-only preview updates as you edit, including
+  unsaved changes.
 - Scroll the editor, explorer, and keyboard shortcut list with the mouse wheel
   or by clicking and dragging their scrollbars.
 - The status bar shows the active file's detected syntax or, when no file is

@@ -32,10 +32,20 @@ fn toggles_between_markdown_source_and_formatted_read_only_text() -> io::Result<
     let mut terminal = Terminal::new(TestBackend::new(108, 30)).expect("test backend initializes");
     let raw = render(&mut terminal, &mut app);
     assert!(screen_contains(&terminal, "# Project title"));
-    assert!(!raw.markdown_preview_button.is_empty());
-    click(&mut app, &raw, raw.markdown_preview_button);
+    let button = raw.markdown_preview_button;
+    assert_eq!(button.width, 3);
+    assert_eq!(
+        terminal.backend().buffer()[(button.x + 1, button.y)].symbol(),
+        "⌕"
+    );
+    click(&mut app, &raw, button);
 
     let preview = render(&mut terminal, &mut app);
+    assert_eq!(preview.markdown_preview_button, button);
+    assert_eq!(
+        terminal.backend().buffer()[button.as_position()].symbol(),
+        "<"
+    );
     assert!(
         preview.editor_text.is_empty(),
         "preview has no text editing target"

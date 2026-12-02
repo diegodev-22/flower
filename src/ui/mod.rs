@@ -49,7 +49,7 @@ const SCROLL_TRACK: Color = Color::Rgb(74, 74, 74);
 const MIN_EXPLORER_WIDTH: u16 = 10;
 const MIN_EDITOR_WIDTH: u16 = 16;
 pub(crate) const MIN_SPLIT_EDITOR_WIDTH: u16 = 12;
-const EDITOR_SPLIT_BUTTON_WIDTH: u16 = 3;
+const EDITOR_TOOLBAR_BUTTON_WIDTH: u16 = 3;
 /// Minimum terminal width, in cells, for each side of a split session.
 pub(crate) const MIN_CONSOLE_GRID_WIDTH: u16 = 5;
 
@@ -565,10 +565,10 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     frame.render_widget(block, screen.editor);
     let split_button_visible = app.active_tab_index().is_some()
         && (app.split_active.is_some()
-            || inner.width > MIN_SPLIT_EDITOR_WIDTH * 2 + EDITOR_SPLIT_BUTTON_WIDTH);
+            || inner.width > MIN_SPLIT_EDITOR_WIDTH * 2 + EDITOR_TOOLBAR_BUTTON_WIDTH);
     let mut tab_area = row(inner, 0);
     if split_button_visible && !tab_area.is_empty() {
-        let width = EDITOR_SPLIT_BUTTON_WIDTH.min(tab_area.width);
+        let width = EDITOR_TOOLBAR_BUTTON_WIDTH.min(tab_area.width);
         let symbol = if app.split_active.is_some() {
             " × "
         } else {
@@ -578,15 +578,9 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
             editor_toolbar_button(frame, &mut tab_area, app.pointer, symbol, width);
     }
     if app.active_is_markdown() {
-        let preview_label = language.text(if app.editor_is_preview(app.editor_side) {
-            "editor-markdown-source"
-        } else {
-            "editor-markdown-preview-button"
-        });
-        let button_width = display_width(&preview_label) as u16 + 2;
-        let min_width = button_width + tabs::MIN_TAB_WIDTH;
+        let min_width = EDITOR_TOOLBAR_BUTTON_WIDTH + tabs::MIN_TAB_WIDTH;
         if inner.width > MIN_SPLIT_EDITOR_WIDTH * 2
-            && tab_area.width >= min_width + EDITOR_SPLIT_BUTTON_WIDTH
+            && tab_area.width >= min_width + EDITOR_TOOLBAR_BUTTON_WIDTH
         {
             let symbol = if app.editor_side == EditorSide::Primary {
                 " ⇥ "
@@ -598,16 +592,21 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
                 &mut tab_area,
                 app.pointer,
                 symbol,
-                EDITOR_SPLIT_BUTTON_WIDTH,
+                EDITOR_TOOLBAR_BUTTON_WIDTH,
             );
         }
         if tab_area.width >= min_width {
+            let symbol = if app.editor_is_preview(app.editor_side) {
+                "< >"
+            } else {
+                " ⌕ "
+            };
             screen.markdown_preview_button = editor_toolbar_button(
                 frame,
                 &mut tab_area,
                 app.pointer,
-                &format!(" {preview_label} "),
-                button_width,
+                symbol,
+                EDITOR_TOOLBAR_BUTTON_WIDTH,
             );
         }
     }

@@ -73,9 +73,9 @@ Select `◫` at the editor's upper-right to split it side by side. Click either
 view to focus it, then open or select a file for that view. Drag the divider to
 resize the views, and select `×` to close the secondary view.
 
-For Markdown files up to 512 KiB, select **Preview** or press `F9` to toggle
+For Markdown files up to 512 KiB, select `⌕` or press `F9` to toggle
 between the source and the formatted preview. Use **File > Preview to Side**,
-the arrow beside **Preview**, or `Shift+F9` to see both at once. The preview
+the arrow beside `⌕`, or `Shift+F9` to see both at once. The preview
 follows unsaved edits and supports headings, lists, task lists, tables, and code
 blocks. Links are shown as text, images as their descriptions, and HTML as
 literal source.
