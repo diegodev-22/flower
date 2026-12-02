@@ -37,6 +37,7 @@ explorer-open-hint = { menu-file } > { command-open-folder }
 explorer-empty = Carpeta vacía
 editor-title = Editor
 editor-empty = Abre un archivo para empezar a editar.
+editor-loading = Preparando archivo…
 editor-open-hint = Ctrl+O: { command-open-file }  |  F10: Menú
 path-hint = Ruta absoluta o relativa al proyecto:
 discard-title = Cambios sin guardar

@@ -129,7 +129,8 @@ Show or Hide Source Control**. The panel discovers the repository containing
 the open project or active file. Drag the top border to resize it. In the
 top-right corner, use `↻` to refresh, `↗` / `↘` to expand or restore, and `×`
 to hide the panel. The current branch is shown at the bottom; click it to
-switch branches.
+switch branches. When changes and history overflow the panel, use the mouse
+wheel or drag the scrollbar on the right.
 
 Click a changed file for its diff, `+` to stage it, or `−` to unstage it.
 Type a commit message and select **Commit** to commit the staged changes.

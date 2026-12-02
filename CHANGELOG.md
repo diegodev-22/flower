@@ -57,6 +57,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   stage files, read commit history, commit, manage branches, and publish or
   synchronize with a remote. GitHub CLI integration adds account sign-in and
   browser actions for repositories and pull requests.
+- Drag the Git panel's scrollbar or click its track to navigate changes and
+  commit history when the list is longer than the panel.
 
 ### Changed
 
@@ -76,6 +78,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Typing updates the display before syntax highlighting, and wrapping
   recalculates only edited lines when the viewport width stays the same.
 - Existing syntax colors remain visible while updated highlighting is prepared.
+- Recognized source files within the highlighting limits open with colors
+  ready throughout the document. Highlighting now runs in the background, and
+  scrolling reuses the prepared colors in both editor views.
+- Split views of the same file keep separate scroll positions and wrap
+  layouts, avoiding reflow when scrolling between panes of different widths.
 - Long paths in the status bar are shortened so they do not crowd file details.
 - Hovering over the explorer divider shows a resize pointer in compatible
   terminals and a double-headed arrow on the divider in Windows Terminal.

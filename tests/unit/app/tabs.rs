@@ -68,7 +68,10 @@ fn editor_scrollbar_tracks_wheel_and_caret_and_disappears_when_the_file_fits() -
     let resized = render(&mut terminal, &mut app);
     assert!(resized.editor_scroll.track.is_empty());
     assert_eq!(terminal.backend().buffer()[(x, y)].symbol(), " ");
-    assert_eq!(app.active_tab().expect("the long file is open").top, 0);
+    assert_eq!(
+        app.active_tab().expect("the long file is open").views[0].top,
+        0
+    );
     Ok(())
 }
 

@@ -219,11 +219,17 @@ impl SourceControl {
 
     /// Scrolls through the change and commit rows by `delta` terminal rows.
     pub(crate) fn scroll(&mut self, delta: isize, height: u16) {
-        let len = self.repo.as_ref().map_or(0, Repository::list_len);
         self.top = self
             .top
             .saturating_add_signed(delta)
-            .min(len.saturating_sub(usize::from(height)));
+            .min(self.last_row(height));
+    }
+
+    /// Returns the last origin that fills the list without scrolling past its end.
+    pub(super) fn last_row(&self, height: u16) -> usize {
+        self.repo.as_ref().map_or(0, |repo| {
+            repo.list_len().saturating_sub(usize::from(height))
+        })
     }
 }
 

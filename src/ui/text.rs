@@ -15,7 +15,7 @@ use ratatui::{
 
 use crate::editor::{
     syntax::SyntaxRun,
-    text::{display_width_from, visible_graphemes},
+    text::{display_width_from, single_cell_ascii, visible_graphemes},
 };
 
 use super::{TEXT, style};
@@ -45,9 +45,11 @@ impl TextLine<'_> {
             self.selection
                 .is_some_and(|range| range.contains(&(self.start + offset)))
         };
-        let mut spans: Vec<Span<'static>> = Vec::new();
-        let mut syntax = self.syntax.iter().peekable();
-        for (offset, symbol) in visible_graphemes(self.text, self.column_origin, self.left, width) {
+        let first_run = self
+            .syntax
+            .partition_point(|run| run.end <= self.line_byte_offset);
+        let mut syntax = self.syntax[first_run..].iter().peekable();
+        let mut cell_style = |offset| {
             while syntax
                 .next_if(|run| run.end <= self.line_byte_offset + offset)
                 .is_some()
@@ -56,30 +58,50 @@ impl TextLine<'_> {
                 let [r, g, b] = run.foreground;
                 Color::Rgb(r, g, b)
             });
-            let cell_style = if is_selected(offset) {
+            if is_selected(offset) {
                 style(foreground.unwrap_or(TEXT), SELECTION_BG)
             } else if let Some(color) = foreground {
                 self.base.fg(color)
             } else {
                 self.base
-            };
-            append(&mut spans, &symbol, cell_style);
+            }
+        };
+        let buffer = frame.buffer_mut();
+        buffer.set_style(area, self.base);
+        if self.text.len() <= 2 * width && single_cell_ascii(self.text) {
+            // Printable ASCII maps directly to cells. Skip span allocations
+            // and a second grapheme scan for the common case in source files.
+            let start = self
+                .left
+                .saturating_sub(self.column_origin)
+                .min(self.text.len());
+            let end = (start + width).min(self.text.len());
+            for (column, &byte) in self.text.as_bytes()[start..end].iter().enumerate() {
+                buffer[(area.x + column as u16, area.y)]
+                    .set_char(char::from(byte))
+                    .set_style(cell_style(start + column));
+            }
+        } else {
+            let mut spans: Vec<Span<'static>> = Vec::new();
+            for (offset, symbol) in
+                visible_graphemes(self.text, self.column_origin, self.left, width)
+            {
+                append(&mut spans, &symbol, cell_style(offset));
+            }
+            buffer.set_line(area.x, area.y, &Line::from(spans), area.width);
         }
         if self.has_ending && is_selected(self.text.len()) {
             // A line ending occupies no cells; paint one cell to make selected
             // blank lines and selected line breaks visible.
             let end = self.column_origin + display_width_from(self.text, self.column_origin);
-            if end
-                .checked_sub(self.left)
-                .is_some_and(|column| column < width)
+            if let Some(column) = end.checked_sub(self.left)
+                && column < width
             {
-                append(&mut spans, " ", style(TEXT, SELECTION_BG));
+                buffer[(area.x + column as u16, area.y)]
+                    .set_char(' ')
+                    .set_style(style(TEXT, SELECTION_BG));
             }
         }
-        // This is already a single clipped display row; no paragraph layout is needed.
-        let buffer = frame.buffer_mut();
-        buffer.set_style(area, self.base);
-        buffer.set_line(area.x, area.y, &Line::from(spans), area.width);
     }
 }
 

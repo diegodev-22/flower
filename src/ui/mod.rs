@@ -13,8 +13,6 @@ mod status;
 mod tabs;
 mod text;
 
-use std::time::Duration;
-
 use ratatui::{
     Frame,
     layout::{Constraint, Layout, Margin, Position, Rect},
@@ -72,7 +70,6 @@ pub(crate) struct Screen {
     pub(crate) editor_split_divider: Rect,
     pub(crate) pane_divider: Rect,
     pub(crate) resize_pointer: bool,
-    pub(crate) pending_highlight: bool,
     pub(crate) tabs: Vec<TabTarget>,
     pub(crate) menu_rows: Vec<(MenuItem, Rect)>,
     pub(crate) general_fields: Vec<GeneralTarget>,
@@ -94,6 +91,7 @@ pub(crate) struct Screen {
     pub(crate) git_buttons: Vec<(GitAction, Rect)>,
     pub(crate) git_input: Rect,
     pub(crate) git_list: Rect,
+    pub(crate) git_scroll: ScrollTarget,
     pub(crate) git_choices: Vec<(usize, Rect)>,
 }
 
@@ -164,13 +162,7 @@ impl Screen {
 /// Draws the workbench, then layers the current menu or dialog above it.
 ///
 /// Set `show_divider_hint` when the terminal cannot show a native resize pointer.
-/// `syntax_budget` bounds synchronous highlighting for this frame.
-pub(crate) fn draw(
-    frame: &mut Frame<'_>,
-    app: &mut App,
-    show_divider_hint: bool,
-    syntax_budget: Option<Duration>,
-) -> Screen {
+pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool) -> Screen {
     let bounds = frame.area();
     let language = app.language();
     let border = border_color(app.settings.preferences.border_color);
@@ -221,7 +213,7 @@ pub(crate) fn draw(
 
     menus::bar(frame, header, language, &app.overlay, &mut screen);
     draw_explorer(frame, app, &mut screen);
-    draw_editor(frame, app, &mut screen, syntax_budget);
+    draw_editor(frame, app, &mut screen);
     consoles::draw(frame, app, &mut screen);
     source_control::draw(frame, app, &mut screen);
     if let Some(point) = app.divider_pointer(screen.pane_divider) {
@@ -556,12 +548,7 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     }
 }
 
-fn draw_editor(
-    frame: &mut Frame<'_>,
-    app: &mut App,
-    screen: &mut Screen,
-    syntax_budget: Option<Duration>,
-) {
+fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let focused = app.focus == Focus::Editor;
     let wrap = app.settings.preferences.wrap_lines;
     let language = app.language();
@@ -636,31 +623,15 @@ fn draw_editor(
                 border,
             );
         }
-        draw_editor_view(
-            frame,
-            app,
-            EditorSide::Primary,
-            primary,
-            wrap,
-            syntax_budget,
-            screen,
-        );
-        draw_editor_view(
-            frame,
-            app,
-            EditorSide::Secondary,
-            secondary,
-            wrap,
-            syntax_budget,
-            screen,
-        );
+        draw_editor_view(frame, app, EditorSide::Primary, primary, wrap, screen);
+        draw_editor_view(frame, app, EditorSide::Secondary, secondary, wrap, screen);
     } else {
         let side = if app.split_active.is_some() {
             app.editor_side
         } else {
             EditorSide::Primary
         };
-        draw_editor_view(frame, app, side, body, wrap, syntax_budget, screen);
+        draw_editor_view(frame, app, side, body, wrap, screen);
     }
 
     let active_side = app.editor_side;
@@ -682,7 +653,6 @@ fn draw_editor_view(
     side: EditorSide,
     area: Rect,
     wrap: bool,
-    syntax_budget: Option<Duration>,
     screen: &mut Screen,
 ) {
     let mut target = EditorViewTarget {
@@ -715,12 +685,26 @@ fn draw_editor_view(
         && matches!(app.overlay, Overlay::None);
     let show_scrollbars = app.show_editor_scrollbars(side, area);
     let show_cursor = focused;
+    let language = app.language();
+    let slot = app.editor_view_slot(side);
     let Some(tab) = app.tabs.get_mut(index) else {
         screen.editor_views.push(target);
         return;
     };
+    if tab.syntax.loading() {
+        label(
+            frame,
+            row(area, 0),
+            &language.text("editor-loading"),
+            TERMINAL_STYLE.fg(MUTED),
+        );
+        screen.editor_views.push(target);
+        return;
+    }
 
-    let total = tab.document.buffer.line_count();
+    let buffer = &tab.document.buffer;
+    let view = &mut tab.views[slot];
+    let total = buffer.line_count();
     let digits = total.ilog10() as u16 + 1;
     let gutter = (digits + 2).min(area.width.saturating_sub(1));
     let available = area.width.saturating_sub(gutter);
@@ -728,28 +712,28 @@ fn draw_editor_view(
     let vertical_space = if available >= 3 { 2 } else { 0 };
     let text_width = available - vertical_space;
     let width = usize::from(text_width);
-    tab.viewport
-        .update(&tab.document.buffer, (wrap && width > 0).then_some(width));
-    let left_limit = tab.viewport.content_width.saturating_sub(width);
+    view.viewport
+        .update(buffer, (wrap && width > 0).then_some(width));
+    let left_limit = view.viewport.content_width.saturating_sub(width);
     let available_height = area.height;
     let has_horizontal = left_limit > 0 && available_height >= 2 && width >= 2;
     let text_height = available_height - u16::from(has_horizontal);
     let height = usize::from(text_height);
-    let last = tab.viewport.row_count.saturating_sub(height.max(1));
+    let last = view.viewport.row_count.saturating_sub(height.max(1));
     target.left_limit = left_limit;
     target.text = Rect::new(area.x + gutter, area.y, text_width, text_height);
     let text_area = target.text;
     if height > 0 {
-        tab.top = tab.top.min(last);
+        view.top = view.top.min(last);
     }
-    tab.left = tab.left.min(left_limit);
-    tab.prepare_view(height, width);
+    view.left = view.left.min(left_limit);
+    view.prepare_view(buffer, height, width);
     if show_scrollbars && last > 0 && height >= 2 && vertical_space > 0 {
         target.scroll = pane_scrollbar(
             frame,
             Rect::new(text_area.right(), text_area.y, 1, text_height),
             Axis::Vertical,
-            tab.top,
+            view.top,
             last,
         );
     }
@@ -758,26 +742,20 @@ fn draw_editor_view(
             frame,
             Rect::new(text_area.x, text_area.bottom(), text_area.width, 1),
             Axis::Horizontal,
-            tab.left,
+            view.left,
             left_limit,
         );
     }
-    let end = tab.top.saturating_add(height).min(tab.viewport.row_count);
-    let through_line = tab.viewport.row(end.saturating_sub(1)).line + 1;
-    if let Some(syntax) = tab.syntax.as_mut().filter(|_| height > 0 && width > 0) {
-        screen.pending_highlight |=
-            syntax.prepare(&mut tab.document.buffer, through_line, syntax_budget);
-    }
-    let syntax = tab.syntax.as_ref();
-    let buffer = &tab.document.buffer;
+    let end = view.top.saturating_add(height).min(view.viewport.row_count);
+    let syntax = tab.syntax.highlight();
     let (cursor_line, cursor_column) = buffer.position();
-    let (cursor_row, cursor_column) = tab.viewport.caret(cursor_line, cursor_column);
+    let (cursor_row, cursor_column) = view.viewport.caret(cursor_line, cursor_column);
     let selection = buffer.selection();
-    let first_line = tab.viewport.row(tab.top).line;
+    let first_line = view.viewport.row(view.top).line;
     let mut lines = buffer.lines_from(first_line).peekable();
     let mut logical = first_line;
-    for row_index in tab.top..end {
-        let visual = tab.viewport.row(row_index);
+    for row_index in view.top..end {
+        let visual = view.viewport.row(row_index);
         if visual.line != logical {
             lines.next();
             logical = visual.line;
@@ -786,7 +764,7 @@ fn draw_editor_view(
             break;
         };
         let active_row = focused && cursor_row == row_index;
-        let mut area = row(text_area, (row_index - tab.top) as u16);
+        let mut area = row(text_area, (row_index - view.top) as u16);
         if visual.start == 0 {
             let number_style = TERMINAL_STYLE.add_modifier(if active_row {
                 Modifier::BOLD
@@ -806,14 +784,14 @@ fn draw_editor_view(
                 .min((visual.end - visual.start).min(usize::from(u16::MAX)) as u16);
         }
         TextLine {
-            text: &line[visual.byte_start..],
+            text: &line[visual.byte_start..visual.byte_end.unwrap_or(line.len())],
             start: start + visual.byte_start,
             line_byte_offset: visual.byte_start,
             column_origin: visual.start,
             has_ending: !visual.continues && visual.line + 1 < total,
             selection: selection.as_ref(),
             syntax: syntax.map_or(&[], |syntax| syntax.line(visual.line)),
-            left: if wrap { visual.start } else { tab.left },
+            left: if wrap { visual.start } else { view.left },
             base: TERMINAL_STYLE,
         }
         .draw(frame, area);
@@ -825,8 +803,8 @@ fn draw_editor_view(
     };
     if show_cursor
         && let (Some(x), Some(y)) = (
-            cursor_column.checked_sub(tab.left),
-            cursor_row.checked_sub(tab.top),
+            cursor_column.checked_sub(view.left),
+            cursor_row.checked_sub(view.top),
         )
         && x < width
         && y < height

@@ -34,10 +34,14 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
                 )
         },
         |tab| {
-            let syntax = tab.syntax.as_ref().map_or_else(
-                || language.text("status-plain-text"),
-                |syntax| Cow::Borrowed(syntax.name()),
-            );
+            let syntax = if tab.syntax.loading() {
+                language.text("editor-loading")
+            } else {
+                tab.syntax.highlight().map_or_else(
+                    || language.text("status-plain-text"),
+                    |syntax| Cow::Borrowed(syntax.name()),
+                )
+            };
             let (row, column) = tab.document.buffer.position();
             let position = Message::new("status-position")
                 .with("syntax", syntax)

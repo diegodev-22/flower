@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use super::{CHECKPOINT_INTERVAL, SyntaxHighlight};
-use crate::editor::text::{Movement, TextBuffer};
+use crate::editor::text::TextBuffer;
 
 #[test]
 fn colors_common_languages_and_configuration_formats() {
@@ -51,11 +51,9 @@ fn colors_common_languages_and_configuration_formats() {
             [209, 170, 250],
         ),
     ] {
-        let mut syntax = SyntaxHighlight::for_file(Path::new(file), source)
+        let syntax = SyntaxHighlight::prepare(Path::new(file), source, false, None, 0)
             .unwrap_or_else(|| panic!("no grammar for {file}"));
         assert_eq!(syntax.name(), name, "{file}");
-        let mut buffer = TextBuffer::new(source.to_owned());
-        assert!(!syntax.prepare(&mut buffer, source.lines().count(), None));
         let byte = source.find(token).expect("token in the fixture");
         let row = source[..byte].bytes().filter(|&byte| byte == b'\n').count();
         let in_line = source[..byte]
@@ -75,9 +73,8 @@ fn colors_common_languages_and_configuration_formats() {
 #[test]
 fn highlights_rust_comments_strings_and_keywords_with_distinct_colors() {
     let source = "let x = \"// string\"; // comment\r\n";
-    let mut syntax = SyntaxHighlight::for_file(Path::new("MAIN.RS"), source).expect("Rust grammar");
-    let mut buffer = TextBuffer::new(source.to_owned());
-    assert!(!syntax.prepare(&mut buffer, 1, None));
+    let syntax = SyntaxHighlight::prepare(Path::new("MAIN.RS"), source, false, None, 0)
+        .expect("Rust grammar");
     for (token, color) in [
         ("let", [209, 170, 250]),
         ("// string", [167, 223, 161]),
@@ -96,27 +93,21 @@ fn highlights_rust_comments_strings_and_keywords_with_distinct_colors() {
 
 #[test]
 fn invalidates_downstream_grammar_state_when_a_multiline_comment_is_edited() {
-    let mut buffer = TextBuffer::new(format!(
-        "/* comment\n{}let value = 42;\n",
-        "\n".repeat(CHECKPOINT_INTERVAL)
-    ));
-    let mut syntax =
-        SyntaxHighlight::for_file(Path::new("main.rs"), buffer.as_str()).expect("Rust grammar");
+    let prefix = "// header\n".repeat(CHECKPOINT_INTERVAL);
+    let mut buffer = TextBuffer::new(format!("{prefix}/* comment\nlet value = 42;\n"));
+    let path = Path::new("main.rs");
+    let syntax =
+        SyntaxHighlight::prepare(path, buffer.as_str(), false, None, 0).expect("Rust grammar");
     let key_row = CHECKPOINT_INTERVAL + 1;
-    assert!(!syntax.prepare(&mut buffer, key_row + 1, None));
     assert_eq!(syntax.line(key_row)[0].foreground, [201, 201, 201]);
-    buffer.select_all();
-    buffer.navigate(Movement::DocumentStart, false);
+    buffer.clear_change();
+    buffer.move_to(CHECKPOINT_INTERVAL, 0, false);
     buffer.delete();
-    assert!(syntax.prepare(&mut buffer, key_row + 1, Some(std::time::Duration::ZERO)));
-    assert_eq!(syntax.line(0)[0].foreground, [201, 201, 201]);
+    let changed = buffer.change_start().expect("edit tracked");
+    assert_eq!(changed, prefix.len());
+    let updated = SyntaxHighlight::prepare(path, buffer.as_str(), false, Some(&syntax), changed)
+        .expect("Rust grammar");
     assert_eq!(syntax.line(key_row)[0].foreground, [201, 201, 201]);
-    assert!(!syntax.prepare(&mut buffer, key_row + 1, None));
-    assert!(
-        !syntax
-            .line(0)
-            .iter()
-            .any(|run| run.foreground == [201, 201, 201])
-    );
-    assert_eq!(syntax.line(key_row)[0].foreground, [209, 170, 250]);
+    assert!(std::ptr::eq(syntax.line(0), updated.line(0)));
+    assert_eq!(updated.line(key_row)[0].foreground, [209, 170, 250]);
 }

@@ -17,6 +17,7 @@ const SCROLL_LINES: isize = 3;
 pub(super) enum Pane {
     Explorer,
     Editor(EditorSide),
+    Git,
     Shortcuts,
 }
 
@@ -31,6 +32,8 @@ impl Pane {
             (Self::Editor(side), Axis::Horizontal) => screen
                 .editor_view(side)
                 .map_or(ScrollTarget::default(), |view| view.horizontal),
+            (Self::Git, Axis::Vertical) => screen.git_scroll,
+            (Self::Git, Axis::Horizontal) => ScrollTarget::default(),
             (Self::Shortcuts, _) => screen.shortcut_scroll,
         }
     }
@@ -296,6 +299,7 @@ impl App {
 
     fn scroll_pane_at(&self, point: Position, screen: &Screen) -> Option<Pane> {
         match self.overlay {
+            Overlay::None if screen.git_panel.contains(point) => Some(Pane::Git),
             Overlay::None if screen.explorer.contains(point) => Some(Pane::Explorer),
             Overlay::None if screen.editor.contains(point) => screen
                 .editor_view_at(point)
@@ -350,20 +354,29 @@ impl App {
                 let Some(tab_index) = self.editor_tab_index(side) else {
                     return;
                 };
-                let Some(view) = screen.editor_view(side) else {
+                let Some(target) = screen.editor_view(side) else {
                     return;
                 };
+                let slot = self.editor_view_slot(side);
                 let Some(tab) = self.tabs.get_mut(tab_index) else {
                     return;
                 };
-                tab.reveal_cursor = false;
+                let view = &mut tab.views[slot];
+                view.reveal_cursor = false;
                 match axis {
-                    Axis::Vertical => (&mut tab.top, last_row(tab.viewport.row_count, view.text)),
-                    Axis::Horizontal => (&mut tab.left, view.left_limit),
+                    Axis::Vertical => (
+                        &mut view.top,
+                        last_row(view.viewport.row_count, target.text),
+                    ),
+                    Axis::Horizontal => (&mut view.left, target.left_limit),
                 }
             }
             (Overlay::Shortcuts { top }, Pane::Shortcuts) if axis == Axis::Vertical => {
                 (top, last_row(shortcut_count(), screen.shortcut_rows))
+            }
+            (Overlay::None, Pane::Git) if axis == Axis::Vertical => {
+                let last = self.git.last_row(screen.git_list.height);
+                (&mut self.git.top, last)
             }
             _ => return,
         };

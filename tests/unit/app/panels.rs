@@ -346,6 +346,51 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     assert_eq!(author.symbol(), "N");
     assert_ne!(author.fg, buffer[(review.x + 5, review.y)].fg);
     assert_eq!(author.bg, Color::Reset);
+    assert!(screen.git_scroll.track.is_empty());
+
+    app.git.height = Some(10);
+    let compact = render(&mut terminal, &mut app);
+    let bar = compact.git_scroll;
+    assert!(!bar.track.is_empty());
+    assert_eq!(bar.track.x, compact.git_list.right());
+    assert_eq!(bar.track.height, compact.git_list.height);
+    assert!(
+        compact
+            .git_buttons
+            .iter()
+            .all(|(_, rect)| !rect.intersects(bar.track))
+    );
+    let last = app.git.last_row(compact.git_list.height);
+    let bottom = Position::new(bar.track.x, bar.track.bottom() - 1);
+    mouse(
+        &mut app,
+        &compact,
+        MouseEventKind::Down(MouseButton::Left),
+        bar.thumb.as_position(),
+    );
+    mouse(
+        &mut app,
+        &compact,
+        MouseEventKind::Drag(MouseButton::Left),
+        bottom,
+    );
+    mouse(
+        &mut app,
+        &compact,
+        MouseEventKind::Up(MouseButton::Left),
+        bottom,
+    );
+    assert_eq!(app.git.top, last);
+    let scrolled = render(&mut terminal, &mut app);
+    assert!(scrolled.git_scroll.thumb.contains(bottom));
+    assert!(
+        scrolled
+            .git_buttons
+            .iter()
+            .any(|(action, _)| *action == GitAction::ShowCommit(3))
+    );
+    mouse(&mut app, &scrolled, MouseEventKind::ScrollUp, bottom);
+    assert_eq!(app.git.top, last.saturating_sub(3));
     Ok(())
 }
 

@@ -24,7 +24,12 @@ use std::{
 use ratatui::layout::Position;
 
 use crate::{
-    editor::{DiskChange, Document, syntax::SyntaxHighlight, text::TextBuffer, viewport::Viewport},
+    editor::{
+        DiskChange, Document,
+        syntax::worker::{SyntaxDocument, SyntaxWorker},
+        text::TextBuffer,
+        viewport::Viewport,
+    },
     i18n::{Language, Message},
     settings::{Preferences, Settings},
 };
@@ -109,23 +114,40 @@ pub(crate) enum DiscardAction {
     CloseAllTabs,
 }
 
-/// Stores independent scroll and cursor state for each open document.
+/// Stores a single document and color cache shared by both editor groups.
 pub(crate) struct Tab {
     pub(crate) document: Document,
-    pub(crate) syntax: Option<SyntaxHighlight>,
+    pub(crate) syntax: SyntaxDocument,
+    /// The second viewport is used only when both groups show this document.
+    pub(crate) views: [EditorView; 2],
+}
+
+/// Keeps wrapping geometry and scroll position for one view of a document.
+pub(crate) struct EditorView {
     pub(crate) top: usize,
     pub(crate) left: usize,
     pub(crate) reveal_cursor: bool,
     pub(crate) viewport: Viewport,
 }
 
-impl Tab {
+impl Default for EditorView {
+    fn default() -> Self {
+        Self {
+            top: 0,
+            left: 0,
+            reveal_cursor: true,
+            viewport: Viewport::default(),
+        }
+    }
+}
+
+impl EditorView {
     /// Reveals a moved caret without undoing deliberate mouse scrolling.
-    pub(crate) fn prepare_view(&mut self, height: usize, width: usize) {
+    pub(crate) fn prepare_view(&mut self, buffer: &TextBuffer, height: usize, width: usize) {
         if !self.reveal_cursor || height == 0 || width == 0 {
             return;
         }
-        let (row, column) = self.document.buffer.position();
+        let (row, column) = buffer.position();
         let (row, column) = self.viewport.caret(row, column);
         self.top = reveal(self.top, row, height);
         self.left = if self.viewport.is_wrapped() {
@@ -167,6 +189,7 @@ pub(crate) struct App {
     pub(crate) explorer_width: Option<u16>,
     pub(crate) consoles: Consoles,
     pub(crate) git: source_control::SourceControl,
+    syntax_worker: SyntaxWorker,
     scroll_drag: Option<scroll::ScrollDrag>,
     selecting_text: bool,
     pub(crate) should_exit: bool,
@@ -191,6 +214,7 @@ impl App {
             explorer_width: None,
             consoles: Consoles::default(),
             git: source_control::SourceControl::default(),
+            syntax_worker: SyntaxWorker::default(),
             scroll_drag: None,
             selecting_text: false,
             should_exit: false,
@@ -245,8 +269,8 @@ impl App {
     /// Applies the preference even if the user config directory is unavailable.
     fn apply_preferences(&mut self, preferences: Preferences) {
         if self.settings.preferences.wrap_lines != preferences.wrap_lines {
-            for tab in &mut self.tabs {
-                tab.reveal_cursor = true;
+            for view in self.tabs.iter_mut().flat_map(|tab| &mut tab.views) {
+                view.reveal_cursor = true;
             }
         }
         self.status = Some(match self.settings.apply(preferences) {
@@ -314,6 +338,11 @@ impl App {
         }
     }
 
+    /// Uses a separate wrap cache when the same document is visible at two widths.
+    pub(crate) fn editor_view_slot(&self, side: EditorSide) -> usize {
+        usize::from(side == EditorSide::Secondary && self.split_active == self.active)
+    }
+
     pub(crate) fn focus_editor_side(&mut self, side: EditorSide) {
         self.editor_side = if self.split_active.is_some() {
             side
@@ -323,11 +352,55 @@ impl App {
     }
 
     pub(crate) fn reveal_editor_cursors(&mut self) {
-        for index in [self.active, self.split_active].into_iter().flatten() {
-            if let Some(tab) = self.tabs.get_mut(index) {
-                tab.reveal_cursor = true;
+        for side in [EditorSide::Primary, EditorSide::Secondary] {
+            if let Some(index) = self.editor_tab_index(side) {
+                let slot = self.editor_view_slot(side);
+                self.tabs[index].views[slot].reveal_cursor = true;
             }
         }
+    }
+
+    /// Applies a complete palette and schedules the next visible file, if needed.
+    pub(crate) fn update_syntax(&mut self, allow_edits: bool) -> bool {
+        let mut redraw = false;
+        if let Some(result) = self.syntax_worker.poll()
+            && let Some(tab) = self
+                .tabs
+                .iter_mut()
+                .find(|tab| result.belongs_to(&tab.syntax))
+        {
+            redraw = tab.syntax.accept(&mut tab.document.buffer, result);
+        }
+        if !self.syntax_worker.busy() {
+            let other = match self.editor_side {
+                EditorSide::Primary => self.split_active,
+                EditorSide::Secondary => self.active,
+            };
+            let focused = self.active_tab_index();
+            for index in focused
+                .into_iter()
+                .chain(other.filter(|&index| Some(index) != focused))
+            {
+                let tab = &mut self.tabs[index];
+                if self.syntax_worker.submit(
+                    &tab.document.path,
+                    &mut tab.document.buffer,
+                    &mut tab.syntax,
+                    allow_edits,
+                ) {
+                    if self.syntax_worker.busy() {
+                        break;
+                    }
+                    redraw = true;
+                }
+            }
+        }
+        redraw
+    }
+
+    /// Reports whether the event loop needs to poll the syntax worker.
+    pub(crate) fn syntax_busy(&self) -> bool {
+        self.syntax_worker.busy()
     }
 
     /// Keeps open files and the explorer synchronized with external tools.
@@ -349,10 +422,11 @@ impl App {
         let already_conflicted = tab.document.disk_conflict;
         match tab.document.refresh() {
             DiskChange::Reloaded => {
-                tab.viewport = Viewport::default();
-                tab.syntax =
-                    SyntaxHighlight::for_file(&tab.document.path, tab.document.buffer.as_str());
-                tab.reveal_cursor = true;
+                for view in &mut tab.views {
+                    view.viewport = Viewport::default();
+                    view.reveal_cursor = true;
+                }
+                tab.syntax = SyntaxDocument::default();
                 self.selecting_text = false;
                 self.status = Some(Message::new("status-reloaded"));
             }
@@ -374,7 +448,8 @@ impl App {
         }
         self.focus = Focus::Editor;
         self.tabs[index].document.buffer.break_typing();
-        self.tabs[index].reveal_cursor = true;
+        let slot = self.editor_view_slot(self.editor_side);
+        self.tabs[index].views[slot].reveal_cursor = true;
         self.refresh_active();
         self.refresh_source_control(false);
     }
@@ -548,12 +623,9 @@ impl App {
         } else {
             let document = Document::open(path)?;
             self.tabs.push(Tab {
-                syntax: SyntaxHighlight::for_file(&document.path, document.buffer.as_str()),
+                syntax: SyntaxDocument::default(),
                 document,
-                top: 0,
-                left: 0,
-                reveal_cursor: true,
-                viewport: Viewport::default(),
+                views: Default::default(),
             });
             let index = self.tabs.len() - 1;
             match self.editor_side {

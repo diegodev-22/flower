@@ -133,11 +133,14 @@ fn held_selection_scrolls_past_the_last_visible_row() -> io::Result<()> {
         edge,
     );
     let screen = render(&mut terminal, &mut app);
-    let top = app.active_tab().expect("file is open").top;
+    let top = app.active_tab().expect("file is open").views[0].top;
     let length = active_selection(&app).expect("drag selected text").len();
     assert!(app.scroll_text_selection(&screen));
     let screen = render(&mut terminal, &mut app);
-    assert_eq!(app.active_tab().expect("file is open").top, top + 1);
+    assert_eq!(
+        app.active_tab().expect("file is open").views[0].top,
+        top + 1
+    );
     assert_eq!(active_selection(&app).map(str::len), Some(length + 5));
     mouse(
         &mut app,

@@ -285,13 +285,15 @@ impl App {
     }
 
     fn editor_key(&mut self, key: KeyEvent, screen: &Screen) {
+        let slot = self.editor_view_slot(self.editor_side);
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
+        let view = &mut tab.views[slot];
         let page = screen.editor_text.height.max(1) as isize;
         let modifiers = key.modifiers - KeyModifiers::SHIFT;
         let extend = key.modifiers.contains(KeyModifiers::SHIFT);
-        if tab.viewport.is_wrapped()
+        if view.viewport.is_wrapped()
             && (modifiers.is_empty() || modifiers == KeyModifiers::CONTROL)
             && let Some(Movement::Rows(rows)) = movement(
                 key.code,
@@ -301,19 +303,19 @@ impl App {
             )
         {
             let (line, column) = tab.document.buffer.position();
-            let (row, column) = tab.viewport.caret(line, column);
+            let (row, column) = view.viewport.caret(line, column);
             let target = row
                 .saturating_add_signed(rows)
-                .min(tab.viewport.row_count - 1);
-            let visual = tab.viewport.row(target);
+                .min(view.viewport.row_count - 1);
+            let visual = view.viewport.row(target);
             let buffer = &mut tab.document.buffer;
             let preferred = buffer.visual_column(column);
             buffer.move_to_visual_row(visual.line, visual.column(preferred), preferred, extend);
-            tab.reveal_cursor = true;
+            view.reveal_cursor = true;
             return;
         }
         edit_text(&mut tab.document.buffer, key, Some(page));
-        tab.reveal_cursor = true;
+        view.reveal_cursor = true;
     }
 
     fn explorer_key(&mut self, code: KeyCode, screen: &Screen) {
@@ -439,9 +441,10 @@ impl App {
                 }
             }
             Overlay::None if self.focus == Focus::Editor => {
+                let slot = self.editor_view_slot(self.editor_side);
                 if let Some(tab) = self.active_tab_mut() {
                     tab.document.buffer.paste(text);
-                    tab.reveal_cursor = true;
+                    tab.views[slot].reveal_cursor = true;
                 }
             }
             _ => {}
@@ -462,6 +465,7 @@ impl App {
                 action.apply(&mut self.clipboard, &mut self.git.message, true)
             }
             Overlay::None if self.focus == Focus::Editor => {
+                let slot = self.editor_view_slot(self.editor_side);
                 let Some(tab) = self
                     .active_tab_index()
                     .and_then(|index| self.tabs.get_mut(index))
@@ -470,7 +474,7 @@ impl App {
                 };
                 let result = action.apply(&mut self.clipboard, &mut tab.document.buffer, false);
                 if result.is_ok() && action != ClipboardAction::Copy {
-                    tab.reveal_cursor = true;
+                    tab.views[slot].reveal_cursor = true;
                 }
                 result
             }
@@ -607,17 +611,19 @@ impl App {
         let Some(index) = self.editor_tab_index(side) else {
             return;
         };
+        let slot = self.editor_view_slot(side);
         let Some(tab) = self.tabs.get_mut(index).filter(|_| !area.is_empty()) else {
             return;
         };
-        let visual = tab
+        let view = &mut tab.views[slot];
+        let visual = view
             .viewport
-            .row(pointer_index(tab.top, point.y, area.y, area.height));
-        let column = pointer_index(tab.left, point.x, area.x, area.width);
+            .row(pointer_index(view.top, point.y, area.y, area.height));
+        let column = pointer_index(view.left, point.x, area.x, area.width);
         tab.document
             .buffer
             .move_to(visual.line, visual.column(column), extend);
-        tab.reveal_cursor = true;
+        view.reveal_cursor = true;
     }
 
     fn click(&mut self, point: Position, screen: &Screen, extend: bool) {

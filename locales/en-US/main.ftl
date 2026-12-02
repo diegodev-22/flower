@@ -37,6 +37,7 @@ explorer-open-hint = { menu-file } > { command-open-folder }
 explorer-empty = Empty folder
 editor-title = Editor
 editor-empty = Open a file to start editing.
+editor-loading = Preparing file…
 editor-open-hint = Ctrl+O: { command-open-file }  |  F10: Menu
 path-hint = Absolute path or relative to workspace:
 discard-title = Unsaved Changes

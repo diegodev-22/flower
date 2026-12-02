@@ -119,12 +119,17 @@ impl TextBuffer {
         self.edited = false;
     }
 
-    /// Takes the earliest byte that might have changed since the last render.
-    pub(crate) fn take_change(&mut self) -> Option<usize> {
-        self.changed_from.take()
+    /// Reports the earliest logical line start that still needs highlighting.
+    pub(crate) fn change_start(&self) -> Option<usize> {
+        self.changed_from
     }
 
-    /// Identifies edits independently of consumers of [`Self::take_change`].
+    /// Marks the current revision's colors as published.
+    pub(crate) fn clear_change(&mut self) {
+        self.changed_from = None;
+    }
+
+    /// Identifies edits independently of consumers of [`Self::clear_change`].
     pub(crate) fn revision(&self) -> usize {
         self.revision
     }
@@ -539,7 +544,8 @@ pub(crate) fn display_width_from(text: &str, first_column: usize) -> usize {
     }) - first_column
 }
 
-pub(super) fn single_cell_ascii(text: &str) -> bool {
+/// Identifies lines whose byte offsets are also terminal cell offsets.
+pub(crate) fn single_cell_ascii(text: &str) -> bool {
     text.bytes().all(|byte| (b' '..=b'~').contains(&byte))
 }
 
@@ -577,7 +583,10 @@ pub(crate) fn visible_graphemes(
         .filter(|&(_, _, _, visible)| visible > 0)
         .map(|(offset, grapheme, cells, visible)| {
             let symbol = if visible < cells || grapheme == "\t" {
-                Cow::Owned(" ".repeat(visible))
+                const SPACES: &str = "    ";
+                SPACES
+                    .get(..visible)
+                    .map_or_else(|| Cow::Owned(" ".repeat(visible)), Cow::Borrowed)
             } else {
                 Cow::Borrowed(safe_grapheme(grapheme))
             };

@@ -13,8 +13,9 @@ use crate::{
 };
 
 use super::{
-    ACCENT, BAR, INK, MUTED, PANE, Screen, TERMINAL_STYLE, TEXT, WARNING, buttons, buttons_in_row,
-    dialog, label, pane, row, style, text::TextLine, workbench_border,
+    ACCENT, Axis, BAR, INK, MUTED, PANE, Screen, TERMINAL_STYLE, TEXT, WARNING, buttons,
+    buttons_in_row, dialog, label, pane, pane_scrollbar, row, style, text::TextLine,
+    workbench_border,
 };
 
 pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
@@ -100,9 +101,13 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         label(frame, row, &notice, TERMINAL_STYLE.fg(MUTED));
         screen.git_buttons.push((GitAction::Output, row));
     }
-    git.top = git
-        .top
-        .min(repo.list_len().saturating_sub(usize::from(height)));
+    let last = repo.list_len().saturating_sub(usize::from(height));
+    git.top = git.top.min(last);
+    if last > 0 && height >= 2 && inner.width >= 2 {
+        screen.git_list.width -= 1;
+        let track = Rect::new(screen.git_list.right(), screen.git_list.y, 1, height);
+        screen.git_scroll = pane_scrollbar(frame, track, Axis::Vertical, git.top, last);
+    }
     draw_entries(frame, repo, language, git.top, screen);
 }
 
