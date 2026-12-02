@@ -90,12 +90,18 @@ fn renders_nested_and_two_space_indentation_guides() -> io::Result<()> {
             .count();
         assert_eq!(guides, expected, "line {}", line + 1);
     }
-    assert_eq!(buffer[(x + 3, y + 3)].symbol(), "│");
-    assert_eq!(buffer[(x + 7, y + 3)].symbol(), "│");
+    for column in [x, x + 4] {
+        let guide = &buffer[(column, y + 3)];
+        assert_eq!(guide.symbol(), "│");
+        assert_eq!(guide.fg, Color::Rgb(68, 73, 82));
+        assert_eq!(guide.bg, Color::Reset);
+    }
     assert_eq!(buffer[(x + 8, y + 3)].symbol(), " ");
     assert_eq!(buffer[(x + 9, y + 3)].symbol(), "*");
-    assert_eq!(buffer[(x + 3, y + 6)].fg, Color::Rgb(81, 160, 173));
-    assert_eq!(buffer[(x + 7, y + 3)].fg, Color::Rgb(169, 124, 208));
+    for (column, closing_row) in [(x + 4, y + 6), (x, y + 7)] {
+        assert_eq!(buffer[(column, closing_row - 1)].symbol(), "│");
+        assert_eq!(buffer[(column, closing_row)].symbol(), "}");
+    }
 
     let path = folder.path().join("nested.js");
     fs::write(&path, "if (ready) {\n  run();\n    nested();\n}\n")?;
@@ -103,15 +109,15 @@ fn renders_nested_and_two_space_indentation_guides() -> io::Result<()> {
     let screen = render(&mut terminal, &mut app);
     let buffer = terminal.backend().buffer();
     assert_eq!(
-        buffer[(screen.editor_text.x + 1, screen.editor_text.y + 1)].symbol(),
+        buffer[(screen.editor_text.x, screen.editor_text.y + 1)].symbol(),
         "│"
     );
     assert_eq!(
-        buffer[(screen.editor_text.x + 1, screen.editor_text.y + 2)].symbol(),
+        buffer[(screen.editor_text.x, screen.editor_text.y + 2)].symbol(),
         "│"
     );
     assert_eq!(
-        buffer[(screen.editor_text.x + 3, screen.editor_text.y + 2)].symbol(),
+        buffer[(screen.editor_text.x + 2, screen.editor_text.y + 2)].symbol(),
         "│"
     );
     Ok(())
@@ -134,11 +140,11 @@ fn keeps_indentation_guides_aligned_on_wrapped_lines() -> io::Result<()> {
     );
     let buffer = terminal.backend().buffer();
     assert_eq!(
-        buffer[(screen.editor_text.x + 3, screen.editor_text.y)].symbol(),
+        buffer[(screen.editor_text.x, screen.editor_text.y)].symbol(),
         "│"
     );
     assert_eq!(
-        buffer[(screen.editor_text.x + 3, screen.editor_text.y + 1)].symbol(),
+        buffer[(screen.editor_text.x, screen.editor_text.y + 1)].symbol(),
         "│"
     );
     Ok(())

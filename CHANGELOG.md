@@ -89,8 +89,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
-- Color indentation guides by nesting level to make block closures easier to
-  follow.
+- Align muted gray indentation guides with the closing braces of nested blocks.
 - Clear all editor tabs when switching projects, after confirming if any have
   unsaved changes.
 - Frame the top bar around its menu and Noria label at a fixed, compact height.
