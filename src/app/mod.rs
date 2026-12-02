@@ -4,6 +4,7 @@
 //! Invoking a command through a shortcut, menu, or mouse uses the same code.
 
 mod clipboard;
+mod completion;
 mod consoles;
 mod explorer;
 mod general;
@@ -189,6 +190,7 @@ pub(crate) fn reveal(origin: usize, index: usize, extent: usize) -> usize {
 pub(crate) struct App {
     cwd: PathBuf,
     clipboard: Clipboard,
+    completion: completion::Completion,
     pub(crate) settings: Settings,
     pub(crate) explorer: Option<Explorer>,
     pub(crate) tabs: Vec<Tab>,
@@ -219,6 +221,7 @@ impl App {
         Self {
             cwd,
             clipboard: Clipboard::default(),
+            completion: completion::Completion::default(),
             settings: Settings::default(),
             explorer: None,
             tabs: Vec::new(),
@@ -521,6 +524,7 @@ impl App {
                     }
                 }
                 self.selecting_text = false;
+                self.dismiss_completion();
                 self.status = Some(Message::new("status-reloaded"));
             }
             DiskChange::Conflict if !already_conflicted => {

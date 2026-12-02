@@ -65,6 +65,7 @@ pub(crate) struct Screen {
     pub(crate) editor: Rect,
     pub(crate) editor_views: Vec<EditorViewTarget>,
     pub(crate) editor_text: Rect,
+    editor_caret: Option<Position>,
     pub(crate) editor_scroll: ScrollTarget,
     pub(crate) editor_horizontal: ScrollTarget,
     pub(crate) editor_left_limit: usize,
@@ -308,6 +309,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
         }
     }
     status::draw(frame, app, footer);
+    draw_completion(frame, app, &screen);
 
     match &mut app.overlay {
         Overlay::Menu { menu, selected } => {
@@ -866,9 +868,55 @@ fn draw_editor_view(
         && x < width
         && y < height
     {
-        frame.set_cursor_position((text_area.x + x as u16, text_area.y + y as u16));
+        let caret = Position::new(text_area.x + x as u16, text_area.y + y as u16);
+        screen.editor_caret = Some(caret);
+        frame.set_cursor_position(caret);
     }
     screen.editor_views.push(target);
+}
+
+fn draw_completion(frame: &mut Frame<'_>, app: &App, screen: &Screen) {
+    let (Some(caret), Some((items, selected))) = (screen.editor_caret, app.completion_choices())
+    else {
+        return;
+    };
+    let Some(view) = screen.editor_view(app.editor_side) else {
+        return;
+    };
+    let available = view.area;
+    let below = available.bottom().saturating_sub(caret.y + 1);
+    let above = caret.y.saturating_sub(available.top());
+    let height = (items.len() as u16).min(8).min(below.max(above));
+    let width = available.width.min(42);
+    if width == 0 || height == 0 {
+        return;
+    }
+    let top = if below >= height {
+        caret.y + 1
+    } else {
+        caret.y - height
+    };
+    let area = Rect::new(caret.x.min(available.right() - width), top, width, height);
+    let first = (selected + 1).saturating_sub(usize::from(height));
+    frame.render_widget(Clear, area);
+    for (offset, item) in items
+        .iter()
+        .skip(first)
+        .take(usize::from(height))
+        .enumerate()
+    {
+        let colors = if first + offset == selected {
+            style(INK, ACCENT)
+        } else {
+            style(TEXT, BAR)
+        };
+        label(
+            frame,
+            row(area, offset as u16),
+            &format!(" {}", item.label),
+            colors,
+        );
+    }
 }
 
 fn pane_scrollbar(

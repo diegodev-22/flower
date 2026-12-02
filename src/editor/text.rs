@@ -81,6 +81,16 @@ impl TextBuffer {
         &self.text
     }
 
+    /// Returns the caret offset in document bytes.
+    pub(crate) fn cursor_byte(&self) -> usize {
+        self.cursor_byte
+    }
+
+    /// Returns the document's line ending for newly inserted text.
+    pub(crate) fn line_ending(&self) -> &'static str {
+        self.newline
+    }
+
     /// Returns the selected bytes in document order, regardless of direction.
     pub(crate) fn selection(&self) -> Option<Range<usize>> {
         let anchor = self.anchor_byte?;
@@ -449,10 +459,25 @@ impl TextBuffer {
 
     /// Records the edit and repairs the caret if neighboring graphemes fused.
     fn replace(&mut self, range: Range<usize>, replacement: &str, typed: bool) {
+        let caret = range.start + replacement.len();
+        self.replace_with_caret(range, replacement, caret, typed);
+    }
+
+    /// Applies a prepared byte replacement as one undo step.
+    ///
+    /// The range must be on UTF-8 boundaries and the caret must be a byte
+    /// boundary within the replacement in the resulting document.
+    pub(crate) fn replace_with_caret(
+        &mut self,
+        range: Range<usize>,
+        replacement: &str,
+        caret: usize,
+        typed: bool,
+    ) {
         let before_selection = (self.cursor_byte, self.anchor_byte);
         let before = self.text[range.clone()].to_owned();
         let start = range.start;
-        self.cursor_byte = start + replacement.len();
+        self.cursor_byte = caret;
         self.replace_bytes(range, replacement);
         let mut cursor = GraphemeCursor::new(self.cursor_byte, self.text.len(), true);
         if !matches!(cursor.is_boundary(&self.text, 0), Ok(true)) {

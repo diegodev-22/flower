@@ -62,7 +62,10 @@ impl App {
                 return previous != Some(hover_target(point)) || previous_panes != panes(point);
             }
             Event::Mouse(mouse) => self.mouse(mouse, screen),
-            Event::Paste(text) => self.paste(&text),
+            Event::Paste(text) => {
+                self.dismiss_completion();
+                self.paste(&text);
+            }
             Event::Resize(..) => {
                 self.scroll_drag = None;
                 self.selecting_text = false;
@@ -73,6 +76,7 @@ impl App {
             }
             Event::FocusGained => self.refresh(),
             Event::FocusLost => {
+                self.dismiss_completion();
                 self.pointer = None;
                 self.scroll_drag = None;
                 self.selecting_text = false;
@@ -83,6 +87,9 @@ impl App {
     }
 
     fn key(&mut self, key: KeyEvent, screen: &Screen) {
+        if self.completion_key(key) {
+            return;
+        }
         if matches!(self.overlay, Overlay::None) {
             if key.code == KeyCode::Char('`') && key.modifiers == KeyModifiers::CONTROL {
                 self.console_action(ConsoleAction::Toggle);
@@ -530,6 +537,7 @@ impl App {
         let point = Position::new(mouse.column, mouse.row);
         let previous = self.pointer.replace(point);
         if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
+            self.dismiss_completion();
             self.selecting_text = false;
         }
         if self.selecting_text {

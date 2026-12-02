@@ -9,6 +9,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Request context-aware Rust completions in Cargo projects with `Ctrl+Space`
+  using a locally installed rust-analyzer.
+
 - A workbench for Windows Terminal with a black theme, a project explorer,
   a tabbed editor, and a File menu.
 - Open folders or individual files from the File menu or command line.

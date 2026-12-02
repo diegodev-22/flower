@@ -120,6 +120,25 @@ Clean buffers reload automatically. A tab marked `!` has an external change
 or an unavailable file. Noria keeps unsaved edits in memory and refuses to
 overwrite the changed file.
 
+### Rust completion
+
+Install the local language server and standard library sources for the Rust
+toolchain used by your Cargo project:
+
+```powershell
+rustup component add rust-analyzer rust-src
+```
+
+Open a `.rs` file in a Cargo project and press `Ctrl+Space`. Use `↑` and `↓`
+to select a suggestion, `Tab` or `Enter` to insert it, and `Esc` to cancel.
+Suggestions use the current unsaved buffer. The first request starts
+rust-analyzer and may take longer while it loads the project. Noria's completion
+client does not use a paid service or send source text to a cloud API.
+
+Completion is available for files up to 1 MiB. Noria disables build-script
+analysis, procedural macros, and check-on-save for this session to keep it
+lightweight; suggestions that depend on generated code may be incomplete.
+
 ## Integrated terminal
 
 Use **Terminal > New Terminal** to open PowerShell below the editor, in the

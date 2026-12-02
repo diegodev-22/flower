@@ -3,6 +3,7 @@
 mod app;
 mod editor;
 mod i18n;
+mod lsp;
 mod settings;
 mod terminal;
 mod ui;

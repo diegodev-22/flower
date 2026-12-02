@@ -94,6 +94,7 @@ shortcut-redo = Redo
 shortcut-delete-word = Delete a word
 shortcut-delete = Delete text or the selection
 shortcut-indent = Insert a tab
+shortcut-completion = Show Rust completions
 shortcut-newline = Insert a line break in the editor
 
 ## Status and recoverable errors
@@ -122,6 +123,13 @@ status-clipboard-error = Clipboard: { $error }
 status-idle-hint = F10 Menu  |  F6 Focus
 status-position = { $syntax }  |  Ln { $row }, Col { $column }  |  UTF-8
 status-plain-text = Plain Text
+completion-needs-cargo = Open a Rust file in a Cargo project.
+completion-file-too-large = Rust completion is available for files up to 1 MiB.
+completion-waiting = Requesting Rust completions…
+completion-empty = No Rust completions available.
+completion-unavailable = Install rust-analyzer: rustup component add rust-analyzer rust-src
+completion-connection-error = rust-analyzer disconnected: { $error }
+completion-error = Rust completion failed: { $error }
 status-settings-saved = Settings saved.
 status-settings-not-saved = Settings applied for this session. Could not save every change: { $error }
 status-explorer-width-not-saved = Explorer width changed for this session but could not be saved: { $error }
