@@ -16,7 +16,7 @@ fn distinguishes_other_languages_from_rust_files_outside_cargo() -> io::Result<(
     let mut app = App::new(folder.path().to_path_buf());
     let mut terminal = Terminal::new(TestBackend::new(100, 25)).expect("test backend initializes");
     for (name, notice) in [
-        ("example.ts", "Only Rust (.rs) is supported."),
+        ("example.txt", "No language server for this file type."),
         ("example.rs", "Smart suggestions need Cargo.toml."),
     ] {
         let file = folder.path().join(name);

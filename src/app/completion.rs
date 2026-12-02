@@ -1,4 +1,4 @@
-//! Coordinates Rust completion requests and guards against stale editor edits.
+//! Coordinates completion requests and guards against stale editor edits.
 
 use std::{
     path::PathBuf,
@@ -10,7 +10,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::{
     editor::rust_snippets::{self, Snippet},
     i18n::Message,
-    lsp::{self, Client, Failure, Request, completion::Suggestion},
+    lsp::{self, Client, Failure, Language, Project, Request, completion::Suggestion},
 };
 
 use super::{App, EditorSide, Focus, Overlay};
@@ -47,7 +47,7 @@ impl Choice {
 #[derive(Default)]
 pub(super) struct Completion {
     client: Option<Client>,
-    failed_root: Option<PathBuf>,
+    failed_project: Option<Project>,
     waiting: bool,
     target: Option<Query>,
     queued: Option<Query>,
@@ -94,16 +94,16 @@ impl App {
         let Some(anchor) = self.completion_anchor() else {
             return;
         };
-        if !self.active_is_rust() {
+        let Some(language) = Language::for_path(&anchor.path) else {
             if manual {
-                self.status = Some(Message::new("completion-rust-only"));
+                self.status = Some(Message::new("completion-unsupported"));
             }
             return;
-        }
+        };
         if manual {
             self.show_snippets(&anchor, true);
         }
-        let Some(root) = lsp::cargo_root(&anchor.path) else {
+        let Some(project) = Project::for_file(&anchor.path, language) else {
             if manual && self.completion.items.is_empty() {
                 self.status = Some(Message::new("completion-needs-cargo"));
             }
@@ -122,20 +122,19 @@ impl App {
             .completion
             .client
             .as_ref()
-            .is_none_or(|client| client.root != root)
+            .is_none_or(|client| client.project != project)
         {
-            if !manual && self.completion.failed_root.as_deref() == Some(root) {
+            if !manual && self.completion.failed_project.as_ref() == Some(&project) {
                 return;
             }
-            let root = root.to_owned();
             self.completion.client = None;
             self.completion.waiting = false;
             self.completion.target = None;
             self.completion.queued = None;
-            match Client::start(root.clone()) {
+            match Client::start(project.clone()) {
                 Ok(client) => self.completion.client = Some(client),
                 Err(error) => {
-                    self.completion.failed_root = Some(root);
+                    self.completion.failed_project = Some(project);
                     if manual {
                         self.status = Some(Message::error("completion-error", error));
                     }
@@ -165,6 +164,9 @@ impl App {
             return;
         };
         let buffer = &tab.document.buffer;
+        let Some(language) = Language::for_path(&query.anchor.path) else {
+            return;
+        };
         let row = buffer.position().0;
         let Some((start, _)) = buffer.lines_from(row).next() else {
             return;
@@ -172,6 +174,7 @@ impl App {
         let text = buffer.as_str();
         let request = Request {
             path: query.anchor.path.clone(),
+            language,
             position: lsp::completion::position(row, &text[start..query.anchor.caret]),
             text: text.to_owned(),
             caret: query.anchor.caret,
@@ -180,13 +183,14 @@ impl App {
             self.completion.target = Some(query);
             self.completion.waiting = true;
         } else {
-            self.completion.failed_root = self
+            let server = client.project.server;
+            self.completion.failed_project = self
                 .completion
                 .client
                 .take()
-                .map(|client| client.root.clone());
+                .map(|client| client.project.clone());
             if query.manual {
-                self.status = Some(Message::new("completion-unavailable"));
+                self.status = Some(missing_server(server));
             }
         }
     }
@@ -209,9 +213,12 @@ impl App {
         self.completion.selected = 0;
     }
 
-    /// Shows local templates and debounces semantic requests for eligible Rust text.
+    /// Shows local templates and debounces semantic requests for supported files.
     pub(super) fn schedule_completion(&mut self) {
-        let Some(anchor) = self.completion_anchor().filter(|_| self.active_is_rust()) else {
+        let Some(anchor) = self
+            .completion_anchor()
+            .filter(|anchor| Language::for_path(&anchor.path).is_some())
+        else {
             return;
         };
         self.show_snippets(&anchor, false);
@@ -246,9 +253,13 @@ impl App {
         if !self.completion.waiting {
             return false;
         }
-        let Some(reply) = self.completion.client.as_ref().and_then(Client::poll) else {
+        let Some(client) = &self.completion.client else {
             return false;
         };
+        let Some(reply) = client.poll() else {
+            return false;
+        };
+        let server = client.project.server;
         self.completion.waiting = false;
         let current = self.completion_anchor();
         let target = self
@@ -263,11 +274,11 @@ impl App {
             .filter(|queued| Some(&queued.anchor) == current.as_ref());
         let connection_failed = matches!(reply, Err(Failure::Missing | Failure::Connection(_)));
         if connection_failed {
-            self.completion.failed_root = self
+            self.completion.failed_project = self
                 .completion
                 .client
                 .take()
-                .map(|client| client.root.clone());
+                .map(|client| client.project.clone());
         } else if let Some(queued) = queued {
             let manual = queued.manual;
             self.submit_completion(queued);
@@ -290,11 +301,11 @@ impl App {
                 self.completion.visible = Some(target);
                 return true;
             }
-            Err(Failure::Missing) => Some(Message::new("completion-unavailable")),
+            Err(Failure::Missing) => Some(missing_server(server)),
             Err(Failure::Request(error)) => Some(Message::error("completion-error", error)),
-            Err(Failure::Connection(error)) => {
-                Some(Message::error("completion-connection-error", error))
-            }
+            Err(Failure::Connection(error)) => Some(
+                Message::error("completion-connection-error", error).with("server", server.name()),
+            ),
         };
         if target.manual {
             self.status = notice;
@@ -367,4 +378,8 @@ impl App {
         self.dismiss_completion();
         false
     }
+}
+
+fn missing_server(server: lsp::Server) -> Message {
+    Message::new("completion-unavailable").with("server", server.name())
 }

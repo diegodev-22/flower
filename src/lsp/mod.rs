@@ -1,16 +1,16 @@
-//! Runs one local rust-analyzer session for the current Cargo project.
+//! Runs one local language server session for the current project.
 //!
 //! Process I/O and JSON parsing stay off the editor thread. Synchronization is
-//! demand-driven: send the current Rust buffer before requesting completion.
+//! demand-driven: send the current buffer before requesting completion.
 
 pub(crate) mod completion;
 mod protocol;
+mod server;
 
 use std::{
-    env,
     io::{self, BufReader},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, Stdio},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -23,10 +23,9 @@ use std::{
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::editor::is_rust_source;
-
 use completion::{Suggestion, suggestions};
 use protocol::{read_message, write_message};
+pub(crate) use server::{Language, Project, Server};
 
 /// Caps synchronization work for the editor and the local analysis process.
 pub(crate) const MAX_DOCUMENT_BYTES: usize = 1024 * 1024;
@@ -34,6 +33,7 @@ pub(crate) const MAX_DOCUMENT_BYTES: usize = 1024 * 1024;
 /// A snapshot of the document and caret at the time of a completion request.
 pub(crate) struct Request {
     pub(crate) path: PathBuf,
+    pub(crate) language: Language,
     pub(crate) text: String,
     pub(crate) position: Value,
     pub(crate) caret: usize,
@@ -54,7 +54,7 @@ impl From<io::Error> for Failure {
 
 /// A handle to a background session with at most one queued request.
 pub(crate) struct Client {
-    pub(crate) root: PathBuf,
+    pub(crate) project: Project,
     requests: SyncSender<Request>,
     replies: Receiver<Result<Vec<Suggestion>, Failure>>,
     stopped: Arc<AtomicBool>,
@@ -66,18 +66,18 @@ impl Client {
     /// # Errors
     ///
     /// Returns an error if the worker thread cannot start.
-    pub(crate) fn start(root: PathBuf) -> io::Result<Self> {
+    pub(crate) fn start(project: Project) -> io::Result<Self> {
         let (requests, work) = mpsc::sync_channel(1);
         let (results, replies) = mpsc::sync_channel(1);
         let stopped = Arc::new(AtomicBool::new(false));
         let worker_stopped = stopped.clone();
-        let directory = root.clone();
+        let worker_project = project.clone();
         thread::Builder::new()
             .name("noria-lsp".into())
             .spawn(move || {
                 let result = (|| -> Result<(), Failure> {
-                    let mut session = Session::start(&directory, &worker_stopped)?;
-                    session.initialize(&directory)?;
+                    let mut session = Session::start(&worker_project, &worker_stopped)?;
+                    session.initialize(&worker_project)?;
                     while !worker_stopped.load(Ordering::Relaxed) {
                         match work.recv_timeout(Duration::from_millis(100)) {
                             Ok(request) => {
@@ -103,7 +103,7 @@ impl Client {
                 }
             })?;
         Ok(Self {
-            root,
+            project,
             requests,
             replies,
             stopped,
@@ -146,23 +146,10 @@ struct Session<'a> {
 }
 
 impl<'a> Session<'a> {
-    fn start(root: &Path, stopped: &'a AtomicBool) -> Result<Self, Failure> {
-        let executable = analyzer().ok_or(Failure::Missing)?;
-        let mut command = Command::new(&executable);
-        // A rustup proxy can be found even when an older terminal has a stale PATH.
-        // Make Cargo visible to the server launched through that proxy.
-        let path = env::var_os("PATH").unwrap_or_default();
-        if let Ok(path) = env::join_paths(
-            executable
-                .parent()
-                .into_iter()
-                .map(Path::to_owned)
-                .chain(env::split_paths(&path)),
-        ) {
-            command.env("PATH", path);
-        }
+    fn start(project: &Project, stopped: &'a AtomicBool) -> Result<Self, Failure> {
+        let mut command = project.server.command()?;
         command
-            .current_dir(root)
+            .current_dir(&project.root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -186,7 +173,7 @@ impl<'a> Session<'a> {
             document: None,
             version: 0,
             next_id: 0,
-            indexing: true,
+            indexing: project.server.may_index(),
         };
         #[cfg(windows)]
         {
@@ -214,25 +201,24 @@ impl<'a> Session<'a> {
         Ok(session)
     }
 
-    fn initialize(&mut self, root: &Path) -> Result<(), Failure> {
+    fn initialize(&mut self, project: &Project) -> Result<(), Failure> {
+        let root = &project.root;
         let uri = file_uri(root)?;
         self.call(
             "initialize",
             &json!({
                 "processId": std::process::id(),
                 "rootUri": uri.as_str(),
+                "workspaceFolders": [{
+                    "uri": uri.as_str(),
+                    "name": root.file_name().unwrap_or(root.as_os_str()).to_string_lossy(),
+                }],
                 "capabilities": {
                     "general": {"positionEncodings": ["utf-16"]},
                     "textDocument": {"completion": {"completionItem": {"snippetSupport": false}}},
                     "experimental": {"serverStatusNotification": true}
                 },
-                "initializationOptions": {
-                    "checkOnSave": false,
-                    "cachePriming": {"enable": false},
-                    "numThreads": thread::available_parallelism().map_or(1, |count| count.get().min(2)),
-                    "cargo": {"buildScripts": {"enable": false}},
-                    "procMacro": {"enable": false}
-                }
+                "initializationOptions": project.server.options()
             }),
         )?;
         self.notify("initialized", json!({}))?;
@@ -261,7 +247,7 @@ impl<'a> Session<'a> {
                 }
                 self.version = 1;
                 self.notify("textDocument/didOpen", json!({
-                    "textDocument": {"uri": uri.as_str(), "languageId": "rust", "version": self.version, "text": request.text}
+                    "textDocument": {"uri": uri.as_str(), "languageId": request.language.id, "version": self.version, "text": request.text}
                 }))?;
                 self.document = Some((uri.clone(), request.text));
             }
@@ -364,7 +350,7 @@ impl<'a> Session<'a> {
     }
 
     fn shutdown(&mut self) {
-        // Give rust-analyzer a chance to shut down even after the UI drops the client.
+        // Give the server a chance to shut down even after the UI drops the client.
         let id = self.next_id;
         if self
             .send(&json!({"jsonrpc": "2.0", "id": id, "method": "shutdown"}))
@@ -391,34 +377,6 @@ impl Drop for Session<'_> {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
-}
-
-fn analyzer() -> Option<PathBuf> {
-    let path = env::var_os("PATH").unwrap_or_default();
-    let cargo = env::var_os("CARGO_HOME")
-        .map(PathBuf::from)
-        .or_else(|| env::home_dir().map(|home| home.join(".cargo")))
-        .map(|home| home.join("bin"));
-    let name = if cfg!(windows) {
-        "rust-analyzer.exe"
-    } else {
-        "rust-analyzer"
-    };
-    env::split_paths(&path)
-        .chain(cargo)
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(name))
-        .find(|path| path.is_file())
-}
-
-/// Finds the nearest Cargo manifest above a Rust source file.
-pub(crate) fn cargo_root(path: &Path) -> Option<&Path> {
-    if !is_rust_source(path) {
-        return None;
-    }
-    path.parent()?
-        .ancestors()
-        .find(|dir| dir.join("Cargo.toml").is_file())
 }
 
 fn file_uri(path: &Path) -> io::Result<Url> {
