@@ -75,38 +75,25 @@ fn renders_nested_and_two_space_indentation_guides() -> io::Result<()> {
     let path = folder.path().join("main.rs");
     fs::write(
         &path,
-        "fn main() {\n    if ready {\n        run();\n    }\n}\n",
+        "fn main() {\n    if ready {\n        /**\n         * Docs\n         */\n        run();\n    }\n}\n",
     )?;
     let mut app = App::new(folder.path().to_path_buf());
     app.open_startup_path(&path);
     let mut terminal = Terminal::new(TestBackend::new(80, 16)).expect("test backend initializes");
     let screen = render(&mut terminal, &mut app);
-    let guide = Color::Rgb(79, 85, 95);
     let buffer = terminal.backend().buffer();
-    assert_eq!(
-        buffer[(screen.editor_text.x + 3, screen.editor_text.y + 1)].symbol(),
-        "│"
-    );
-    assert_eq!(
-        buffer[(screen.editor_text.x + 3, screen.editor_text.y + 1)].fg,
-        guide
-    );
-    assert_eq!(
-        buffer[(screen.editor_text.x + 3, screen.editor_text.y + 2)].symbol(),
-        "│"
-    );
-    assert_eq!(
-        buffer[(screen.editor_text.x + 7, screen.editor_text.y + 2)].symbol(),
-        "│"
-    );
-    assert_ne!(
-        buffer[(screen.editor_text.x + 3, screen.editor_text.y)].symbol(),
-        "│"
-    );
-    assert_ne!(
-        buffer[(screen.editor_text.x + 3, screen.editor_text.y + 4)].symbol(),
-        "│"
-    );
+    let (x, y) = (screen.editor_text.x, screen.editor_text.y);
+    for (line, expected) in [0, 1, 2, 2, 2, 2, 1, 0].into_iter().enumerate() {
+        let row = y + line as u16;
+        let guides = (x..screen.editor_text.right())
+            .filter(|&column| buffer[(column, row)].symbol() == "│")
+            .count();
+        assert_eq!(guides, expected, "line {}", line + 1);
+    }
+    assert_eq!(buffer[(x + 3, y + 3)].symbol(), "│");
+    assert_eq!(buffer[(x + 7, y + 3)].symbol(), "│");
+    assert_eq!(buffer[(x + 8, y + 3)].symbol(), " ");
+    assert_eq!(buffer[(x + 9, y + 3)].symbol(), "*");
 
     let path = folder.path().join("nested.js");
     fs::write(&path, "if (ready) {\n  run();\n    nested();\n}\n")?;

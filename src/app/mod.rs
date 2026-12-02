@@ -37,8 +37,8 @@ use crate::{
 };
 use clipboard::Clipboard;
 pub(crate) use consoles::{ConsoleAction, Consoles};
-pub(crate) use explorer::Entry;
 use explorer::Explorer;
+pub(crate) use explorer::{Entry, OPEN_FOLDER_ICON};
 pub(crate) use general::{General, GeneralField};
 pub(crate) use menu::{Menu, MenuItem, ShortcutRow, shortcut_count, shortcuts};
 pub(crate) use source_control::{

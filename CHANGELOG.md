@@ -130,6 +130,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Keep editor indentation guides at full levels even around aligned comments,
+  and use compact explorer guides and folder icons with expansion arrows.
 - Show and activate the resize handle on both borders shared by Explorer/Git
   and Editor/Terminal, so either panel can be resized by dragging its divider.
 - Explain separately when completion is unavailable for the current language

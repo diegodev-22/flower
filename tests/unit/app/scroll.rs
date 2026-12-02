@@ -334,8 +334,12 @@ fn wrapped_rows_keep_wide_characters_and_mouse_coordinates_aligned() -> io::Resu
     let screen = render(&mut terminal, &mut app);
     let point = Position::new(screen.editor_text.x + 6, screen.editor_text.y + 1);
     assert_eq!(
-        terminal.backend().buffer()[(point.x - 1, point.y)].symbol(),
+        terminal.backend().buffer()[(point.x - 3, point.y)].symbol(),
         "│"
+    );
+    assert_eq!(
+        terminal.backend().buffer()[(point.x - 1, point.y)].symbol(),
+        " "
     );
     assert_eq!(
         terminal.backend().buffer()[(point.x, point.y)].symbol(),

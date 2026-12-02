@@ -9,9 +9,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::editor::{SAVE_PREFIX, SAVE_SUFFIX, text::display_width};
+use crate::editor::{SAVE_PREFIX, SAVE_SUFFIX, text::display_width_from};
 
 use super::{file_name, project};
+
+pub(crate) const OPEN_FOLDER_ICON: &str = "🗁";
+const CLOSED_FOLDER_ICON: &str = "🗀";
+const TREE_INDENT: usize = 2;
 
 /// A file or directory in the flattened tree, with its indentation level.
 pub(crate) struct Entry {
@@ -19,47 +23,34 @@ pub(crate) struct Entry {
     pub(crate) depth: usize,
     pub(crate) directory: bool,
     pub(crate) expanded: bool,
-    /// Whether each ancestor has more siblings below it in the displayed tree.
-    pub(crate) continuing_ancestors: Vec<bool>,
-    /// Whether this entry is the last visible child of its parent.
-    pub(crate) last_sibling: bool,
 }
 
 impl Entry {
-    /// Returns the tree connectors before this entry's icon or name.
+    /// Returns one compact vertical guide for each parent folder.
     pub(crate) fn tree_prefix(&self) -> String {
-        let mut prefix = String::with_capacity(self.continuing_ancestors.len() * 4 + 4);
-        for &continues in &self.continuing_ancestors {
-            prefix.push_str(if continues { "│   " } else { "    " });
+        let mut prefix = String::with_capacity(1 + self.depth * "│ ".len());
+        prefix.push(' ');
+        for _ in 0..self.depth {
+            prefix.push_str("│ ");
         }
-        prefix.push_str(if self.last_sibling {
-            "└── "
-        } else {
-            "├── "
-        });
         prefix
     }
 
-    /// Returns a folder glyph that distinguishes expanded and collapsed folders.
-    pub(crate) fn folder_icon(&self) -> Option<&'static str> {
-        self.directory
-            .then_some(if self.expanded { "📂" } else { "📁" })
-    }
-
-    /// Returns the entry name without its tree prefix or folder icon.
-    pub(crate) fn name(&self) -> String {
-        file_name(&self.path).into_owned()
-    }
-
-    /// Returns the complete display label used to measure horizontal scrolling.
-    pub(crate) fn label(&self) -> String {
-        let mut label = self.tree_prefix();
-        if let Some(icon) = self.folder_icon() {
-            label.push_str(icon);
-            label.push(' ');
+    /// Returns the padded expansion marker and the text-style folder icon.
+    /// Files reserve the same columns so sibling names align.
+    pub(crate) fn markers(&self) -> (&'static str, &'static str) {
+        match (self.directory, self.expanded) {
+            (true, true) => ("v ", OPEN_FOLDER_ICON),
+            (true, false) => ("> ", CLOSED_FOLDER_ICON),
+            (false, _) => ("  ", " "),
         }
-        label.push_str(&self.name());
-        label
+    }
+
+    fn width(&self) -> usize {
+        let (chevron, icon) = self.markers();
+        let prefix = 1 + self.depth * TREE_INDENT + chevron.len();
+        let name_column = prefix + display_width_from(icon, prefix) + 1;
+        name_column + display_width_from(&file_name(&self.path), name_column)
     }
 }
 
@@ -96,7 +87,7 @@ impl Explorer {
 
     /// Rebuilds the visible tree without following symlinks or junctions.
     pub(super) fn refresh(&mut self) -> io::Result<()> {
-        let mut pending = children(&self.root, 0, Vec::new(), &self.expanded)?;
+        let mut pending = children(&self.root, 0, &self.expanded)?;
         self.languages = project::languages(
             pending
                 .iter()
@@ -108,14 +99,7 @@ impl Explorer {
         while let Some(mut entry) = pending.pop() {
             if entry.expanded {
                 // A disappearing subfolder should not hide its siblings.
-                let mut continuing_ancestors = entry.continuing_ancestors.clone();
-                continuing_ancestors.push(!entry.last_sibling);
-                match children(
-                    &entry.path,
-                    entry.depth + 1,
-                    continuing_ancestors,
-                    &self.expanded,
-                ) {
+                match children(&entry.path, entry.depth + 1, &self.expanded) {
                     Ok(children) => {
                         expanded.insert(entry.path.clone());
                         pending.extend(children);
@@ -132,11 +116,7 @@ impl Explorer {
             .unwrap_or_else(|| self.selected.min(rows.len().saturating_sub(1)));
         self.reveal_selection |= selected != self.selected;
         self.selected = selected;
-        self.content_width = rows
-            .iter()
-            .map(|entry| display_width(&entry.label()))
-            .max()
-            .unwrap_or(0);
+        self.content_width = rows.iter().map(Entry::width).max().unwrap_or(0);
         self.rows = rows;
         self.expanded = expanded;
         self.top = self.top.min(self.rows.len().saturating_sub(1));
@@ -192,12 +172,7 @@ impl Explorer {
 }
 
 /// Returns siblings in reverse display order for a last-in, first-out traversal.
-fn children(
-    root: &Path,
-    depth: usize,
-    continuing_ancestors: Vec<bool>,
-    expanded: &HashSet<PathBuf>,
-) -> io::Result<Vec<Entry>> {
+fn children(root: &Path, depth: usize, expanded: &HashSet<PathBuf>) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(root)? {
         let Ok(entry) = entry else { continue };
@@ -219,8 +194,6 @@ fn children(
             directory: kind.is_dir(),
             expanded: kind.is_dir() && expanded.contains(&path),
             depth,
-            continuing_ancestors: continuing_ancestors.clone(),
-            last_sibling: false,
             path,
         });
     }
@@ -234,10 +207,6 @@ fn children(
             std::cmp::Reverse(entry.path.clone()),
         )
     });
-    // `pending` is a stack, so the first reversed entry is the last one drawn.
-    if let Some(last) = entries.first_mut() {
-        last.last_sibling = true;
-    }
     Ok(entries)
 }
 

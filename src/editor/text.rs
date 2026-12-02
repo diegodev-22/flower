@@ -172,6 +172,37 @@ impl TextBuffer {
         (row..self.line_count()).map(|row| self.line(row))
     }
 
+    /// Estimates the indentation step from the start of a newly loaded document.
+    ///
+    /// Only changes by a full two- or four-space level provide evidence. The
+    /// extra column in a block comment or an aligned continuation is not a level.
+    pub(super) fn detect_indent_width(&self) -> usize {
+        let mut two_space_steps = 0;
+        let mut four_space_steps = 0;
+        let mut previous = 0;
+        for (_, line) in self.lines().take(128) {
+            let indent = leading_indent(line);
+            let content = &line[indent.len()..];
+            if content.is_empty() || content.starts_with('*') {
+                continue;
+            }
+            let columns = display_width(indent);
+            if !indent.contains('\t') {
+                match columns.saturating_sub(previous) {
+                    2 => two_space_steps += 1,
+                    4 => four_space_steps += 1,
+                    _ => {}
+                }
+            }
+            previous = columns;
+        }
+        if two_space_steps > four_space_steps {
+            2
+        } else {
+            TAB_WIDTH
+        }
+    }
+
     fn line(&self, row: usize) -> (usize, &str) {
         let start = self.line_starts[row];
         let line = if let Some(next) = self.line_starts.get(row + 1) {
@@ -700,7 +731,8 @@ impl TextBuffer {
     }
 }
 
-fn leading_indent(line: &str) -> &str {
+/// Returns the leading spaces and tabs without the rest of the line.
+pub(crate) fn leading_indent(line: &str) -> &str {
     &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
 }
 
