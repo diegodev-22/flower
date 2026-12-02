@@ -88,7 +88,8 @@ The bottom bar shows the active file's path or, with no files open, the project
 folder.
 
 The explorer uses compact vertical guides and folder icons to show the project
-tree. Use `>` to identify collapsed folders and `v` to identify expanded ones.
+tree. Folder icons follow the selected workbench border color. Use `>` to
+identify collapsed folders and `v` to identify expanded ones.
 The editor shows one subtle guide per indentation level, using the indentation
 style detected when the file is loaded.
 

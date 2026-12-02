@@ -159,6 +159,7 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
 
     let settings = Settings::at(folder.path().join("config"), folder.path().join("state"));
     let mut app = App::start(folder.path().to_path_buf(), settings, Some(&project));
+    app.settings.preferences.border_color = crate::settings::BorderColor::Purple;
     let wait_for_status = |app: &mut App| {
         let deadline = Instant::now() + Duration::from_secs(5);
         while app.git.needs_poll() {
@@ -173,6 +174,9 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
     let mut terminal = Terminal::new(TestBackend::new(100, 20)).expect("test backend initializes");
     let screen = render(&mut terminal, &mut app);
     assert!(screen.git_panel.is_empty());
+    let title_icon = &terminal.backend().buffer()[(screen.explorer.x + 2, screen.explorer.y + 1)];
+    assert_eq!(title_icon.symbol(), "🗁");
+    assert_eq!(title_icon.fg, Color::Rgb(190, 149, 249));
     let decoration = |app: &App, screen: &Screen, terminal: &Terminal<TestBackend>, name: &str| {
         let explorer = app.explorer.as_ref().expect("workspace is open");
         let index = explorer
@@ -233,7 +237,7 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
     let icon_y = screen.explorer_rows.y + (config_row - explorer.top) as u16;
     assert_eq!(
         terminal.backend().buffer()[(screen.explorer_rows.x + 3, icon_y)].fg,
-        Color::Rgb(211, 181, 121)
+        Color::Rgb(190, 149, 249)
     );
     let nested_row = entry_row("env.ts");
     assert_eq!(tree_symbol(nested_row, 1), "│");

@@ -47,7 +47,6 @@ const TEXT: Color = Color::Rgb(232, 232, 232);
 const MUTED: Color = Color::Rgb(170, 170, 170);
 const ACCENT: Color = Color::Rgb(218, 218, 218);
 const WARNING: Color = Color::Rgb(245, 192, 101);
-const FOLDER_ICON: Color = Color::Rgb(211, 181, 121);
 const TREE_GUIDE: Color = Color::Rgb(79, 85, 95);
 const INDENT_GUIDE: Color = Color::Rgb(68, 73, 82);
 const ACTIVE_INDENT_GUIDE: Color = Color::Rgb(101, 109, 122);
@@ -525,6 +524,7 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
 
     let title = format!(" {OPEN_FOLDER_ICON}{}", file_name(&explorer.root));
     let title_area = row(inner, 0);
+    let folder_icon_color = border_color(app.settings.preferences.border_color);
     label(
         frame,
         title_area,
@@ -532,7 +532,7 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         TERMINAL_STYLE.add_modifier(Modifier::BOLD),
     );
     if title_area.width >= 2 && title_area.height > 0 {
-        frame.buffer_mut()[(title_area.x + 1, title_area.y)].set_fg(FOLDER_ICON);
+        frame.buffer_mut()[(title_area.x + 1, title_area.y)].set_fg(folder_icon_color);
     }
     let rows = screen.explorer_rows;
     let vertical_space = if rows.width >= 4 { 2 } else { 0 };
@@ -584,7 +584,15 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         let selected = focused && explorer.top + line == explorer.selected;
         let row = row(area, line as u16);
         let decoration = app.git.decoration(&entry.path);
-        draw_explorer_entry(frame, row, entry, explorer.left, selected, decoration);
+        draw_explorer_entry(
+            frame,
+            row,
+            entry,
+            explorer.left,
+            selected,
+            decoration,
+            folder_icon_color,
+        );
         // Keep the status visible even when the file name scrolls out of view.
         if vertical_space > 0
             && let Some(change) = decoration
@@ -615,15 +623,12 @@ fn draw_explorer_entry(
     left: usize,
     selected: bool,
     decoration: Option<GitDecoration>,
+    folder_icon_color: Color,
 ) {
-    let background = match (selected, decoration.is_some()) {
-        (true, true) => BAR,
-        (true, false) => ACCENT,
-        (false, _) => Color::Reset,
-    };
+    let background = if selected { BAR } else { Color::Reset };
     let base = TERMINAL_STYLE.bg(background);
     let name_color = decoration.map_or(
-        if selected { INK } else { Color::Reset },
+        if selected { TEXT } else { Color::Reset },
         git_decoration_color,
     );
     let name_style = base.fg(name_color).add_modifier(if entry.directory {
@@ -631,10 +636,9 @@ fn draw_explorer_entry(
     } else {
         Modifier::empty()
     });
-    let light_selection = selected && decoration.is_none();
-    let tree_style = base.fg(if light_selection { INK } else { TREE_GUIDE });
-    let marker_style = base.fg(if light_selection { INK } else { MUTED });
-    let icon_style = base.fg(if light_selection { INK } else { FOLDER_ICON });
+    let tree_style = base.fg(if selected { MUTED } else { TREE_GUIDE });
+    let marker_style = base.fg(MUTED);
+    let icon_style = base.fg(folder_icon_color);
     let prefix = entry.tree_prefix();
     let (chevron, icon) = entry.markers();
     let name = file_name(&entry.path);
