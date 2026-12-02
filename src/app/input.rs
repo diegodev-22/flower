@@ -13,7 +13,7 @@ use super::{
     Overlay, clipboard::ClipboardAction, shortcut_count,
 };
 use crate::{
-    editor::text::{Movement, TextBuffer},
+    editor::text::{Indentation, Movement, TextBuffer},
     i18n::Message,
     ui::Screen,
 };
@@ -36,7 +36,6 @@ impl App {
                             .tab_at(point)
                             .map(|tab| (tab.index, tab.close.contains(point))),
                         screen.editor_split_button.contains(point),
-                        screen.rust_completion_button.contains(point),
                         screen.markdown_preview_button.contains(point),
                         screen.markdown_side_button.contains(point),
                     )
@@ -49,7 +48,7 @@ impl App {
                         screen.pane_divider.contains(point).then_some(point),
                         screen
                             .panel_divider_at(point)
-                            .map(|(panel, _)| (panel, point)),
+                            .map(|(panel, _, _)| (panel, point)),
                         screen
                             .console_split_divider
                             .contains(point)
@@ -173,7 +172,7 @@ impl App {
 
     fn overlay_key(&mut self, key: KeyEvent, screen: &Screen) {
         if key.code == KeyCode::Esc {
-            self.overlay = Overlay::None;
+            self.cancel_overlay();
             return;
         }
         let yes = self.language().yes_key();
@@ -236,6 +235,13 @@ impl App {
                 }
                 .min(last);
             }
+            Overlay::OpenPath {
+                browse_requested, ..
+            } if matches!(key.code, KeyCode::Char('b' | 'B'))
+                && key.modifiers == KeyModifiers::CONTROL =>
+            {
+                *browse_requested = true;
+            }
             Overlay::OpenPath { input, .. } => match key.code {
                 KeyCode::Enter if key.modifiers.is_empty() => self.submit_path(),
                 _ => edit_text(input, key, None),
@@ -278,7 +284,7 @@ impl App {
                     let action = *action;
                     self.discard(action);
                 }
-                KeyCode::Char('n' | 'N') | KeyCode::Enter => self.overlay = Overlay::None,
+                KeyCode::Char('n' | 'N') | KeyCode::Enter => self.cancel_overlay(),
                 _ => {}
             },
             _ => {}
@@ -323,7 +329,11 @@ impl App {
             return;
         }
         let slot = self.editor_view_slot(self.editor_side);
-        let rust = self.active_is_rust();
+        let indentation = match self.active_language() {
+            Some(language) if language.server == crate::lsp::Server::Python => Indentation::Python,
+            Some(_) => Indentation::Braces,
+            None => Indentation::Plain,
+        };
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
@@ -356,9 +366,16 @@ impl App {
         let buffer = &mut tab.document.buffer;
         if is_text_input(key.modifiers) {
             match key.code {
-                KeyCode::Enter => buffer.insert_newline(rust),
-                KeyCode::Tab => buffer.insert_indent(rust),
-                KeyCode::Char('}') if rust => buffer.type_rust_closing_brace(),
+                KeyCode::Enter => buffer.insert_newline(indentation),
+                KeyCode::Tab => buffer.insert_indent(indentation),
+                KeyCode::Backspace if indentation != Indentation::Plain => {
+                    buffer.backspace_code();
+                }
+                KeyCode::Char(character)
+                    if !character.is_control() && indentation != Indentation::Plain =>
+                {
+                    buffer.type_code_character(character, indentation);
+                }
                 _ => edit_text(buffer, key, Some(page)),
             }
         } else {
@@ -445,7 +462,7 @@ impl App {
             return;
         };
         let (command, text) = (*command, input.as_str().to_owned());
-        if self.open_path(command, &text) {
+        if self.open_path(command, &text) && matches!(self.overlay, Overlay::OpenPath { .. }) {
             self.overlay = Overlay::None;
         }
     }
@@ -750,9 +767,16 @@ impl App {
                 }
                 return;
             }
-            Overlay::OpenPath { input, left, .. } => {
+            Overlay::OpenPath {
+                input,
+                left,
+                browse_requested,
+                ..
+            } => {
                 if screen.accept.contains(point) {
                     self.submit_path();
+                } else if screen.browse.contains(point) {
+                    *browse_requested = true;
                 } else if screen.cancel.contains(point) {
                     self.overlay = Overlay::None;
                 } else if screen.path_input.contains(point) {
@@ -769,7 +793,7 @@ impl App {
                     let action = *action;
                     self.discard(action);
                 } else if screen.cancel.contains(point) {
-                    self.overlay = Overlay::None;
+                    self.cancel_overlay();
                 }
                 return;
             }
@@ -822,9 +846,6 @@ impl App {
             {
                 self.git_action(action);
             }
-        } else if screen.rust_completion_button.contains(point) {
-            self.focus = Focus::Editor;
-            self.request_completion(true);
         } else if screen.editor_split_button.contains(point) {
             self.toggle_editor_split();
         } else if screen.markdown_preview_button.contains(point) {

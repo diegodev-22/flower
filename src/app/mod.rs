@@ -38,9 +38,12 @@ use crate::{
 use clipboard::Clipboard;
 pub(crate) use consoles::{ConsoleAction, Consoles};
 use explorer::Explorer;
+pub(crate) use explorer::{Entry, OPEN_FOLDER_ICON};
 pub(crate) use general::{General, GeneralField};
 pub(crate) use menu::{Menu, MenuItem, ShortcutRow, shortcut_count, shortcuts};
-pub(crate) use source_control::{GITHUB_CLI_INSTALL, GitAction, GitDialog, HistoryRow, Repository};
+pub(crate) use source_control::{
+    GITHUB_CLI_INSTALL, GitAction, GitDecoration, GitDialog, HistoryRow, Repository,
+};
 
 /// Controls which pane receives unmodified keys and shows a focused border.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -120,6 +123,7 @@ pub(crate) enum Overlay {
         command: Command,
         input: Box<TextBuffer>,
         left: usize,
+        browse_requested: bool,
     },
     ConfirmDiscard(DiscardAction),
     Git(Box<GitDialog>),
@@ -131,6 +135,7 @@ pub(crate) enum DiscardAction {
     Quit,
     CloseTab(usize),
     CloseAllTabs,
+    SwitchProject,
 }
 
 /// Stores a single document and color cache shared by both editor groups.
@@ -194,6 +199,7 @@ pub(crate) struct App {
     pub(crate) settings: Settings,
     pub(crate) explorer: Option<Explorer>,
     pub(crate) tabs: Vec<Tab>,
+    pending_project: Option<Explorer>,
     /// Active tab in the primary editor group.
     pub(crate) active: Option<usize>,
     /// Active tab in the optional secondary editor group.
@@ -225,6 +231,7 @@ impl App {
             settings: Settings::default(),
             explorer: None,
             tabs: Vec::new(),
+            pending_project: None,
             active: None,
             split_active: None,
             editor_side: EditorSide::Primary,
@@ -372,12 +379,13 @@ impl App {
             })
     }
 
-    /// Recognizes Rust source independently of background syntax detection.
-    pub(crate) fn active_is_rust(&self) -> bool {
+    /// Recognizes the active file's programming language by its path.
+    fn active_language(&self) -> Option<crate::lsp::Language> {
         self.active_tab()
-            .is_some_and(|tab| crate::editor::is_rust_source(&tab.document.path))
+            .and_then(|tab| crate::lsp::Language::for_path(&tab.document.path))
     }
 
+    /// Reports whether the active file has an LSP adapter.
     pub(crate) fn editor_is_preview(&self, side: EditorSide) -> bool {
         self.previews[side.slot()].is_some()
     }
@@ -575,6 +583,7 @@ impl App {
                     command,
                     input: Box::new(TextBuffer::new(String::new())),
                     left: 0,
+                    browse_requested: false,
                 };
             }
             Command::Save => self.save_active(),
@@ -599,7 +608,9 @@ impl App {
     fn request_discard(&mut self, action: DiscardAction) {
         let affected = match action {
             DiscardAction::CloseTab(index) => &self.tabs[index..=index],
-            DiscardAction::CloseAllTabs | DiscardAction::Quit => &self.tabs,
+            DiscardAction::CloseAllTabs | DiscardAction::Quit | DiscardAction::SwitchProject => {
+                &self.tabs
+            }
         };
         if affected.iter().any(|tab| tab.document.is_dirty()) {
             self.overlay = Overlay::ConfirmDiscard(action);
@@ -614,14 +625,37 @@ impl App {
             DiscardAction::Quit => self.should_exit = true,
             DiscardAction::CloseTab(index) => self.close_tab(index),
             DiscardAction::CloseAllTabs if !self.tabs.is_empty() => {
-                self.tabs.clear();
-                self.split_active = None;
-                self.editor_side = EditorSide::Primary;
-                self.editor_split_width = None;
+                self.reset_tabs();
                 self.clear_active_tab();
             }
             DiscardAction::CloseAllTabs => {}
+            DiscardAction::SwitchProject => {
+                if let Some(explorer) = self.pending_project.take() {
+                    self.reset_tabs();
+                    self.open_workspace(explorer);
+                }
+            }
         }
+    }
+
+    /// Clears every editor group and its documents without refreshing workspace state.
+    fn reset_tabs(&mut self) {
+        self.dismiss_completion();
+        self.tabs.clear();
+        self.active = None;
+        self.split_active = None;
+        self.previews = Default::default();
+        self.editor_side = EditorSide::Primary;
+        self.editor_split_width = None;
+        self.selecting_text = false;
+        self.scroll_drag = None;
+        self.status = None;
+    }
+
+    /// Cancels the current overlay and any project switch waiting for confirmation.
+    fn cancel_overlay(&mut self) {
+        self.pending_project = None;
+        self.overlay = Overlay::None;
     }
 
     /// Keeps the active document when closing a background tab. If the active
@@ -696,13 +730,15 @@ impl App {
             self.status = Some(Message::new("status-enter-path"));
             return false;
         }
-        let result = self
-            .resolve(Path::new(path))
-            .and_then(|path| match command {
-                Command::OpenFolder => self.open_folder(path),
-                Command::OpenFile => self.open_file(path),
-                _ => Ok(()),
-            });
+        self.open_path_value(command, Path::new(path))
+    }
+
+    fn open_path_value(&mut self, command: Command, path: &Path) -> bool {
+        let result = self.resolve(path).and_then(|path| match command {
+            Command::OpenFolder => self.open_folder(path),
+            Command::OpenFile => self.open_file(path),
+            _ => Ok(()),
+        });
         if let Err(error) = result {
             self.status = Some(Message::error("status-path-error", error));
             return false;
@@ -710,16 +746,60 @@ impl App {
         true
     }
 
-    /// Replaces the explorer root without closing any open documents.
+    /// Returns the workspace or launch directory for the native path picker.
+    pub(crate) fn path_picker_directory(&self) -> &Path {
+        self.explorer
+            .as_ref()
+            .map_or(self.cwd.as_path(), |explorer| &explorer.root)
+    }
+
+    /// Completes a native picker request after the terminal has resumed.
+    pub(crate) fn take_path_picker_request(&mut self) -> Option<Command> {
+        let Overlay::OpenPath {
+            command,
+            browse_requested,
+            ..
+        } = &mut self.overlay
+        else {
+            return None;
+        };
+        std::mem::take(browse_requested).then_some(*command)
+    }
+
+    /// Opens a picker result and preserves its path in the manual-entry dialog on error.
+    pub(crate) fn accept_path_picker_selection(&mut self, command: Command, path: PathBuf) {
+        if self.open_path_value(command, &path) && matches!(self.overlay, Overlay::OpenPath { .. })
+        {
+            self.overlay = Overlay::None;
+        } else if let Overlay::OpenPath { input, .. } = &mut self.overlay {
+            **input = TextBuffer::new(path.to_string_lossy().into_owned());
+        }
+    }
+
+    /// Opens a different project after confirming before discarding dirty tabs.
     fn open_folder(&mut self, path: PathBuf) -> io::Result<()> {
         let explorer = Explorer::open(path)?;
+        if self
+            .explorer
+            .as_ref()
+            .is_some_and(|current| current.root == explorer.root)
+        {
+            self.open_workspace(explorer);
+        } else {
+            self.pending_project = Some(explorer);
+            self.request_discard(DiscardAction::SwitchProject);
+        }
+        Ok(())
+    }
+
+    /// Remembers and displays an accepted workspace.
+    fn open_workspace(&mut self, explorer: Explorer) {
         self.status = self
             .settings
             .remember_project(&explorer.root)
             .err()
             .map(|error| Message::error("status-project-not-saved", error));
         self.show_workspace(explorer);
-        Ok(())
     }
 
     fn show_workspace(&mut self, explorer: Explorer) {

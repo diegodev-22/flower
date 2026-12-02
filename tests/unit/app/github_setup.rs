@@ -20,6 +20,7 @@ fn offers_copyable_installation_instructions_when_github_cli_is_missing() -> std
     app.git.job = Some(Job {
         context: folder.path().to_path_buf(),
         operation: Some(GitAction::GithubAccount),
+        include_details: true,
         completion,
     });
     assert!(app.poll_source_control());

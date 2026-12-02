@@ -18,15 +18,18 @@ use ratatui::{
     Frame,
     layout::{Constraint, Layout, Margin, Position, Rect},
     style::{Color, Modifier, Style},
+    text::{Line, Span},
     widgets::{Block, BorderType, Clear, Paragraph},
 };
 
 use crate::{
     app::{
-        App, Command, ConsoleAction, DiscardAction, EditorSide, Focus, GeneralField, GitAction,
-        Menu, MenuItem, Overlay, file_name, reveal,
+        App, Command, ConsoleAction, DiscardAction, EditorSide, Entry, Focus, GeneralField,
+        GitAction, GitDecoration, Menu, MenuItem, OPEN_FOLDER_ICON, Overlay, file_name, reveal,
     },
-    editor::text::{clip_line, display_width},
+    editor::text::{
+        clip_line, display_width, display_width_from, leading_indent, visible_graphemes,
+    },
     i18n::{Language, Message},
     settings::BorderColor,
 };
@@ -44,6 +47,9 @@ const TEXT: Color = Color::Rgb(232, 232, 232);
 const MUTED: Color = Color::Rgb(170, 170, 170);
 const ACCENT: Color = Color::Rgb(218, 218, 218);
 const WARNING: Color = Color::Rgb(245, 192, 101);
+const TREE_GUIDE: Color = Color::Rgb(79, 85, 95);
+const INDENT_GUIDE: Color = Color::Rgb(68, 73, 82);
+const ACTIVE_INDENT_GUIDE: Color = Color::Rgb(101, 109, 122);
 const SCROLL_THUMB: Color = Color::Rgb(130, 130, 130);
 const SCROLL_TRACK: Color = Color::Rgb(74, 74, 74);
 const MIN_EXPLORER_WIDTH: u16 = 10;
@@ -56,6 +62,7 @@ pub(crate) const MIN_CONSOLE_GRID_WIDTH: u16 = 5;
 /// The visible targets for mouse input; hidden targets have empty rectangles.
 #[derive(Default)]
 pub(crate) struct Screen {
+    pub(crate) topbar: Rect,
     pub(crate) menu_buttons: Vec<(Menu, Rect)>,
     pub(crate) explorer: Rect,
     pub(crate) explorer_rows: Rect,
@@ -70,7 +77,6 @@ pub(crate) struct Screen {
     pub(crate) editor_horizontal: ScrollTarget,
     pub(crate) editor_left_limit: usize,
     pub(crate) editor_split_button: Rect,
-    pub(crate) rust_completion_button: Rect,
     pub(crate) markdown_preview_button: Rect,
     pub(crate) markdown_side_button: Rect,
     pub(crate) editor_split_divider: Rect,
@@ -83,6 +89,7 @@ pub(crate) struct Screen {
     pub(crate) shortcut_scroll: ScrollTarget,
     pub(crate) path_input: Rect,
     pub(crate) accept: Rect,
+    pub(crate) browse: Rect,
     pub(crate) cancel: Rect,
     pub(crate) wrap_toggle: Rect,
     pub(crate) terminal_panel: Rect,
@@ -164,7 +171,7 @@ impl Screen {
             .find(|grid| grid.area.contains(point))
     }
 
-    pub(crate) fn panel_divider_at(&self, point: Position) -> Option<(Panel, u16)> {
+    pub(crate) fn panel_divider_at(&self, point: Position) -> Option<(Panel, u16, u16)> {
         [
             (
                 Panel::Terminal,
@@ -175,7 +182,9 @@ impl Screen {
         ]
         .into_iter()
         .find_map(|(panel, divider, area)| {
-            divider.contains(point).then_some((panel, area.bottom()))
+            divider
+                .contains(point)
+                .then_some((panel, area.bottom(), area.y))
         })
     }
 }
@@ -188,8 +197,9 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
     let language = app.language();
     let border = border_color(app.settings.preferences.border_color);
     frame.render_widget(Block::default().style(TERMINAL_STYLE), bounds);
-    let [header, workbench, footer] = Layout::vertical([
-        Constraint::Length(1),
+    let topbar_height = if bounds.height >= 5 { 3 } else { 1 };
+    let [topbar, workbench, footer] = Layout::vertical([
+        Constraint::Length(topbar_height),
         Constraint::Min(0),
         Constraint::Length(1),
     ])
@@ -222,17 +232,17 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
             Rect::ZERO
         },
         terminal_panel,
-        console_grid_divider: row(terminal_panel, 0),
+        console_grid_divider: panel_divider(editor, terminal_panel),
         git_panel,
         git_divider: if app.git.expanded {
             Rect::ZERO
         } else {
-            row(git_panel, 0)
+            panel_divider(explorer, git_panel)
         },
         ..Screen::default()
     };
 
-    menus::bar(frame, header, language, &app.overlay, &mut screen);
+    menus::bar(frame, topbar, language, &app.overlay, border, &mut screen);
     draw_explorer(frame, app, &mut screen);
     draw_editor(frame, app, &mut screen);
     consoles::draw(frame, app, &mut screen);
@@ -288,7 +298,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
     }
     if matches!(app.overlay, Overlay::None)
         && let Some(point) = app.pointer
-        && let Some((panel, _)) = screen.panel_divider_at(point)
+        && let Some((panel, _, _)) = screen.panel_divider_at(point)
     {
         let divider = match panel {
             Panel::Terminal => screen.console_grid_divider,
@@ -343,13 +353,14 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
             command,
             input,
             left,
+            ..
         } => {
             let title = if *command == Command::OpenFolder {
                 "command-open-folder"
             } else {
                 "command-open-file"
             };
-            let inner = dialog(frame, (62, 7), &language.text(title), border);
+            let inner = dialog(frame, (72, 7), &language.text(title), border);
             label(
                 frame,
                 row(inner, 0),
@@ -377,10 +388,11 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
                     screen.path_input.y,
                 ));
             }
-            buttons(
+            path_buttons(
                 frame,
                 row(inner, 3),
                 &language.text("button-open"),
+                &language.text("button-browse"),
                 &language.text("button-cancel"),
                 &mut screen,
             );
@@ -393,6 +405,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
                     file_name(&app.tabs[index].document.path).into_owned(),
                 ),
                 DiscardAction::CloseAllTabs => Message::new("close-all-tabs-question"),
+                DiscardAction::SwitchProject => Message::new("switch-project-question"),
             };
             let inner = dialog(frame, (76, 7), &language.text("discard-title"), border);
             label(
@@ -419,6 +432,14 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
         Overlay::None => {}
     }
     screen
+}
+
+/// Covers both adjacent borders between vertically stacked panels.
+fn panel_divider(upper: Rect, lower: Rect) -> Rect {
+    if upper.is_empty() || lower.is_empty() {
+        return Rect::ZERO;
+    }
+    Rect::new(lower.x, lower.y.saturating_sub(1), lower.width, 2)
 }
 
 /// Keeps enough rows for both panes unless the user expands the lower one.
@@ -507,13 +528,18 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         return;
     };
 
-    let title = format!(" {}", file_name(&explorer.root));
+    let title = format!(" {OPEN_FOLDER_ICON}{}", file_name(&explorer.root));
+    let title_area = row(inner, 0);
+    let folder_icon_color = border_color(app.settings.preferences.border_color);
     label(
         frame,
-        row(inner, 0),
+        title_area,
         &title,
         TERMINAL_STYLE.add_modifier(Modifier::BOLD),
     );
+    if title_area.width >= 2 && title_area.height > 0 {
+        frame.buffer_mut()[(title_area.x + 1, title_area.y)].set_fg(folder_icon_color);
+    }
     let rows = screen.explorer_rows;
     let vertical_space = if rows.width >= 4 { 2 } else { 0 };
     screen.explorer_rows.width -= vertical_space;
@@ -561,16 +587,96 @@ fn draw_explorer(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         .take(height)
         .enumerate()
     {
-        let selected = explorer.top + line == explorer.selected;
-        let row_style = if selected && focused {
-            style(INK, ACCENT)
-        } else if entry.directory {
-            TERMINAL_STYLE.add_modifier(Modifier::BOLD)
-        } else {
-            TERMINAL_STYLE
-        };
-        let text = clip_line(&entry.label(), explorer.left, width);
-        label(frame, row(area, line as u16), &text, row_style);
+        let selected = focused && explorer.top + line == explorer.selected;
+        let row = row(area, line as u16);
+        let decoration = app.git.decoration(&entry.path);
+        draw_explorer_entry(
+            frame,
+            row,
+            entry,
+            explorer.left,
+            selected,
+            decoration,
+            folder_icon_color,
+        );
+        // Keep the status visible even when the file name scrolls out of view.
+        if vertical_space > 0
+            && let Some(change) = decoration
+        {
+            let foreground = git_decoration_color(change);
+            let badge = if entry.directory {
+                "•"
+            } else {
+                change.badge()
+            };
+            label(
+                frame,
+                Rect::new(rows.right() - 1, row.y, 1, 1),
+                badge,
+                TERMINAL_STYLE
+                    .fg(foreground)
+                    .bg(if selected { BAR } else { Color::Reset }),
+            );
+        }
+    }
+}
+
+/// Renders clipped tree segments separately so guides, icons, and Git colors stay distinct.
+fn draw_explorer_entry(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    entry: &Entry,
+    left: usize,
+    selected: bool,
+    decoration: Option<GitDecoration>,
+    folder_icon_color: Color,
+) {
+    let background = if selected { BAR } else { Color::Reset };
+    let base = TERMINAL_STYLE.bg(background);
+    let name_color = decoration.map_or(
+        if selected { TEXT } else { Color::Reset },
+        git_decoration_color,
+    );
+    let name_style = base.fg(name_color).add_modifier(if entry.directory {
+        Modifier::BOLD
+    } else {
+        Modifier::empty()
+    });
+    let tree_style = base.fg(if selected { MUTED } else { TREE_GUIDE });
+    let marker_style = base.fg(MUTED);
+    let icon_style = base.fg(folder_icon_color);
+    let prefix = entry.tree_prefix();
+    let (chevron, icon) = entry.markers();
+    let name = file_name(&entry.path);
+    let mut column = 0_usize;
+    let width = usize::from(area.width);
+    let mut spans = Vec::with_capacity(4);
+    for (text, text_style) in [
+        (prefix.as_str(), tree_style),
+        (chevron, marker_style),
+        (icon, icon_style),
+        (name.as_ref(), name_style),
+    ] {
+        if column >= left.saturating_add(width) {
+            break;
+        }
+        let clipped: String = visible_graphemes(text, column, left, width)
+            .map(|(_, symbol)| symbol)
+            .collect();
+        if !clipped.is_empty() {
+            spans.push(Span::styled(clipped, text_style));
+        }
+        column += display_width_from(text, column);
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)).style(base), area);
+}
+
+/// Maps an explorer Git status to its change color.
+fn git_decoration_color(change: GitDecoration) -> Color {
+    match change {
+        GitDecoration::Untracked | GitDecoration::Added => Color::Rgb(115, 201, 145),
+        GitDecoration::Modified => WARNING,
+        GitDecoration::Conflict => Color::Rgb(241, 130, 130),
     }
 }
 
@@ -628,19 +734,6 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
                 symbol,
                 EDITOR_TOOLBAR_BUTTON_WIDTH,
             );
-        }
-    }
-    if app.active_is_rust() {
-        let title = format!(" {} ", language.text("editor-suggest"));
-        let width = display_width(&title) as u16;
-        let (title, width) = if tab_area.width >= width + tabs::MIN_TAB_WIDTH {
-            (title.as_str(), width)
-        } else {
-            (" F4 ", 4)
-        };
-        if tab_area.width >= width + tabs::MIN_TAB_WIDTH {
-            screen.rust_completion_button =
-                editor_toolbar_button(frame, &mut tab_area, app.pointer, title, width);
         }
     }
     tabs::draw(frame, app, tab_area, screen);
@@ -825,6 +918,7 @@ fn draw_editor_view(
     let (cursor_row, cursor_column) = view.viewport.caret(cursor_line, cursor_column);
     let selection = buffer.selection();
     let first_line = view.viewport.row(view.top).line;
+    let indent_width = tab.document.indent_width;
     let mut lines = buffer.lines_from(first_line).peekable();
     let mut logical = first_line;
     for row_index in view.top..end {
@@ -837,7 +931,8 @@ fn draw_editor_view(
             break;
         };
         let active_row = focused && cursor_row == row_index;
-        let mut area = row(text_area, (row_index - view.top) as u16);
+        let screen_row = row(text_area, (row_index - view.top) as u16);
+        let mut area = screen_row;
         if visual.start == 0 {
             let number_style = TERMINAL_STYLE.add_modifier(if active_row {
                 Modifier::BOLD
@@ -868,6 +963,23 @@ fn draw_editor_view(
             base: TERMINAL_STYLE,
         }
         .draw(frame, area);
+        let (guide_area, guide_left, leading_columns) = if visual.start == 0 {
+            (area, view.left, display_width(leading_indent(line)))
+        } else {
+            (
+                Rect::new(screen_row.x, screen_row.y, indent, 1),
+                0,
+                visual.indent,
+            )
+        };
+        draw_indent_guides(
+            frame,
+            guide_area,
+            guide_left,
+            leading_columns,
+            indent_width,
+            active_row,
+        );
     }
     let cursor_column = if wrap {
         cursor_column.min(width.saturating_sub(1))
@@ -887,6 +999,30 @@ fn draw_editor_view(
         frame.set_cursor_position(caret);
     }
     screen.editor_views.push(target);
+}
+
+/// Draws a guide at the start of each full indentation level.
+fn draw_indent_guides(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    left: usize,
+    leading_columns: usize,
+    indent_width: usize,
+    active: bool,
+) {
+    let first = left.div_ceil(indent_width) * indent_width;
+    let full_indent = leading_columns - leading_columns % indent_width;
+    let end = full_indent.min(left + usize::from(area.width));
+    let color = if active {
+        ACTIVE_INDENT_GUIDE
+    } else {
+        INDENT_GUIDE
+    };
+    for column in (first..end).step_by(indent_width) {
+        frame.buffer_mut()[(area.x + (column - left) as u16, area.y)]
+            .set_symbol("│")
+            .set_fg(color);
+    }
 }
 
 fn draw_completion(frame: &mut Frame<'_>, app: &App, screen: &Screen) {
@@ -1006,6 +1142,34 @@ fn buttons(frame: &mut Frame<'_>, area: Rect, accept: &str, cancel: &str, screen
     screen.accept = accept_area;
     screen.cancel = cancel_area;
     label(frame, accept_area, &accept, style(INK, ACCENT));
+    label(frame, cancel_area, &cancel, style(TEXT, BAR));
+}
+
+fn path_buttons(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    accept: &str,
+    browse: &str,
+    cancel: &str,
+    screen: &mut Screen,
+) {
+    let accept = format!(" {accept} ");
+    let browse = format!(" {browse} ");
+    let cancel = format!(" {cancel} ");
+    let [accept_area, _, browse_area, _, cancel_area, _] = Layout::horizontal([
+        Constraint::Length(display_width(&accept) as u16),
+        Constraint::Length(1),
+        Constraint::Length(display_width(&browse) as u16),
+        Constraint::Length(1),
+        Constraint::Length(display_width(&cancel) as u16),
+        Constraint::Min(0),
+    ])
+    .areas(area);
+    screen.accept = accept_area;
+    screen.browse = browse_area;
+    screen.cancel = cancel_area;
+    label(frame, accept_area, &accept, style(INK, ACCENT));
+    label(frame, browse_area, &browse, style(TEXT, BAR));
     label(frame, cancel_area, &cancel, style(TEXT, BAR));
 }
 

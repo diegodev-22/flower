@@ -4,6 +4,7 @@
 //! a later setup step, input read, or render fails.
 
 pub(crate) mod console;
+mod file_dialog;
 
 use std::{
     io::{self, BufWriter, Stdout, Write},
@@ -23,7 +24,10 @@ use crossterm::{
 };
 use ratatui::{Terminal, backend::CrosstermBackend};
 
-use crate::{app::App, ui};
+use crate::{
+    app::{App, Command},
+    ui,
+};
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 const EDIT_IDLE: Duration = Duration::from_millis(45);
@@ -48,11 +52,15 @@ pub(crate) fn run(app: &mut App) -> io::Result<()> {
     result.and(session.restore())
 }
 
-fn drive(app: &mut App, stdout: Stdout, session: &mut Session) -> io::Result<()> {
+fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result<()> {
     // The backend flushes at frame boundaries; batch its small escape sequences.
     let output = BufWriter::new(stdout.lock());
-    let mut terminal = Terminal::new(CrosstermBackend::new(output))?;
-    let mut terminal_height = terminal.size()?.height;
+    let mut terminal = Some(Terminal::new(CrosstermBackend::new(output))?);
+    let mut terminal_height = terminal
+        .as_mut()
+        .expect("the terminal is active")
+        .size()?
+        .height;
     let mut next_refresh = Instant::now() + REFRESH_INTERVAL;
     let mut edit_idle_until = Instant::now();
     let mut selection_scroll = None;
@@ -74,10 +82,11 @@ fn drive(app: &mut App, stdout: Stdout, session: &mut Session) -> io::Result<()>
         let edits_ready = now >= edit_idle_until;
         redraw |= app.update_syntax(edits_ready, terminal_height);
         if redraw {
-            terminal.draw(|frame| {
+            let active_terminal = terminal.as_mut().expect("the terminal is active");
+            active_terminal.draw(|frame| {
                 screen = ui::draw(frame, app, session.pointer_reset.is_none());
             })?;
-            session.set_resize_pointer(terminal.backend_mut(), screen.resize_pointer)?;
+            session.set_resize_pointer(active_terminal.backend_mut(), screen.resize_pointer)?;
             redraw = false;
         }
         if app.selection_edge(&screen).is_some() {
@@ -115,6 +124,29 @@ fn drive(app: &mut App, stdout: Stdout, session: &mut Session) -> io::Result<()>
                 // Draw the edit first, then wait for a pause before parsing or polling files.
                 edit_idle_until = Instant::now() + EDIT_IDLE;
                 next_refresh = next_refresh.max(edit_idle_until);
+            }
+            if let Some(command) = app.take_path_picker_request() {
+                let directory = app.path_picker_directory().to_path_buf();
+                let title_key = match command {
+                    Command::OpenFile => "command-open-file",
+                    Command::OpenFolder => "command-open-folder",
+                    _ => unreachable!("only path commands can request the native picker"),
+                };
+                let title = app.language().text(title_key).into_owned();
+                let mut active_terminal = terminal.take().expect("the terminal is active");
+                active_terminal.flush()?;
+                drop(active_terminal);
+                session.restore()?;
+                if let Some(path) = file_dialog::pick_path(command, &directory, &title) {
+                    app.accept_path_picker_selection(command, path);
+                }
+                session.enter(&mut stdout)?;
+                let output = BufWriter::new(stdout.lock());
+                let resumed = Terminal::new(CrosstermBackend::new(output))?;
+                terminal_height = resumed.size()?.height;
+                terminal = Some(resumed);
+                next_refresh = Instant::now() + REFRESH_INTERVAL;
+                redraw = true;
             }
         }
     }

@@ -248,12 +248,12 @@ fn draw_entries(
             } else {
                 path.into_owned()
             };
-            label(
-                frame,
-                target,
-                &format!("{}{} {name}", file.index, file.worktree),
-                TERMINAL_STYLE,
-            );
+            let status = if file.index == '?' && file.worktree == '?' {
+                "U".to_owned()
+            } else {
+                format!("{}{}", file.index, file.worktree)
+            };
+            label(frame, target, &format!("{status} {name}"), TERMINAL_STYLE);
             label(frame, stage, stage_label, style(TEXT, BAR));
             label(frame, unstage, unstage_label, style(TEXT, BAR));
             screen.git_buttons.extend([

@@ -252,7 +252,7 @@ fn wraps_visually_and_persists_turning_wrap_off() -> io::Result<()> {
     let (x, y) = (screen.editor_text.x, screen.editor_text.y);
     let buffer = terminal.backend().buffer();
     assert_eq!(buffer[(x + 4, y)].symbol(), "a");
-    assert_eq!(buffer[(x + 3, y + 1)].symbol(), " ");
+    assert_eq!(buffer[(x, y + 1)].symbol(), "│");
     assert_eq!(buffer[(x + 4, y + 1)].symbol(), "a");
     assert_eq!(buffer[(x + 4, y + 2)].symbol(), "a");
     key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
@@ -333,6 +333,10 @@ fn wrapped_rows_keep_wide_characters_and_mouse_coordinates_aligned() -> io::Resu
 
     let screen = render(&mut terminal, &mut app);
     let point = Position::new(screen.editor_text.x + 6, screen.editor_text.y + 1);
+    assert_eq!(
+        terminal.backend().buffer()[(screen.editor_text.x, point.y)].symbol(),
+        "│"
+    );
     assert_eq!(
         terminal.backend().buffer()[(point.x - 1, point.y)].symbol(),
         " "

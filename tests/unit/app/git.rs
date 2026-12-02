@@ -4,6 +4,12 @@ use tempfile::tempdir;
 
 use super::*;
 
+fn inspect(directory: &Path) -> Result<Option<Repository>, String> {
+    read_status(directory)?
+        .map(|(root, files)| read_repository(root, files))
+        .transpose()
+}
+
 #[test]
 fn stages_literal_paths_and_commits_only_the_index() -> Result<(), Box<dyn std::error::Error>> {
     let directory = tempdir()?;

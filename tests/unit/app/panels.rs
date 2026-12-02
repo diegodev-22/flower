@@ -35,7 +35,7 @@ fn shows_panel_resize_arrows_only_while_hovering_the_top_border() -> std::io::Re
         screen.console_grid_divider.y,
     );
     let git_hover = Position::new(screen.git_divider.right() - 2, screen.git_divider.y);
-    let git_title = Position::new(screen.git_divider.x + 2, screen.git_divider.y);
+    let git_title = Position::new(screen.git_divider.x + 2, screen.git_divider.bottom() - 1);
     let title_at = |backend: &TestBackend, point: Position| {
         (point.x..point.x + 12)
             .map(|x| backend.buffer()[(x, point.y)].symbol())
@@ -96,7 +96,10 @@ fn resizes_the_panels_independently_and_restores_git_after_expanding() -> std::i
     assert_eq!(screen.git_panel.y, screen.explorer.bottom());
     assert_eq!(screen.terminal_panel.y, screen.editor.bottom());
 
-    let start = screen.console_grid_divider.as_position();
+    let start = Position::new(
+        screen.console_grid_divider.x + screen.console_grid_divider.width / 2,
+        screen.console_grid_divider.bottom() - 1,
+    );
     let end = (start.x + 2, start.y - 4).into();
     mouse(
         &mut app,
@@ -123,6 +126,31 @@ fn resizes_the_panels_independently_and_restores_git_after_expanding() -> std::i
     );
     assert_eq!(resized.git_panel, screen.git_panel);
 
+    let git_start = Position::new(resized.git_divider.right() - 2, resized.git_divider.y);
+    let git_end = Position::new(git_start.x, git_start.y + 2);
+    mouse(
+        &mut app,
+        &resized,
+        MouseEventKind::Down(MouseButton::Left),
+        git_start,
+    );
+    mouse(
+        &mut app,
+        &resized,
+        MouseEventKind::Drag(MouseButton::Left),
+        git_end,
+    );
+    mouse(
+        &mut app,
+        &resized,
+        MouseEventKind::Up(MouseButton::Left),
+        git_end,
+    );
+    let resized_both = render(&mut terminal, &mut app);
+    assert_eq!(resized_both.git_panel.height, resized.git_panel.height - 2);
+    assert_eq!(resized_both.explorer.height, resized.explorer.height + 2);
+    assert_eq!(resized_both.terminal_panel, resized.terminal_panel);
+
     let expand = |screen: &crate::ui::Screen| {
         screen
             .git_buttons
@@ -131,14 +159,14 @@ fn resizes_the_panels_independently_and_restores_git_after_expanding() -> std::i
             .expect("Git panel has an expand button")
             .1
     };
-    click(&mut app, &resized, expand(&resized));
+    click(&mut app, &resized_both, expand(&resized_both));
     let expanded = render(&mut terminal, &mut app);
     assert!(expanded.explorer.is_empty());
-    assert_eq!(expanded.git_panel.y, 1);
-    assert_eq!(expanded.terminal_panel, resized.terminal_panel);
+    assert_eq!(expanded.git_panel.y, expanded.topbar.bottom());
+    assert_eq!(expanded.terminal_panel, resized_both.terminal_panel);
     click(&mut app, &expanded, expand(&expanded));
     let restored = render(&mut terminal, &mut app);
-    assert_eq!(restored.git_panel, screen.git_panel);
+    assert_eq!(restored.git_panel, resized_both.git_panel);
 
     terminal.backend_mut().resize(5, 4);
     let narrow = render(&mut terminal, &mut app);
@@ -414,6 +442,7 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     let list_heading = |offset| row_text(Rect::new(list.x, list.y + offset, list.width, 1));
     assert_eq!(list_heading(0).trim(), "Changes");
     assert!(list_heading(1).contains("draft.txt"));
+    assert!(list_heading(1).trim_start().starts_with("U draft.txt"));
     assert!(list_heading(1).trim_end().ends_with('+'));
     assert_eq!(button(GitAction::Stage(0)).y, list.y + 1);
     assert!(

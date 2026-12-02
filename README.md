@@ -49,6 +49,7 @@ open another from the File menu.
 | --- | --- |
 | `F10` | Open the menu bar. Use `Left` / `Right` to switch menus, `Up` / `Down` to select an item, and `Enter` to open it. |
 | `Ctrl+O` / `Ctrl+Shift+O` | Open a file / folder. Enter an absolute path or a path relative to the workspace (or launch directory). |
+| `Ctrl+B` in the path dialog | Browse for a file or folder using the native picker. |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save the active file / all modified files. |
 | `Ctrl+W` / `Ctrl+Shift+F4` | Close the active tab / all tabs. Confirm first if the tabs being closed have unsaved changes. |
 | `F6` | Cycle focus through the explorer, editor, and any open panels. |
@@ -60,6 +61,10 @@ open another from the File menu.
 | `Ctrl+Shift+Up` / `Ctrl+Shift+Down` | Extend the editor selection one line at a time, keeping the intended column. |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste text using the system clipboard. In the explorer, `Ctrl+C` copies the selected item's path. |
 | `Ctrl+Q` | Quit; confirm first if there are unsaved changes. |
+
+In supported source files, typing `(`, `[`, `{`, `'`, `"`, or a backtick
+inserts its matching closing character. Type a closing character to move past
+an existing match; press `Backspace` between an empty pair to remove both.
 
 In the explorer, use `Up` and `Down` to select, `Right` and `Left` to expand or
 collapse folders, and `Enter` to open the highlighted item. In the editor, use
@@ -82,6 +87,12 @@ literal source.
 
 The bottom bar shows the active file's path or, with no files open, the project
 folder.
+
+The explorer uses compact vertical guides and folder icons to show the project
+tree. Folder icons follow the selected workbench border color. Use `>` to
+identify collapsed folders and `v` to identify expanded ones.
+The editor shows one subtle guide per indentation level, using the indentation
+style detected when the file is loaded.
 
 Drag the divider between the explorer and editor to resize them. For long
 names in the explorer or unwrapped lines in the editor, drag the horizontal
@@ -120,11 +131,39 @@ Clean buffers reload automatically. A tab marked `!` has an external change
 or an unavailable file. Noria keeps unsaved edits in memory and refuses to
 overwrite the changed file.
 
-### Rust completion
+### Code completion
 
-While editing Rust, `Enter` preserves indentation and indents a new line
-after an opening brace. `Tab` inserts four spaces on space-indented lines
-when a completion is not selected.
+Noria starts a local language server on demand. Press `Ctrl+Space` or `F4` to
+request suggestions. You can also get suggestions after a short pause while
+typing. Use `↑` and `↓` to select a suggestion, `Tab` to insert it, and `Esc`
+to cancel. `Enter` accepts manually requested suggestions.
+
+For JavaScript and TypeScript, install [Node.js](https://nodejs.org/) and run
+`npm install -g typescript@5 typescript-language-server`. Noria prefers the
+project's TypeScript installation when it contains `tsserver.js`; otherwise
+it uses the installed TypeScript 5 classic server. It selects the nearest
+`tsconfig.json` or `jsconfig.json`, with `package.json` as a fallback. The `if`,
+`for`, and `const` templates also work without Node.
+
+For Python, run `npm install -g pyright`. Noria recognizes common Python
+project markers and uses `.venv` or `venv` at the project root when present.
+
+| Language | Local server setup |
+| --- | --- |
+| C and C++ | Install [clangd](https://clangd.llvm.org/installation) on `PATH`. Provide `compile_commands.json` or `compile_flags.txt` for accurate project flags. `.h` files use the C++ language ID; clangd can infer their compile flags from the project. |
+| Java | Extract [Eclipse JDT LS](https://download.eclipse.org/jdtls/milestones/?d) and point `JDTLS_HOME` at the extracted folder. Set `JAVA_HOME` to a JDK compatible with that JDT LS release (JDK 25 for current releases). Noria detects Maven and Gradle project files. |
+| C# | Install the compatible [.NET SDK](https://dotnet.microsoft.com/download) and run `dotnet tool install -g csharp-ls`. For .NET 10, use `dotnet tool install -g csharp-ls --version 0.21.0`. Open a file within a `.sln`, `.slnx`, or `.csproj` project. |
+
+Noria runs one server at a time and reuses it for files in the same project
+and server family. The first request can take longer while the server indexes
+the project. The editor remains responsive during that work.
+
+`Enter` preserves indentation and adds a level after an opening brace in
+brace-delimited languages or a Python block header ending in `:`. `Tab`
+inserts four spaces on space-indented lines when a completion is not selected.
+These editing aids are available without a language server.
+
+#### Rust
 
 Type `if`, `for`, or `const` and press `Tab` to insert the offered template.
 Noria selects the first placeholder for editing. These templates work even in
@@ -137,8 +176,8 @@ toolchain used by your Cargo project:
 rustup component add rust-analyzer rust-src
 ```
 
-Open a `.rs` file in a Cargo project and click **Suggest**, or press
-`Ctrl+Space` or `F4`. Use `↑` and `↓` to select a suggestion, `Tab` to insert
+Open a `.rs` file in a Cargo project and press `Ctrl+Space` or `F4`.
+Use `↑` and `↓` to select a suggestion, `Tab` to insert
 it, and `Esc` to cancel. `Enter` accepts manually requested suggestions;
 while automatic suggestions are visible, it still inserts a new line.
 Suggestions use the current unsaved buffer. In Cargo projects, Noria requests
@@ -158,14 +197,21 @@ current project or the active file's folder. **Split Terminal** opens a second
 shell beside the selected one. Use the list on the right to switch sessions
 and `×` to close one. Closing a terminal stops its processes; hiding the panel
 with **Show or Hide Terminal** or `` Ctrl+` `` leaves them running. Drag the
-panel's top border to resize it. `Ctrl+Shift+V` pastes into the focused shell,
+shared divider between the editor and terminal (either border row) to resize
+both; hover over it to see `↕`. `Ctrl+Shift+V` pastes into the focused shell,
 while `Ctrl+C` reaches the shell as an interrupt.
 
 ## Git and GitHub
 
+The explorer shows modified files in amber (`M`), new files in green (`U`
+for untracked and `A` for staged additions), and conflicts in red (`!`).
+Folders with changes show a colored dot even when collapsed. The colors
+update from Git even with the source control panel closed.
+
 With [Git](https://git-scm.com/downloads) on `PATH`, select **Git / GitHub >
 Show or Hide Source Control**. The panel discovers the repository containing
-the open project or active file. Drag the top border to resize it. In the
+the open project or active file. Drag the shared divider between the explorer
+and Git (either border row) to resize both; hover over it to see `↕`. In the
 top-right corner, use `↻` to refresh, `↗` / `↘` to expand or restore, and `×`
 to hide the panel. The current branch is shown at the bottom; click it to
 switch branches. When changes and history overflow the panel, use the mouse

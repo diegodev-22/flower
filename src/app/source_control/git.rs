@@ -120,8 +120,8 @@ impl Operation {
     }
 }
 
-/// Loads the repository containing `directory`, including unborn branches.
-pub(super) fn inspect(directory: &Path) -> Result<Option<Repository>, String> {
+/// Reads the worktree status without loading branch or history information.
+pub(super) fn read_status(directory: &Path) -> Result<Option<(PathBuf, Vec<Change>)>, String> {
     let root = match git_command(directory)
         .args(["rev-parse", "--show-toplevel"])
         .output()
@@ -140,8 +140,20 @@ pub(super) fn inspect(directory: &Path) -> Result<Option<Repository>, String> {
     };
     let status = run_git(
         &root,
-        ["status", "--porcelain=v1", "-z", "--no-renames", "-uall"],
+        [
+            "--no-optional-locks",
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--no-renames",
+            "-uall",
+        ],
     )?;
+    Ok(Some((root, parse_status(&status))))
+}
+
+/// Loads the Git panel details using the same file status as the explorer.
+pub(super) fn read_repository(root: PathBuf, files: Vec<Change>) -> Result<Repository, String> {
     let branch = current_branch(&root).ok();
     let upstream = git_text(&root, ["rev-parse", "--verify", "--quiet", "@{upstream}"]).is_ok();
     let branches: Vec<_> = git_text(
@@ -161,15 +173,15 @@ pub(super) fn inspect(directory: &Path) -> Result<Option<Repository>, String> {
     } else {
         Vec::new()
     };
-    Ok(Some(Repository {
+    Ok(Repository {
         root,
         branch,
         upstream,
-        files: parse_status(&status),
+        files,
         history,
         branches,
         remotes,
-    }))
+    })
 }
 
 /// Reads Git's topological order and folds simple turns into their commit rows.

@@ -9,9 +9,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::editor::{SAVE_PREFIX, SAVE_SUFFIX, text::display_width};
+use crate::editor::{SAVE_PREFIX, SAVE_SUFFIX, text::display_width_from};
 
 use super::{file_name, project};
+
+pub(crate) const OPEN_FOLDER_ICON: &str = "🗁 ";
+const CLOSED_FOLDER_ICON: &str = "🗀 ";
+const TREE_INDENT: usize = 2;
 
 /// A file or directory in the flattened tree, with its indentation level.
 pub(crate) struct Entry {
@@ -22,14 +26,31 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
-    pub(crate) fn label(&self) -> String {
-        let indent = " ".repeat(self.depth.saturating_mul(2));
-        let marker = match (self.directory, self.expanded) {
-            (true, true) => "v ",
-            (true, false) => "> ",
-            (false, _) => "  ",
-        };
-        format!(" {indent}{marker}{}", file_name(&self.path))
+    /// Returns one compact vertical guide for each parent folder.
+    pub(crate) fn tree_prefix(&self) -> String {
+        let mut prefix = String::with_capacity(1 + self.depth * "│ ".len());
+        prefix.push(' ');
+        for _ in 0..self.depth {
+            prefix.push_str("│ ");
+        }
+        prefix
+    }
+
+    /// Returns the expansion marker and folder icon, each padded on the right.
+    /// Files have no markers, so their names start immediately after the guides.
+    pub(crate) fn markers(&self) -> (&'static str, &'static str) {
+        match (self.directory, self.expanded) {
+            (true, true) => ("v ", OPEN_FOLDER_ICON),
+            (true, false) => ("> ", CLOSED_FOLDER_ICON),
+            (false, _) => ("", ""),
+        }
+    }
+
+    fn width(&self) -> usize {
+        let (chevron, icon) = self.markers();
+        let prefix = 1 + self.depth * TREE_INDENT + chevron.len();
+        let name_column = prefix + display_width_from(icon, prefix);
+        name_column + display_width_from(&file_name(&self.path), name_column)
     }
 }
 
@@ -95,11 +116,7 @@ impl Explorer {
             .unwrap_or_else(|| self.selected.min(rows.len().saturating_sub(1)));
         self.reveal_selection |= selected != self.selected;
         self.selected = selected;
-        self.content_width = rows
-            .iter()
-            .map(|entry| display_width(&entry.label()))
-            .max()
-            .unwrap_or(0);
+        self.content_width = rows.iter().map(Entry::width).max().unwrap_or(0);
         self.rows = rows;
         self.expanded = expanded;
         self.top = self.top.min(self.rows.len().saturating_sub(1));

@@ -9,14 +9,27 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Add folder icons and tree guides to the explorer, plus indentation guides in
+  the editor for clearer code and project structure.
+- Color Git changes in the explorer and show badges for changed files and
+  folders, even when the source control panel is hidden.
+- Automatically insert and skip matching delimiters in supported source
+  files, and remove an empty pair with `Backspace`.
+- Add local completions for TypeScript, JavaScript, and Python. TypeScript and
+  JavaScript also get built-in templates for `if`, `for`, and `const`.
+- Add local completions for C, C++, Java, and C# using clangd, Eclipse JDT LS,
+  and csharp-ls.
+- Indent after block openers in JavaScript, TypeScript, C, C++, Java, C#,
+  and Python without requiring a language server.
 - Preserve indentation on Enter, indent Rust blocks automatically, and use
   four spaces for Rust indentation unless the line uses tabs.
-- Offer local Rust templates for `if`, `for`, and `const`, and add a Suggest
-  action to the Rust editor toolbar.
+- Offer local Rust templates for `if`, `for`, and `const` in the editor.
 - Request context-aware Rust completions in Cargo projects with `Ctrl+Space` or `F4`
   using a locally installed rust-analyzer.
 - Show Rust completions automatically for identifier prefixes and after `.` or
   `::` in Cargo projects, without requiring a first manual request.
+- Browse for files and folders in native dialogs, while keeping manual path
+  entry available.
 
 - A workbench for Windows Terminal with a black theme, a project explorer,
   a tabbed editor, and a File menu.
@@ -76,6 +89,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Align muted gray indentation guides with the closing braces of nested blocks.
+- Clear all editor tabs when switching projects, after confirming if any have
+  unsaved changes.
+- Frame the top bar around its menu and Noria label at a fixed, compact height.
+- Display untracked files as `U` in the Git changes list instead of `??`.
 - The top bar shows **Noria** at the right, and the bottom bar shows the path
   of the active file or project folder.
 - The tab close button has its own background and highlights on hover.
@@ -119,6 +137,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Place filenames directly after their explorer guides and color folder icons
+  with the selected workbench border color.
+- Keep editor indentation guides at full levels even around aligned comments,
+  and use compact explorer guides and folder icons with expansion arrows.
+- Show and activate the resize handle on both borders shared by Explorer/Git
+  and Editor/Terminal, so either panel can be resized by dragging its divider.
 - Explain separately when completion is unavailable for the current language
   and when a Rust file has no Cargo project.
 

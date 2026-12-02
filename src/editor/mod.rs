@@ -4,7 +4,7 @@
 //! each document remembers which line ending to insert when typing.
 
 mod history;
-pub(crate) mod rust_snippets;
+pub(crate) mod snippets;
 pub(crate) mod syntax;
 pub(crate) mod text;
 pub(crate) mod viewport;
@@ -18,12 +18,6 @@ use std::{
 };
 
 use text::TextBuffer;
-
-/// Returns whether the path names a Rust source file.
-pub(crate) fn is_rust_source(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("rs"))
-}
 
 /// Bounds the memory and I/O of opening and checking files in the first editor.
 const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
@@ -44,6 +38,8 @@ pub(crate) enum DiskChange {
 pub(crate) struct Document {
     pub(crate) path: PathBuf,
     pub(crate) buffer: TextBuffer,
+    /// Inferred when loaded so scrolling and split views share the same guides.
+    pub(crate) indent_width: usize,
     disk_text: String,
     pub(crate) disk_conflict: bool,
 }
@@ -57,9 +53,11 @@ impl Document {
     /// files that exceed the editor's size limit.
     pub(crate) fn open(path: PathBuf) -> io::Result<Self> {
         let disk_text = read_text(&path)?;
+        let buffer = TextBuffer::new(editable_text(&disk_text).to_owned());
         Ok(Self {
             path,
-            buffer: TextBuffer::new(editable_text(&disk_text).to_owned()),
+            indent_width: buffer.detect_indent_width(),
+            buffer,
             disk_text,
             disk_conflict: false,
         })
@@ -91,6 +89,7 @@ impl Document {
 
         let (row, column) = self.buffer.position();
         self.buffer = TextBuffer::new(editable_text(&current).to_owned());
+        self.indent_width = self.buffer.detect_indent_width();
         self.buffer.move_to(row, column, false);
         self.disk_text = current;
         self.disk_conflict = false;

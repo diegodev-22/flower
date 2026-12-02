@@ -42,6 +42,204 @@ fn indents_rust_with_enter_tab_and_closing_braces() -> io::Result<()> {
 }
 
 #[test]
+fn indents_supported_languages_without_starting_a_server() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let mut app = App::new(folder.path().to_path_buf());
+    let mut terminal = Terminal::new(TestBackend::new(80, 20)).expect("test backend initializes");
+    for (extension, opener) in [
+        ("js", "if (ready) {"),
+        ("ts", "if (ready) {"),
+        ("c", "if (ready) {"),
+        ("cpp", "if (ready) {"),
+        ("java", "if (ready) {"),
+        ("cs", "if (ready) {"),
+        ("py", "if ready:"),
+    ] {
+        let path = folder.path().join(format!("example.{extension}"));
+        fs::write(&path, format!("{opener}\n"))?;
+        app.open_startup_path(&path);
+        let screen = render(&mut terminal, &mut app);
+        key(&mut app, &screen, KeyCode::End, KeyModifiers::NONE);
+        key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
+        let buffer = &app.active_tab().expect("open file").document.buffer;
+        assert_eq!(buffer.as_str(), format!("{opener}\n    \n"));
+        assert_eq!(buffer.position(), (1, 4));
+        assert!(!app.completion_busy());
+    }
+    Ok(())
+}
+
+#[test]
+fn renders_nested_and_two_space_indentation_guides() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("main.rs");
+    fs::write(
+        &path,
+        "fn main() {\n    if ready {\n        /**\n         * Docs\n         */\n        run();\n    }\n}\n",
+    )?;
+    let mut app = App::new(folder.path().to_path_buf());
+    app.open_startup_path(&path);
+    let mut terminal = Terminal::new(TestBackend::new(80, 16)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    let buffer = terminal.backend().buffer();
+    let (x, y) = (screen.editor_text.x, screen.editor_text.y);
+    for (line, expected) in [0, 1, 2, 2, 2, 2, 1, 0].into_iter().enumerate() {
+        let row = y + line as u16;
+        let guides = (x..screen.editor_text.right())
+            .filter(|&column| buffer[(column, row)].symbol() == "│")
+            .count();
+        assert_eq!(guides, expected, "line {}", line + 1);
+    }
+    for column in [x, x + 4] {
+        let guide = &buffer[(column, y + 3)];
+        assert_eq!(guide.symbol(), "│");
+        assert_eq!(guide.fg, Color::Rgb(68, 73, 82));
+        assert_eq!(guide.bg, Color::Reset);
+    }
+    assert_eq!(buffer[(x + 8, y + 3)].symbol(), " ");
+    assert_eq!(buffer[(x + 9, y + 3)].symbol(), "*");
+    for (column, closing_row) in [(x + 4, y + 6), (x, y + 7)] {
+        assert_eq!(buffer[(column, closing_row - 1)].symbol(), "│");
+        assert_eq!(buffer[(column, closing_row)].symbol(), "}");
+    }
+
+    let path = folder.path().join("nested.js");
+    fs::write(&path, "if (ready) {\n  run();\n    nested();\n}\n")?;
+    app.open_startup_path(&path);
+    let screen = render(&mut terminal, &mut app);
+    let buffer = terminal.backend().buffer();
+    assert_eq!(
+        buffer[(screen.editor_text.x, screen.editor_text.y + 1)].symbol(),
+        "│"
+    );
+    assert_eq!(
+        buffer[(screen.editor_text.x, screen.editor_text.y + 2)].symbol(),
+        "│"
+    );
+    assert_eq!(
+        buffer[(screen.editor_text.x + 2, screen.editor_text.y + 2)].symbol(),
+        "│"
+    );
+    Ok(())
+}
+
+#[test]
+fn keeps_indentation_guides_aligned_on_wrapped_lines() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("wrapped.rs");
+    fs::write(&path, format!("    let value = \"{}\";\n", "a".repeat(100)))?;
+    let mut app = App::new(folder.path().to_path_buf());
+    app.open_startup_path(&path);
+    let mut terminal = Terminal::new(TestBackend::new(50, 14)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    assert!(
+        app.active_tab().expect("file is open").views[0]
+            .viewport
+            .row_count
+            > 1
+    );
+    let buffer = terminal.backend().buffer();
+    assert_eq!(
+        buffer[(screen.editor_text.x, screen.editor_text.y)].symbol(),
+        "│"
+    );
+    assert_eq!(
+        buffer[(screen.editor_text.x, screen.editor_text.y + 1)].symbol(),
+        "│"
+    );
+    Ok(())
+}
+
+#[test]
+fn auto_closes_and_skips_delimiters_in_supported_languages() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let mut app = App::new(folder.path().to_path_buf());
+    let mut terminal = Terminal::new(TestBackend::new(80, 20)).expect("test backend initializes");
+
+    for extension in ["rs", "js", "ts", "py", "c", "cpp", "java", "cs"] {
+        let path = folder.path().join(format!("example.{extension}"));
+        fs::write(&path, "")?;
+        app.open_startup_path(&path);
+        let screen = render(&mut terminal, &mut app);
+
+        for (opening, closing) in [
+            ('(', ')'),
+            ('[', ']'),
+            ('{', '}'),
+            ('"', '"'),
+            ('\'', '\''),
+            ('`', '`'),
+        ] {
+            key(
+                &mut app,
+                &screen,
+                KeyCode::Char(opening),
+                KeyModifiers::NONE,
+            );
+            assert_eq!(
+                app.active_tab()
+                    .expect("open source")
+                    .document
+                    .buffer
+                    .as_str(),
+                format!("{opening}{closing}")
+            );
+            assert_eq!(
+                app.active_tab()
+                    .expect("open source")
+                    .document
+                    .buffer
+                    .position(),
+                (0, 1)
+            );
+            key(&mut app, &screen, KeyCode::Backspace, KeyModifiers::NONE);
+            assert_eq!(
+                app.active_tab()
+                    .expect("open source")
+                    .document
+                    .buffer
+                    .as_str(),
+                ""
+            );
+
+            key(
+                &mut app,
+                &screen,
+                KeyCode::Char(opening),
+                KeyModifiers::NONE,
+            );
+            key(&mut app, &screen, KeyCode::Char('x'), KeyModifiers::NONE);
+            key(
+                &mut app,
+                &screen,
+                KeyCode::Char(closing),
+                KeyModifiers::NONE,
+            );
+            assert_eq!(
+                app.active_tab()
+                    .expect("open source")
+                    .document
+                    .buffer
+                    .as_str(),
+                format!("{opening}x{closing}")
+            );
+            assert_eq!(
+                app.active_tab()
+                    .expect("open source")
+                    .document
+                    .buffer
+                    .position(),
+                (0, 3)
+            );
+            key(&mut app, &screen, KeyCode::Char('a'), KeyModifiers::CONTROL);
+            key(&mut app, &screen, KeyCode::Backspace, KeyModifiers::NONE);
+        }
+        assert!(!app.completion_busy());
+    }
+    Ok(())
+}
+
+#[test]
 fn saves_incomplete_code_and_keeps_editing_after_the_save() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("main.rs");

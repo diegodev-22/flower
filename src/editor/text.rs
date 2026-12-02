@@ -13,6 +13,14 @@ use super::history::{Edit, History};
 
 const TAB_WIDTH: usize = 4;
 
+/// Selects the local rules for indenting a new document line.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Indentation {
+    Plain,
+    Braces,
+    Python,
+}
+
 /// Navigation units shared by the editor and single-line input.
 pub(crate) enum Movement {
     Left,
@@ -162,6 +170,37 @@ impl TextBuffer {
     /// Starts iteration at a logical row without scanning the preceding text.
     pub(crate) fn lines_from(&self, row: usize) -> impl Iterator<Item = (usize, &str)> {
         (row..self.line_count()).map(|row| self.line(row))
+    }
+
+    /// Estimates the indentation step from the start of a newly loaded document.
+    ///
+    /// Only changes by a full two- or four-space level provide evidence. The
+    /// extra column in a block comment or an aligned continuation is not a level.
+    pub(super) fn detect_indent_width(&self) -> usize {
+        let mut two_space_steps = 0;
+        let mut four_space_steps = 0;
+        let mut previous = 0;
+        for (_, line) in self.lines().take(128) {
+            let indent = leading_indent(line);
+            let content = &line[indent.len()..];
+            if content.is_empty() || content.starts_with('*') {
+                continue;
+            }
+            let columns = display_width(indent);
+            if !indent.contains('\t') {
+                match columns.saturating_sub(previous) {
+                    2 => two_space_steps += 1,
+                    4 => four_space_steps += 1,
+                    _ => {}
+                }
+            }
+            previous = columns;
+        }
+        if two_space_steps > four_space_steps {
+            2
+        } else {
+            TAB_WIDTH
+        }
     }
 
     fn line(&self, row: usize) -> (usize, &str) {
@@ -349,6 +388,85 @@ impl TextBuffer {
         self.insert_text(character.encode_utf8(&mut [0; 4]), true);
     }
 
+    /// Inserts a source character and keeps matching delimiters balanced.
+    pub(crate) fn type_code_character(&mut self, character: char, indentation: Indentation) {
+        if self.selection().is_none()
+            && is_closing_delimiter(character)
+            && self.text[self.cursor_byte..].starts_with(character)
+        {
+            self.navigate(Movement::Right, false);
+            return;
+        }
+
+        if character == '}' && indentation == Indentation::Braces && self.outdent_closing_brace() {
+            return;
+        }
+
+        if let Some(closing) = opening_delimiter(character)
+            && !(matches!(character, '\'' | '"' | '`') && self.is_escaped(self.cursor_byte))
+        {
+            let range = self
+                .selection()
+                .unwrap_or(self.cursor_byte..self.cursor_byte);
+            let selected = self.text[range.clone()].to_owned();
+            let mut replacement = String::with_capacity(selected.len() + 2);
+            replacement.push(character);
+            replacement.push_str(&selected);
+            replacement.push(closing);
+            let inner_start = range.start + character.len_utf8();
+            let caret = inner_start + selected.len();
+            let anchor = (!selected.is_empty()).then_some(inner_start);
+            self.history.break_typing();
+            self.replace_with_selection(range, &replacement, caret, anchor, true);
+            return;
+        }
+
+        self.type_character(character);
+    }
+
+    /// Removes an empty automatically paired delimiter with one Backspace.
+    pub(crate) fn backspace_code(&mut self) {
+        if self.selection().is_none()
+            && let (Some(previous), Some(next)) = (
+                self.text[..self.cursor_byte].chars().next_back(),
+                self.text[self.cursor_byte..].chars().next(),
+            )
+            && matching_delimiters(previous, next)
+        {
+            let start = self.cursor_byte - previous.len_utf8();
+            let end = self.cursor_byte + next.len_utf8();
+            self.replace(start..end, "", false);
+            return;
+        }
+
+        self.backspace();
+    }
+
+    fn is_escaped(&self, byte: usize) -> bool {
+        self.text[..byte]
+            .chars()
+            .rev()
+            .take_while(|character| *character == '\\')
+            .count()
+            % 2
+            == 1
+    }
+
+    fn outdent_closing_brace(&mut self) -> bool {
+        let (start, line) = self.line(self.row_at(self.cursor_byte));
+        let column = self.cursor_byte - start;
+        let before = &line[..column.min(line.len())];
+        if self.selection().is_none()
+            && line.trim().is_empty()
+            && let Some(outdented) = before.strip_suffix(code_indent(before))
+        {
+            self.replace(start + outdented.len()..self.cursor_byte, "}", false);
+            true
+        } else {
+            false
+        }
+    }
+
     fn insert_text(&mut self, text: &str, typed: bool) {
         if !text.is_empty() {
             self.replace(
@@ -360,8 +478,8 @@ impl TextBuffer {
         }
     }
 
-    /// Carries indentation onto a new line and opens space inside Rust braces.
-    pub(crate) fn insert_newline(&mut self, rust: bool) {
+    /// Carries indentation onto a new line and adds a level after a block opener.
+    pub(crate) fn insert_newline(&mut self, indentation: Indentation) {
         let mut range = self
             .selection()
             .unwrap_or(self.cursor_byte..self.cursor_byte);
@@ -373,18 +491,40 @@ impl TextBuffer {
         // Leave comment lines alone. This is a local typing aid, so it can
         // work even when an unfinished file cannot yet be parsed.
         let trimmed_code = code.trim_start();
-        let opens_block = rust
+        let opens_braces = indentation == Indentation::Braces
             && code.ends_with('{')
             && !code.contains("//")
             && !trimmed_code.starts_with("/*")
             && !trimmed_code.starts_with("* ");
-        if opens_block {
-            insertion.push_str(rust_indent(indent));
+        let opens_python_suite = indentation == Indentation::Python
+            && code.ends_with(':')
+            && matches!(
+                trimmed_code
+                    .split(|character: char| !character.is_ascii_alphabetic())
+                    .next(),
+                Some(
+                    "if" | "elif"
+                        | "else"
+                        | "for"
+                        | "while"
+                        | "def"
+                        | "class"
+                        | "with"
+                        | "try"
+                        | "except"
+                        | "finally"
+                        | "async"
+                        | "match"
+                        | "case"
+                )
+            );
+        if opens_braces || opens_python_suite {
+            insertion.push_str(code_indent(indent));
         }
         let caret = range.start + insertion.len();
         let after = &self.text[range.end..];
         let trimmed = after.trim_start_matches([' ', '\t']);
-        if opens_block && range.is_empty() && trimmed.starts_with('}') {
+        if opens_braces && range.is_empty() && trimmed.starts_with('}') {
             range.end += after.len() - trimmed.len();
             insertion.push_str(self.newline);
             insertion.push_str(indent);
@@ -392,30 +532,15 @@ impl TextBuffer {
         self.replace_with_caret(range, &insertion, caret, false);
     }
 
-    /// Uses four spaces in Rust unless the line already uses tabs.
-    pub(crate) fn insert_indent(&mut self, rust: bool) {
+    /// Uses four spaces in supported code unless the line already uses tabs.
+    pub(crate) fn insert_indent(&mut self, indentation: Indentation) {
         let (_, line) = self.line(self.row_at(self.cursor_byte));
-        let indent = if rust {
-            rust_indent(leading_indent(line))
+        let indent = if indentation != Indentation::Plain {
+            code_indent(leading_indent(line))
         } else {
             "\t"
         };
         self.insert(indent);
-    }
-
-    /// Outdents a Rust closing brace typed on an otherwise blank line.
-    pub(crate) fn type_rust_closing_brace(&mut self) {
-        let (start, line) = self.line(self.row_at(self.cursor_byte));
-        let column = self.cursor_byte - start;
-        let before = &line[..column.min(line.len())];
-        if self.selection().is_none() && line.trim().is_empty() {
-            let indent = rust_indent(before);
-            if let Some(outdented) = before.strip_suffix(indent) {
-                self.replace(start + outdented.len()..self.cursor_byte, "}", false);
-                return;
-            }
-        }
-        self.type_character('}');
     }
 
     /// Adapts pasted line endings to the document and strips unsupported controls.
@@ -606,11 +731,32 @@ impl TextBuffer {
     }
 }
 
-fn leading_indent(line: &str) -> &str {
+/// Returns the leading spaces and tabs without the rest of the line.
+pub(crate) fn leading_indent(line: &str) -> &str {
     &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
 }
 
-pub(super) fn rust_indent(indent: &str) -> &'static str {
+fn opening_delimiter(character: char) -> Option<char> {
+    match character {
+        '(' => Some(')'),
+        '[' => Some(']'),
+        '{' => Some('}'),
+        '"' => Some('"'),
+        '\'' => Some('\''),
+        '`' => Some('`'),
+        _ => None,
+    }
+}
+
+fn is_closing_delimiter(character: char) -> bool {
+    matches!(character, ')' | ']' | '}' | '"' | '\'' | '`')
+}
+
+fn matching_delimiters(opening: char, closing: char) -> bool {
+    opening_delimiter(opening) == Some(closing)
+}
+
+pub(super) fn code_indent(indent: &str) -> &'static str {
     if indent.ends_with('\t') { "\t" } else { "    " }
 }
 
