@@ -1,8 +1,8 @@
 //! Renders the workbench and returns the hit targets for the current frame.
-//!
 //! Layout and input share the same rectangles, including when terminals are
 //! resized or the explorer, tab strip, and editor are scrolled.
 
+mod comparison;
 mod consoles;
 mod general;
 mod markdown;
@@ -77,6 +77,7 @@ pub(crate) struct Screen {
     pub(crate) editor_horizontal: ScrollTarget,
     pub(crate) editor_left_limit: usize,
     pub(crate) editor_split_button: Rect,
+    pub(crate) comparison_close: Rect,
     pub(crate) markdown_preview_button: Rect,
     pub(crate) markdown_side_button: Rect,
     pub(crate) editor_split_divider: Rect,
@@ -138,7 +139,7 @@ pub(crate) struct EditorViewTarget {
     pub(crate) scroll: ScrollTarget,
     pub(crate) horizontal: ScrollTarget,
     pub(crate) left_limit: usize,
-    /// Last vertical origin for a Markdown preview; absent in an editable view.
+    /// Last vertical origin for a read-only view; absent in an editable view.
     pub(crate) preview_last: Option<usize>,
 }
 
@@ -689,6 +690,10 @@ fn draw_editor(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let block = pane(&title, border, TERMINAL_STYLE);
     let inner = block.inner(screen.editor);
     frame.render_widget(block, screen.editor);
+    if let Some(comparison) = &mut app.git.comparison {
+        comparison::draw(frame, comparison, inner, language, border, screen);
+        return;
+    }
     let split_button_visible = app.active_tab_index().is_some()
         && (app.split_active.is_some()
             || inner.width > MIN_SPLIT_EDITOR_WIDTH * 2 + EDITOR_TOOLBAR_BUTTON_WIDTH);

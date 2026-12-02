@@ -1,5 +1,7 @@
 //! Exercises commands through the same input and layout used by the terminal.
 
+#[path = "app/commit_comparison.rs"]
+mod commit_comparison;
 #[path = "app/completion.rs"]
 mod completion;
 #[path = "app/editing.rs"]
@@ -76,8 +78,7 @@ fn opens_from_the_file_menu_and_saves_other_tabs_after_a_conflict() -> io::Resul
     assert_eq!(fs::read_to_string(second)?, "local second");
     assert_eq!(fs::read_to_string(first)?, "external");
     assert!(
-        app.status
-            .as_ref()
+        app.status()
             .expect("save report")
             .render(app.language())
             .starts_with("Saved: 1 | Failed: 1")

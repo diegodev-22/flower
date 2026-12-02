@@ -112,14 +112,21 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         label(frame, row, &notice, TERMINAL_STYLE.fg(MUTED));
         screen.git_buttons.push((GitAction::Output, row));
     }
-    let last = repo.list_len().saturating_sub(usize::from(height));
+    let last = git.list_len().saturating_sub(usize::from(height));
     git.top = git.top.min(last);
     if last > 0 && height >= 2 && inner.width >= 2 {
         screen.git_list.width -= 1;
         let track = Rect::new(screen.git_list.right(), screen.git_list.y, 1, height);
         screen.git_scroll = pane_scrollbar(frame, track, Axis::Vertical, git.top, last);
     }
-    draw_entries(frame, repo, language, git.top, screen);
+    draw_entries(
+        frame,
+        repo,
+        language,
+        git.top,
+        |hash| git.commit_files(hash),
+        screen,
+    );
 }
 
 fn draw_controls(frame: &mut Frame<'_>, area: Rect, expanded: bool, screen: &mut Screen) {
@@ -179,11 +186,12 @@ fn draw_branch(
         .push((GitAction::SwitchBranch, branch_area));
 }
 
-fn draw_entries(
+fn draw_entries<'a>(
     frame: &mut Frame<'_>,
     repo: &Repository,
     language: Language,
     top: usize,
+    commit_files: impl Fn(&str) -> Option<&'a [crate::app::CommitFile]>,
     screen: &mut Screen,
 ) {
     let list = screen.git_list;
@@ -205,6 +213,21 @@ fn draw_entries(
         .unwrap_or_default()
         .min(usize::from(graph_limit)) as u16;
     let history_lane_colors = history_lane_colors(&repo.history);
+    let mut history_rows = repo
+        .history
+        .iter()
+        .enumerate()
+        .flat_map(|(index, row)| {
+            let children = row
+                .commit
+                .as_ref()
+                .and_then(|commit| commit_files(&commit.hash));
+            std::iter::once((index, None)).chain(
+                (0..children.map_or(0, |files| files.len().max(1)))
+                    .map(move |file| (index, Some(file))),
+            )
+        })
+        .skip(top.saturating_sub(history + 1));
     for line in 0..list.height {
         let index = top + usize::from(line);
         let area = row(list, line);
@@ -262,9 +285,32 @@ fn draw_entries(
                 (GitAction::Unstage(file_index), unstage),
             ]);
         } else {
-            let history_index = index - history - 1;
-            if let Some(row) = repo.history.get(history_index) {
+            if let Some((history_index, child)) = history_rows.next() {
+                let row = &repo.history[history_index];
                 let text_area = area.inner(Margin::new(1, 0));
+                if let Some(file_index) = child {
+                    let Some(files) = row
+                        .commit
+                        .as_ref()
+                        .and_then(|commit| commit_files(&commit.hash))
+                    else {
+                        continue;
+                    };
+                    let width = graph_width.min(text_area.width.saturating_sub(2));
+                    let inset = (width + u16::from(width != 0) + 2).min(text_area.width);
+                    let target =
+                        Rect::new(text_area.x + inset, text_area.y, text_area.width - inset, 1);
+                    if let Some(file) = files.get(file_index) {
+                        draw_commit_file(frame, target, file);
+                        screen.git_buttons.push((
+                            GitAction::CompareCommitFile(history_index, file_index),
+                            area,
+                        ));
+                    } else {
+                        draw_empty(frame, target, language, "git-no-commit-files");
+                    }
+                    continue;
+                }
                 let lane_colors = history_lane_colors
                     .get(history_index)
                     .map_or(&[][..], Vec::as_slice);
@@ -275,11 +321,36 @@ fn draw_entries(
                         .git_buttons
                         .push((GitAction::ShowCommit(history_index), area));
                 }
-            } else if history_index == 0 {
+            } else if index == history + 1 {
                 draw_empty(frame, area, language, "git-no-commits");
             }
         }
     }
+}
+
+fn draw_commit_file(frame: &mut Frame<'_>, area: Rect, file: &crate::app::CommitFile) {
+    let color = match file.status {
+        'A' => Color::Green,
+        'D' => Color::Red,
+        _ => WARNING,
+    };
+    label(
+        frame,
+        area,
+        &file.status.to_string(),
+        TERMINAL_STYLE.fg(color),
+    );
+    let inset = area.width.min(2);
+    let target = Rect::new(area.x + inset, area.y, area.width - inset, 1);
+    let path = file.path.to_string_lossy();
+    let width = usize::from(target.width);
+    let path_width = display_width(&path);
+    let name = if path_width > width && width > 0 {
+        format!("…{}", clip_line(&path, path_width - width + 1, width - 1))
+    } else {
+        path.into_owned()
+    };
+    label(frame, target, &name, TERMINAL_STYLE);
 }
 
 /// Gives each fork a new color and carries it along its lane until the join.
@@ -457,7 +528,7 @@ fn draw_empty(frame: &mut Frame<'_>, area: Rect, language: Language, message: &'
 }
 
 /// Adds an ellipsis within the available terminal cells without splitting graphemes.
-fn truncate_end(text: &str, width: u16) -> String {
+pub(super) fn truncate_end(text: &str, width: u16) -> String {
     let width = usize::from(width);
     if display_width(text) <= width {
         return clip_line(text, 0, width);

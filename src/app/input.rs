@@ -116,7 +116,7 @@ impl App {
                         .map_or(Ok(()), |console| console.key(key))
                 };
                 if let Err(error) = result {
-                    self.status = Some(Message::error("terminal-error", error));
+                    self.set_status(Some(Message::error("terminal-error", error)));
                 }
                 return;
             }
@@ -141,13 +141,14 @@ impl App {
             KeyCode::F(6) if key.modifiers.is_empty() => {
                 self.focus = match self.focus {
                     Focus::Explorer => {
-                        if screen.editor_views.len() == 2 {
+                        if self.git.comparison.is_none() && screen.editor_views.len() == 2 {
                             self.focus_editor_side(EditorSide::Primary);
                         }
                         Focus::Editor
                     }
                     Focus::Editor
-                        if self.editor_side == EditorSide::Primary
+                        if self.git.comparison.is_none()
+                            && self.editor_side == EditorSide::Primary
                             && screen.editor_views.len() == 2 =>
                     {
                         self.focus_editor_side(EditorSide::Secondary);
@@ -314,6 +315,21 @@ impl App {
     }
 
     fn editor_key(&mut self, key: KeyEvent, screen: &Screen) {
+        if let Some(comparison) = &mut self.git.comparison {
+            if key.code == KeyCode::Esc {
+                self.git.close_comparison();
+            } else if let Some(view) = screen.editor_views.first() {
+                match key.code {
+                    KeyCode::Left => comparison.left = comparison.left.saturating_sub(4),
+                    KeyCode::Right => comparison.left = (comparison.left + 4).min(view.left_limit),
+                    _ => {
+                        comparison.top = scroll_index(comparison.top, key.code, view.text.height)
+                            .min(view.preview_last.unwrap_or_default());
+                    }
+                }
+            }
+            return;
+        }
         let side = self.editor_side;
         if let Some((preview, _)) = self.markdown_preview(side) {
             if let Some(view) = screen.editor_view(side)
@@ -415,7 +431,7 @@ impl App {
                         && !entry.expanded
                         && let Err(error) = explorer.set_expanded(true)
                     {
-                        self.status = Some(Message::error("status-expand-error", error));
+                        self.set_status(Some(Message::error("status-expand-error", error)));
                     }
                 }
             }
@@ -425,7 +441,7 @@ impl App {
                     .is_some_and(|entry| entry.expanded)
                 {
                     if let Err(error) = explorer.set_expanded(false) {
-                        self.status = Some(Message::error("status-collapse-error", error));
+                        self.set_status(Some(Message::error("status-collapse-error", error)));
                     }
                 } else {
                     explorer.select_parent();
@@ -444,7 +460,7 @@ impl App {
         };
         if entry.directory {
             if let Err(error) = explorer.set_expanded(!entry.expanded) {
-                self.status = Some(Message::error("status-folder-error", error));
+                self.set_status(Some(Message::error("status-folder-error", error)));
             }
         } else {
             let result = entry
@@ -452,7 +468,7 @@ impl App {
                 .canonicalize()
                 .and_then(|path| self.open_file(path));
             if let Err(error) = result {
-                self.status = Some(Message::error("status-file-error", error));
+                self.set_status(Some(Message::error("status-file-error", error)));
             }
         }
     }
@@ -492,7 +508,8 @@ impl App {
 
     fn paste(&mut self, text: &str) {
         self.selecting_text = false;
-        let editing_source = !self.editor_is_preview(self.editor_side);
+        let editing_source =
+            self.git.comparison.is_none() && !self.editor_is_preview(self.editor_side);
         match &mut self.overlay {
             Overlay::OpenPath { input, .. } => input.paste_single_line(text),
             Overlay::Git(dialog) => {
@@ -509,7 +526,7 @@ impl App {
                 if let Some(console) = self.consoles.active_mut()
                     && let Err(error) = console.paste(text)
                 {
-                    self.status = Some(Message::error("terminal-error", error));
+                    self.set_status(Some(Message::error("terminal-error", error)));
                 }
             }
             Overlay::None if self.focus == Focus::Editor && editing_source => {
@@ -525,7 +542,8 @@ impl App {
 
     /// Routes text clipboard commands according to the focused control.
     fn clipboard_action(&mut self, action: ClipboardAction) {
-        let editing_source = !self.editor_is_preview(self.editor_side);
+        let editing_source =
+            self.git.comparison.is_none() && !self.editor_is_preview(self.editor_side);
         let result = match &mut self.overlay {
             Overlay::OpenPath { input, .. } => action.apply(&mut self.clipboard, input, true),
             Overlay::Git(dialog) => match dialog.as_mut() {
@@ -564,13 +582,26 @@ impl App {
             _ => return,
         };
         if let Err(error) = result {
-            self.status = Some(Message::error("status-clipboard-error", error));
+            self.set_status(Some(Message::error("status-clipboard-error", error)));
         }
     }
 
     fn mouse(&mut self, mouse: MouseEvent, screen: &Screen) {
         let point = Position::new(mouse.column, mouse.row);
         let previous = self.pointer.replace(point);
+        if mouse.kind == MouseEventKind::Down(MouseButton::Right)
+            && matches!(self.overlay, Overlay::None)
+            && let Some(index) = screen
+                .git_buttons
+                .iter()
+                .find_map(|(action, area)| match action {
+                    GitAction::ShowCommit(index) if area.contains(point) => Some(*index),
+                    _ => None,
+                })
+        {
+            self.git_action(GitAction::CommitDetails(index));
+            return;
+        }
         if matches!(
             mouse.kind,
             MouseEventKind::Down(_)
@@ -846,6 +877,9 @@ impl App {
             {
                 self.git_action(action);
             }
+        } else if screen.comparison_close.contains(point) {
+            self.git.close_comparison();
+            self.focus = Focus::Editor;
         } else if screen.editor_split_button.contains(point) {
             self.toggle_editor_split();
         } else if screen.markdown_preview_button.contains(point) {
@@ -871,6 +905,9 @@ impl App {
             }
         } else if screen.editor.contains(point) {
             self.focus = Focus::Editor;
+            if self.git.comparison.is_some() {
+                return;
+            }
             if let Some(view) = screen.editor_view_at(point) {
                 let side = view.side;
                 let text = view.text;

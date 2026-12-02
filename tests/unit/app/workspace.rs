@@ -77,8 +77,7 @@ fn starts_without_a_project_when_the_saved_folder_is_missing() -> io::Result<()>
     let app = App::start(cwd.to_path_buf(), settings(), None);
     assert!(app.explorer.is_none());
     assert!(
-        app.status
-            .as_ref()
+        app.status()
             .expect("project restore error")
             .render(app.language())
             .starts_with("Could not reopen the last project")

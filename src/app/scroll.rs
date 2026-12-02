@@ -276,7 +276,10 @@ impl App {
                     && let Some(width) = self.explorer_width
                     && let Err(error) = self.settings.remember_explorer_width(width)
                 {
-                    self.status = Some(Message::error("status-explorer-width-not-saved", error));
+                    self.set_status(Some(Message::error(
+                        "status-explorer-width-not-saved",
+                        error,
+                    )));
                 }
                 return true;
             }
@@ -374,10 +377,22 @@ impl App {
                 }
             }
             (Overlay::None, Pane::Editor(side)) => {
-                let Some(tab_index) = self.editor_tab_index(side) else {
+                let Some(target) = screen.editor_view(side) else {
                     return;
                 };
-                let Some(target) = screen.editor_view(side) else {
+                if let Some(comparison) = &mut self.git.comparison {
+                    match axis {
+                        Axis::Vertical => {
+                            comparison.top = position(comparison.top)
+                                .min(target.preview_last.unwrap_or_default());
+                        }
+                        Axis::Horizontal => {
+                            comparison.left = position(comparison.left).min(target.left_limit);
+                        }
+                    }
+                    return;
+                }
+                let Some(tab_index) = self.editor_tab_index(side) else {
                     return;
                 };
                 if let Some((preview, _)) = self.markdown_preview(side) {

@@ -62,6 +62,14 @@ pub(crate) struct SyntaxHighlight {
 }
 
 impl SyntaxHighlight {
+    /// Highlights a read-only source snapshot with the same limits as the editor.
+    pub(crate) fn for_snapshot(path: &Path, text: &str) -> Option<Self> {
+        if text.is_empty() || text.len() > MAX_HIGHLIGHT_BYTES {
+            return None;
+        }
+        Self::prepare(path, text, false, None, 0, |_| true)
+    }
+
     /// Chooses a grammar by filename, extension, or a recognized first line.
     ///
     /// Uses the open buffer so first-line detection does not reread the file.

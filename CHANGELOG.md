@@ -9,6 +9,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Expand commits in the Git history to see their changed files. Open a file
+  for a synchronized split comparison with syntax highlighting, red removals,
+  and green additions.
 - Show `Noria | Project Name` in the Windows Terminal tab and update it when
   switching projects.
 - Add folder icons and tree guides to the explorer, plus indentation guides in
@@ -139,6 +142,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Enclose every status-bar notice between matching vertical bars.
+- Dismiss temporary status-bar messages after five seconds.
 - Place filenames directly after their explorer guides and color folder icons
   with the selected workbench border color.
 - Keep editor indentation guides at full levels even around aligned comments,
