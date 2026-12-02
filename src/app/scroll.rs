@@ -4,7 +4,7 @@ use crossterm::event::{KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 
 use crate::i18n::Message;
-use crate::ui::{Axis, Screen, ScrollTarget, clamp_explorer_width};
+use crate::ui::{Axis, MIN_CONSOLE_GRID_WIDTH, Screen, ScrollTarget, clamp_explorer_width};
 
 use super::{App, Focus, Overlay, shortcut_count};
 
@@ -45,6 +45,7 @@ pub(super) enum ScrollDrag {
         panel: crate::ui::Panel,
         bottom: u16,
     },
+    ConsoleSplit,
 }
 
 impl App {
@@ -54,11 +55,21 @@ impl App {
             return None;
         }
         let point = self.pointer?;
-        if matches!(self.scroll_drag, Some(ScrollDrag::Divider { .. })) {
-            return Some(Position::new(
-                point.x.clamp(divider.left(), divider.right() - 1),
-                point.y.clamp(divider.top(), divider.bottom() - 1),
-            ));
+        match self.scroll_drag {
+            Some(ScrollDrag::Divider { .. }) if divider.width > 1 => {
+                return Some(Position::new(
+                    point.x.clamp(divider.left(), divider.right() - 1),
+                    point.y.clamp(divider.top(), divider.bottom() - 1),
+                ));
+            }
+            Some(ScrollDrag::ConsoleSplit) if divider.width == 1 => {
+                return Some(Position::new(
+                    point.x.clamp(divider.left(), divider.right() - 1),
+                    point.y.clamp(divider.top(), divider.bottom() - 1),
+                ));
+            }
+            Some(ScrollDrag::Divider { .. } | ScrollDrag::ConsoleSplit) => return None,
+            _ => {}
         }
         divider.contains(point).then_some(point)
     }
@@ -86,6 +97,12 @@ impl App {
         match kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 self.scroll_drag = None;
+                if matches!(self.overlay, Overlay::None)
+                    && screen.console_split_divider.contains(point)
+                {
+                    self.scroll_drag = Some(ScrollDrag::ConsoleSplit);
+                    return true;
+                }
                 if matches!(self.overlay, Overlay::None)
                     && let Some((panel, bottom)) = screen.panel_divider_at(point)
                 {
@@ -150,6 +167,23 @@ impl App {
                             }
                         }
                         crate::ui::Panel::Git => self.git.height = height,
+                    }
+                }
+                Some(ScrollDrag::ConsoleSplit) => {
+                    let (Some((_, left)), Some((_, right))) =
+                        (screen.console_grids.first(), screen.console_grids.get(1))
+                    else {
+                        return false;
+                    };
+                    let total_width = left.width.saturating_add(right.width).saturating_add(1);
+                    let maximum = total_width.saturating_sub(1 + MIN_CONSOLE_GRID_WIDTH);
+                    if maximum >= MIN_CONSOLE_GRID_WIDTH {
+                        self.consoles.split_width = Some(
+                            point
+                                .x
+                                .saturating_sub(left.x)
+                                .clamp(MIN_CONSOLE_GRID_WIDTH, maximum),
+                        );
                     }
                 }
                 None => return false,

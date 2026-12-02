@@ -16,7 +16,7 @@ use crate::{editor::text::TextBuffer, i18n::Message};
 
 use super::{App, Focus, Overlay};
 use git::Operation;
-pub(crate) use git::Repository;
+pub(crate) use git::{HistoryRow, Repository};
 
 /// A source control action selected from a menu, list, or button.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -219,10 +219,7 @@ impl SourceControl {
 
     /// Scrolls through the change and commit rows by `delta` terminal rows.
     pub(crate) fn scroll(&mut self, delta: isize, height: u16) {
-        let len = self
-            .repo
-            .as_ref()
-            .map_or(0, |repo| repo.files.len() + repo.commits.len() + 2);
+        let len = self.repo.as_ref().map_or(0, Repository::list_len);
         self.top = self
             .top
             .saturating_add_signed(delta)
@@ -445,7 +442,9 @@ impl App {
                         }
                     }
                     GitAction::ShowCommit(index) => {
-                        let Some(commit) = repo.commits.get(index) else {
+                        let Some(commit) =
+                            repo.history.get(index).and_then(|row| row.commit.as_ref())
+                        else {
                             return;
                         };
                         Operation::ShowCommit(commit.hash.clone())

@@ -41,6 +41,13 @@ impl App {
                         screen.explorer.contains(point),
                         screen.editor.contains(point),
                         screen.pane_divider.contains(point).then_some(point),
+                        screen
+                            .panel_divider_at(point)
+                            .map(|(panel, _)| (panel, point)),
+                        screen
+                            .console_split_divider
+                            .contains(point)
+                            .then_some(point),
                     )
                 };
                 let previous_panes = self.pointer.map(panes).unwrap_or_default();

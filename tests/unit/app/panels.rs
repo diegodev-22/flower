@@ -1,10 +1,76 @@
 //! Checks that both lower panels use their own column and drag targets.
 
-use crossterm::event::{MouseButton, MouseEventKind};
-use ratatui::{Terminal, backend::TestBackend};
+use std::{
+    fs,
+    process::Command,
+    thread,
+    time::{Duration, Instant},
+};
+
+use crossterm::event::{Event, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::{
+    Terminal,
+    backend::TestBackend,
+    layout::{Position, Rect},
+    style::Color,
+};
 
 use super::{App, Settings, click, mouse, render};
-use crate::app::GitAction;
+use crate::app::{ConsoleAction, GitAction};
+
+#[test]
+fn shows_panel_resize_arrows_only_while_hovering_the_top_border() -> std::io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let settings = Settings::at(root.path().join("config"), root.path().join("state"));
+    let mut app = App::start(root.path().to_path_buf(), settings, None);
+    app.git.visible = true;
+    app.consoles.visible = true;
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    let symbol_at = |backend: &TestBackend, point: Position| {
+        backend.buffer()[(point.x, point.y)].symbol().to_owned()
+    };
+    let terminal_hover = Position::new(
+        screen.console_grid_divider.x + screen.console_grid_divider.width / 2,
+        screen.console_grid_divider.y,
+    );
+    let git_hover = Position::new(
+        screen.git_divider.x + screen.git_divider.width / 2,
+        screen.git_divider.y,
+    );
+    assert_ne!(symbol_at(terminal.backend(), terminal_hover), "↕");
+    assert_ne!(symbol_at(terminal.backend(), git_hover), "↕");
+
+    let redraw = app.handle(
+        Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: terminal_hover.x,
+            row: terminal_hover.y,
+            modifiers: KeyModifiers::NONE,
+        }),
+        &screen,
+    );
+    assert!(redraw, "entering the terminal divider redraws its hint");
+    let screen = render(&mut terminal, &mut app);
+    assert_eq!(symbol_at(terminal.backend(), terminal_hover), "↕");
+    assert_ne!(symbol_at(terminal.backend(), git_hover), "↕");
+
+    mouse(&mut app, &screen, MouseEventKind::Moved, git_hover);
+    let screen = render(&mut terminal, &mut app);
+    assert_ne!(symbol_at(terminal.backend(), terminal_hover), "↕");
+    assert_eq!(symbol_at(terminal.backend(), git_hover), "↕");
+
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Moved,
+        screen.editor.as_position(),
+    );
+    render(&mut terminal, &mut app);
+    assert_ne!(symbol_at(terminal.backend(), terminal_hover), "↕");
+    assert_ne!(symbol_at(terminal.backend(), git_hover), "↕");
+    Ok(())
+}
 
 #[test]
 fn resizes_the_panels_independently_and_restores_git_after_expanding() -> std::io::Result<()> {
@@ -68,5 +134,289 @@ fn resizes_the_panels_independently_and_restores_git_after_expanding() -> std::i
     let narrow = render(&mut terminal, &mut app);
     assert!(narrow.git_panel.is_empty());
     assert!(narrow.terminal_panel.is_empty());
+    Ok(())
+}
+
+#[test]
+fn aligns_terminal_controls_and_resizes_compact_split_sessions() -> std::io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let settings = Settings::at(root.path().join("config"), root.path().join("state"));
+    let mut app = App::start(root.path().to_path_buf(), settings, None);
+    app.launch_console(false, None);
+    app.launch_console(true, None);
+    app.consoles.sessions[1].number = 10;
+
+    let mut terminal = Terminal::new(TestBackend::new(100, 40)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    let button = |action| {
+        screen
+            .console_buttons
+            .iter()
+            .find(|(candidate, _)| *candidate == action)
+            .expect("Terminal button is visible")
+            .1
+    };
+    assert_eq!(
+        button(ConsoleAction::Toggle).right(),
+        screen.terminal_panel.right() - 1
+    );
+    assert_eq!(button(ConsoleAction::Select(0)).width, 14);
+    assert_eq!(button(ConsoleAction::Select(1)).width, 15);
+    assert_eq!(
+        screen.console_list.width, 17,
+        "the session column fits the widest label and its controls"
+    );
+    assert_eq!(screen.console_grids.len(), 2);
+    assert_eq!(
+        screen.console_list_divider.right(),
+        screen.console_list.x,
+        "the session list has a visible separator on its left"
+    );
+    assert_eq!(
+        screen.console_list_divider.height,
+        screen.terminal_panel.height - 2
+    );
+    assert_eq!(
+        button(ConsoleAction::Select(0)).x,
+        screen.console_list.x + 1
+    );
+    assert_eq!(
+        button(ConsoleAction::Select(0)).right(),
+        button(ConsoleAction::Close(0)).x
+    );
+    assert_eq!(
+        button(ConsoleAction::Close(1)).right(),
+        screen.console_list.right()
+    );
+    assert_eq!(
+        terminal.backend().buffer()[(screen.console_list.x, button(ConsoleAction::Select(0)).y)]
+            .symbol(),
+        "◫",
+        "split sessions are marked in the right-hand session list"
+    );
+    assert_eq!(
+        button(ConsoleAction::Select(0)).y,
+        button(ConsoleAction::Toggle).y + 1,
+        "session buttons appear directly below the toolbar"
+    );
+    assert_eq!(
+        screen.console_split_divider.height,
+        screen.terminal_panel.height - 2,
+        "the split line spans the terminal panel's full inner height"
+    );
+    assert_eq!(screen.console_split_divider.y, screen.terminal_panel.y + 1);
+
+    let divider = screen.console_split_divider;
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Moved,
+        divider.as_position(),
+    );
+    let hovered = render(&mut terminal, &mut app);
+    assert_eq!(
+        terminal.backend().buffer()[(divider.x, divider.y)].symbol(),
+        "↔"
+    );
+    let first_grid = screen.console_grids[0].1;
+    let target = Position::new(first_grid.x + 12, divider.y);
+    mouse(
+        &mut app,
+        &hovered,
+        MouseEventKind::Down(MouseButton::Left),
+        divider.as_position(),
+    );
+    mouse(
+        &mut app,
+        &hovered,
+        MouseEventKind::Drag(MouseButton::Left),
+        target,
+    );
+    mouse(
+        &mut app,
+        &hovered,
+        MouseEventKind::Up(MouseButton::Left),
+        target,
+    );
+    assert_eq!(app.consoles.split_width, Some(12));
+    let resized = render(&mut terminal, &mut app);
+    assert_eq!(resized.console_grids[0].1.width, 12);
+    Ok(())
+}
+
+#[test]
+fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let root = folder.path();
+    let git = |args: &[&str]| -> std::io::Result<String> {
+        let output = Command::new("git").current_dir(root).args(args).output()?;
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    };
+    git(&["init", "--initial-branch=main"])?;
+    git(&["config", "user.name", "Noria Test"])?;
+    git(&["config", "user.email", "noria-test@example.invalid"])?;
+    git(&["config", "commit.gpgsign", "false"])?;
+    let subject = "Fix 表示 and keep the complete subject available in commit details";
+    git(&["commit", "--allow-empty", "-m", "Initial commit"])?;
+    git(&["branch", "feature/a-very-long-branch-name"])?;
+    git(&["switch", "-c", "review"])?;
+    git(&["commit", "--allow-empty", "-m", "Review"])?;
+    git(&["switch", "main"])?;
+    git(&["merge", "--no-ff", "-m", subject, "review"])?;
+    let hash = git(&["rev-parse", "--short", "HEAD"])?;
+    git(&["commit", "--allow-empty", "-m", "Polish"])?;
+    fs::write(root.join("draft.txt"), "uncommitted")?;
+    let settings = Settings::at(root.join("config"), root.join("state"));
+    let mut app = App::start(root.to_path_buf(), settings, None);
+    app.git_action(GitAction::Toggle);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.git.needs_poll() {
+        assert!(Instant::now() < deadline, "Git status did not finish");
+        if !app.poll_source_control() {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+    let mut terminal = Terminal::new(TestBackend::new(100, 36)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    let button = |action| {
+        screen
+            .git_buttons
+            .iter()
+            .find(|(candidate, _)| *candidate == action)
+            .expect("Git button is visible")
+            .1
+    };
+    let close = button(GitAction::Toggle);
+    let expand = button(GitAction::Expand);
+    let refresh = button(GitAction::Refresh);
+    assert_eq!(close.right(), screen.git_panel.right() - 1);
+    assert!(refresh.right() < expand.x && expand.right() < close.x);
+    assert_eq!(close.y, refresh.y);
+    let row_text = |area: Rect| {
+        let buffer = terminal.backend().buffer();
+        (area.left()..area.right())
+            .map(|x| buffer[(x, area.y)].symbol())
+            .collect::<String>()
+    };
+    let list = screen.git_list;
+    let list_heading = |offset| row_text(Rect::new(list.x, list.y + offset, list.width, 1));
+    assert_eq!(list_heading(0).trim(), "Changes");
+    assert!(list_heading(1).contains("draft.txt"));
+    assert!(list_heading(1).trim_end().ends_with('+'));
+    assert_eq!(button(GitAction::Stage(0)).y, list.y + 1);
+    assert!(
+        !screen
+            .git_buttons
+            .iter()
+            .any(|(action, _)| matches!(action, GitAction::StageAll | GitAction::UnstageAll))
+    );
+    assert_eq!(list_heading(2).trim(), "");
+    assert_eq!(list_heading(3).trim(), "History");
+    let latest = button(GitAction::ShowCommit(0));
+    let commit = button(GitAction::ShowCommit(1));
+    assert!(row_text(latest).starts_with(" ●   Polish Noria Test"));
+    assert_eq!(commit.y, latest.y + 1);
+    let text = row_text(commit);
+    assert!(text.starts_with(" ◉─╮ Fix 表"));
+    assert!(text.trim_end().ends_with("..."));
+    assert!(!text.contains("Noria"));
+    assert!(!text.contains(&hash));
+    assert!(commit.right() < screen.explorer.right());
+    let buffer = terminal.backend().buffer();
+    let review = button(GitAction::ShowCommit(2));
+    let initial = button(GitAction::ShowCommit(3));
+    assert_eq!(review.y, commit.y + 1);
+    assert_eq!(initial.y, review.y + 1);
+    assert!(row_text(review).starts_with(" │ ● Review Noria Test"));
+    assert!(row_text(initial).starts_with(" ●─╯ Initial commit"));
+    let main_lane = &buffer[(review.x + 1, review.y)];
+    let review_lane = &buffer[(review.x + 3, review.y)];
+    assert_eq!(main_lane.symbol(), "│");
+    assert_eq!(review_lane.symbol(), "●");
+    assert_ne!(
+        main_lane.fg, review_lane.fg,
+        "the main and review lanes need distinct colors"
+    );
+    let author = &buffer[(review.x + 12, review.y)];
+    assert_eq!(author.symbol(), "N");
+    assert_ne!(author.fg, buffer[(review.x + 5, review.y)].fg);
+    assert_eq!(author.bg, Color::Reset);
+    Ok(())
+}
+
+#[test]
+fn gives_successive_side_branches_distinct_colors() -> std::io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let root = folder.path();
+    let git = |args: &[&str]| -> std::io::Result<String> {
+        let output = Command::new("git").current_dir(root).args(args).output()?;
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
+    };
+    git(&["init", "--initial-branch=main"])?;
+    git(&["config", "user.name", "Noria Test"])?;
+    git(&["config", "user.email", "noria-test@example.invalid"])?;
+    git(&["config", "commit.gpgsign", "false"])?;
+    git(&["commit", "--allow-empty", "-m", "Initial"])?;
+    git(&["switch", "-c", "alpha"])?;
+    git(&["commit", "--allow-empty", "-m", "Alpha branch"])?;
+    git(&["switch", "main"])?;
+    git(&["merge", "--no-ff", "-m", "Merge alpha", "alpha"])?;
+    git(&["switch", "-c", "beta"])?;
+    git(&["commit", "--allow-empty", "-m", "Beta branch"])?;
+    git(&["switch", "main"])?;
+    git(&["merge", "--no-ff", "-m", "Merge beta", "beta"])?;
+
+    let settings = Settings::at(root.join("config"), root.join("state"));
+    let mut app = App::start(root.to_path_buf(), settings, None);
+    app.git.expanded = true;
+    app.git_action(GitAction::Toggle);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.git.needs_poll() {
+        assert!(Instant::now() < deadline, "Git status did not finish");
+        if !app.poll_source_control() {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    let mut terminal = Terminal::new(TestBackend::new(100, 40)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    let row_text = |area: Rect| {
+        let buffer = terminal.backend().buffer();
+        (area.left()..area.right())
+            .map(|x| buffer[(x, area.y)].symbol())
+            .collect::<String>()
+    };
+    let branch_color = |subject: &str| {
+        let area = screen
+            .git_buttons
+            .iter()
+            .find_map(|(action, area)| {
+                (matches!(action, GitAction::ShowCommit(_)) && row_text(*area).contains(subject))
+                    .then_some(*area)
+            })
+            .expect("branch commit is visible");
+        (area.left()..area.right())
+            .find_map(|x| {
+                let cell = &terminal.backend().buffer()[(x, area.y)];
+                (cell.symbol() == "●").then_some(cell.fg)
+            })
+            .expect("branch commit has a graph node")
+    };
+
+    assert_ne!(
+        branch_color("Alpha branch"),
+        branch_color("Beta branch"),
+        "separate branches must keep different colors even when they reuse a lane"
+    );
     Ok(())
 }

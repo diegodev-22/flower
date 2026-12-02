@@ -42,6 +42,8 @@ pub(crate) struct Session {
 pub(crate) struct Consoles {
     pub(crate) visible: bool,
     pub(crate) height: Option<u16>,
+    /// Requested width of the left grid when two sessions share a group.
+    pub(crate) split_width: Option<u16>,
     pub(crate) sessions: Vec<Session>,
     pub(crate) active: usize,
     pub(crate) list_top: usize,
@@ -63,6 +65,19 @@ impl Consoles {
             .iter()
             .enumerate()
             .filter_map(move |(index, session)| (Some(session.group) == group).then_some(index))
+    }
+
+    /// Reports whether a session shares a side-by-side view with another session.
+    pub(crate) fn is_split_session(&self, index: usize) -> bool {
+        let Some(session) = self.sessions.get(index) else {
+            return false;
+        };
+        self.sessions
+            .iter()
+            .filter(|other| other.group == session.group)
+            .take(2)
+            .count()
+            > 1
     }
 
     /// Scrolls the right-hand list without changing the selected session.
@@ -164,6 +179,7 @@ impl App {
         if self.consoles.sessions.is_empty() {
             self.consoles.active = 0;
             self.consoles.list_top = 0;
+            self.consoles.split_width = None;
             self.consoles.visible = false;
             if self.focus == Focus::Terminal {
                 self.focus = Focus::Editor;

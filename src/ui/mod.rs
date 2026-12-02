@@ -48,6 +48,8 @@ const SCROLL_THUMB: Color = Color::Rgb(130, 130, 130);
 const SCROLL_TRACK: Color = Color::Rgb(74, 74, 74);
 const MIN_EXPLORER_WIDTH: u16 = 10;
 const MIN_EDITOR_WIDTH: u16 = 16;
+/// Minimum terminal width, in cells, for each side of a split session.
+pub(crate) const MIN_CONSOLE_GRID_WIDTH: u16 = 5;
 
 /// The visible targets for mouse input; hidden targets have empty rectangles.
 #[derive(Default)]
@@ -77,6 +79,8 @@ pub(crate) struct Screen {
     pub(crate) wrap_toggle: Rect,
     pub(crate) terminal_panel: Rect,
     pub(crate) console_grid_divider: Rect,
+    pub(crate) console_split_divider: Rect,
+    pub(crate) console_list_divider: Rect,
     pub(crate) console_buttons: Vec<(ConsoleAction, Rect)>,
     pub(crate) console_grids: Vec<(usize, Rect)>,
     pub(crate) console_list: Rect,
@@ -89,7 +93,7 @@ pub(crate) struct Screen {
 }
 
 /// A vertically resizable panel and its enclosing column.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Panel {
     Terminal,
     Git,
@@ -212,6 +216,40 @@ pub(crate) fn draw(
                 .set_symbol("↔")
                 .set_style(highlight);
         }
+    }
+    if let Some(point) = app.divider_pointer(screen.console_split_divider) {
+        screen.resize_pointer = true;
+        let highlight = Style::new()
+            .fg(border)
+            .add_modifier(Modifier::BOLD)
+            .remove_modifier(Modifier::DIM);
+        for y in screen.console_split_divider.top()..screen.console_split_divider.bottom() {
+            frame.buffer_mut()[(point.x, y)].set_style(highlight);
+        }
+        if show_divider_hint {
+            frame.buffer_mut()[(point.x, point.y)]
+                .set_symbol("↔")
+                .set_style(highlight);
+        }
+    }
+    if matches!(app.overlay, Overlay::None)
+        && let Some(point) = app.pointer
+        && let Some((panel, _)) = screen.panel_divider_at(point)
+    {
+        let divider = match panel {
+            Panel::Terminal => screen.console_grid_divider,
+            Panel::Git => screen.git_divider,
+        };
+        let highlight = Style::new()
+            .fg(border)
+            .add_modifier(Modifier::BOLD)
+            .remove_modifier(Modifier::DIM);
+        for x in divider.left().saturating_add(1)..divider.right().saturating_sub(1) {
+            frame.buffer_mut()[(x, point.y)].set_style(highlight);
+        }
+        frame.buffer_mut()[(point.x, point.y)]
+            .set_symbol("↕")
+            .set_style(highlight);
     }
     status::draw(frame, app, footer);
 

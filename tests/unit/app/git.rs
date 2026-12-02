@@ -17,7 +17,7 @@ fn stages_literal_paths_and_commits_only_the_index() -> Result<(), Box<dyn std::
 
     let repo = inspect(root)?.expect("repository exists");
     assert_eq!(repo.branch.as_deref(), Some("main"));
-    assert!(repo.commits.is_empty());
+    assert!(repo.history.is_empty());
     assert!(!repo.upstream);
     execute(root, Operation::Stage("a[1] file.txt".into()))?;
     assert!(
@@ -58,7 +58,15 @@ fn stages_literal_paths_and_commits_only_the_index() -> Result<(), Box<dyn std::
     let repo = inspect(root)?.expect("repository exists");
     assert_eq!(repo.files.len(), 1);
     assert_eq!(repo.files[0].path, "a1 file.txt");
-    assert!(repo.commits[0].summary.ends_with("First commit"));
+    let commit = repo.history[0].commit.as_ref().expect("first commit");
+    assert_eq!(commit.summary, "First commit");
+    assert_eq!(commit.author, "Noria Test");
+    assert!(!commit.merge);
+    let details = execute(root, Operation::ShowCommit(commit.hash.clone()))?;
+    assert!(details.starts_with("First commit\n"));
+    assert!(details.lines().any(|line| line == "main"));
+    assert!(!details.contains(&commit.hash));
+    assert!(details.contains("+one"));
 
     execute(root, Operation::CreateBranch("example".into()))?;
     assert_eq!(
@@ -80,9 +88,4 @@ fn reads_staged_and_unmerged_status_without_splitting_paths() {
     assert_eq!(files[1].path, "src/b\nfile.rs");
     assert!(files[0].staged());
     assert!(files[1..].iter().all(|file| !file.staged()));
-    assert_eq!(
-        divergence(b"## main...origin/main [ahead 3, behind 2]"),
-        (3, 2)
-    );
-    assert_eq!(divergence(b"## main...origin/main [gone]"), (0, 0));
 }

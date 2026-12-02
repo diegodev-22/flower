@@ -123,14 +123,17 @@ while `Ctrl+C` reaches the shell as an interrupt.
 
 With [Git](https://git-scm.com/downloads) on `PATH`, select **Git / GitHub >
 Show or Hide Source Control**. The panel discovers the repository containing
-the open project or active file. Drag the top border to resize it, use `↗` /
-`↘` to expand or restore it, and `×` to hide it. The current branch is shown
-at the bottom; click it to switch branches.
+the open project or active file. Drag the top border to resize it. In the
+top-right corner, use `↻` to refresh, `↗` / `↘` to expand or restore, and `×`
+to hide the panel. The current branch is shown at the bottom; click it to
+switch branches.
 
 Click a changed file for its diff, `+` to stage it, or `−` to unstage it.
 Type a commit message and select **Commit** to commit the staged changes.
-Select a commit in the history to inspect it. The menu also offers branch
-creation, fetch, pull, push, publish, and sync. Pull and sync use fast-forward
+**History** shows a compact graph of local branches, with a ring for merge
+commits and the author next to the title when space allows. Select a title
+to read the full commit and its branch names. The menu also offers
+branch creation, fetch, pull, push, publish, and sync. Pull and sync use fast-forward
 updates only; sync pushes after a successful pull. Publish lets you choose one
 of the repository's configured remotes.
 

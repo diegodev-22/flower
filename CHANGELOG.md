@@ -79,6 +79,19 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   terminals and a double-headed arrow on the divider in Windows Terminal.
 - Syntax highlighting recognizes more formats, including TypeScript, TOML,
   and Dockerfiles, and detects scripts from recognized first lines.
+- The Git panel separates changes from history, puts its window controls on
+  the right, and shows commit titles without hashes or item counts. Long
+  titles end in `...` and remain readable in the commit details.
+- The Git history shows a compact color-coded branch graph with curved
+  connections, a distinct color for each branch path from fork to join, a ring
+  for merge commits, and muted author names when space allows. Branch names
+  appear in commit details. Bulk staging actions are available from the Git /
+  GitHub menu.
+- The Git and Terminal resize arrows appear only while hovering over their
+  panel dividers.
+- The Terminal panel keeps its actions on the right, sizes its separated
+  session column to fit compact left-aligned buttons, marks split sessions, and
+  lets you drag a full-height divider to resize split shells.
 
 ### Fixed
 
