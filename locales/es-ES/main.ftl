@@ -95,7 +95,7 @@ shortcut-redo = Rehacer
 shortcut-delete-word = Borrar una palabra
 shortcut-delete = Borrar texto o la selección
 shortcut-indent = Insertar una tabulación
-shortcut-completion = Mostrar sugerencias de Rust
+shortcut-completion = Mostrar sugerencias de código
 shortcut-newline = Insertar un salto de línea en el editor
 
 ## Status and recoverable errors

@@ -95,7 +95,7 @@ shortcut-redo = Redo
 shortcut-delete-word = Delete a word
 shortcut-delete = Delete text or the selection
 shortcut-indent = Insert a tab
-shortcut-completion = Show Rust completions
+shortcut-completion = Show code completions
 shortcut-newline = Insert a line break in the editor
 
 ## Status and recoverable errors

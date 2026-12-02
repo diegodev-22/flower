@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Add local completions for TypeScript, JavaScript, and Python. TypeScript and
+  JavaScript also get built-in templates for `if`, `for`, and `const`.
 - Preserve indentation on Enter, indent Rust blocks automatically, and use
   four spaces for Rust indentation unless the line uses tabs.
 - Offer local Rust templates for `if`, `for`, and `const`, and add a Suggest

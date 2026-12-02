@@ -120,7 +120,24 @@ Clean buffers reload automatically. A tab marked `!` has an external change
 or an unavailable file. Noria keeps unsaved edits in memory and refuses to
 overwrite the changed file.
 
-### Rust completion
+### Code completion
+
+Noria starts a local language server on demand. Click **Suggest**, or press
+`Ctrl+Space` or `F4`. You can also get suggestions after a short pause while
+typing. Use `↑` and `↓` to select a suggestion, `Tab` to insert it, and `Esc`
+to cancel. `Enter` accepts manually requested suggestions.
+
+For JavaScript and TypeScript, install [Node.js](https://nodejs.org/) and run
+`npm install -g typescript@5 typescript-language-server`. Noria prefers the
+project's TypeScript installation when it contains `tsserver.js`; otherwise
+it uses the installed TypeScript 5 classic server. It selects the nearest
+`tsconfig.json` or `jsconfig.json`, with `package.json` as a fallback. The `if`,
+`for`, and `const` templates also work without Node.
+
+For Python, run `npm install -g pyright`. Noria recognizes common Python
+project markers and uses `.venv` or `venv` at the project root when present.
+
+#### Rust
 
 While editing Rust, `Enter` preserves indentation and indents a new line
 after an opening brace. `Tab` inserts four spaces on space-indented lines

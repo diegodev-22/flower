@@ -28,6 +28,11 @@ impl Language {
         let extension = path.extension()?.to_str()?.to_ascii_lowercase();
         let (id, server) = match extension.as_str() {
             "rs" => ("rust", Server::Rust),
+            "js" | "mjs" | "cjs" => ("javascript", Server::TypeScript),
+            "jsx" => ("javascriptreact", Server::TypeScript),
+            "ts" | "mts" | "cts" => ("typescript", Server::TypeScript),
+            "tsx" => ("typescriptreact", Server::TypeScript),
+            "py" | "pyi" | "pyw" => ("python", Server::Python),
             _ => return None,
         };
         Some(Self { id, server })
@@ -38,6 +43,8 @@ impl Language {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Server {
     Rust,
+    TypeScript,
+    Python,
 }
 
 /// Identifies the project and server used by an LSP session.
@@ -55,11 +62,48 @@ impl Project {
             Server::Rust => parent
                 .ancestors()
                 .find(|dir| dir.join("Cargo.toml").is_file())?,
+            Server::TypeScript => nearest(parent, &["tsconfig.json", "jsconfig.json"])
+                .or_else(|| nearest(parent, &["package.json"]))
+                .unwrap_or(parent),
+            Server::Python => nearest(
+                parent,
+                &[
+                    "pyrightconfig.json",
+                    "pyproject.toml",
+                    "setup.py",
+                    "requirements.txt",
+                    "Pipfile",
+                ],
+            )
+            .or_else(|| parent.ancestors().find(|dir| dir.join(".venv").is_dir()))
+            .unwrap_or(parent),
         };
         Some(Self {
             root: root.to_owned(),
             server: language.server,
         })
+    }
+
+    /// Provides the settings for a server's `workspace/configuration` requests.
+    pub(super) fn configuration(&self) -> Value {
+        if self.server != Server::Python {
+            return Value::Null;
+        }
+        let mut python = json!({"analysis": {"diagnosticMode": "openFilesOnly"}});
+        let binary = if cfg!(windows) {
+            "Scripts/python.exe"
+        } else {
+            "bin/python"
+        };
+        if let Some(interpreter) = [".venv", "venv"]
+            .into_iter()
+            .map(|folder| self.root.join(folder).join(binary))
+            .find(|path| path.is_file())
+        {
+            // Pyright expects a filesystem path, not a verbatim Windows path.
+            python["pythonPath"] = json!(display_path(&interpreter));
+        }
+        json!({"python": python})
     }
 }
 
@@ -68,32 +112,21 @@ impl Server {
     pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Rust => "rust-analyzer",
+            Self::TypeScript => "typescript-language-server",
+            Self::Python => "pyright-langserver",
         }
     }
 
     /// Builds the server command without starting a process.
     pub(super) fn command(self) -> Result<Command, Failure> {
-        let cargo = env::var_os("CARGO_HOME")
-            .map(PathBuf::from)
-            .or_else(|| env::home_dir().map(|home| home.join(".cargo")))
-            .map(|home| home.join("bin"));
-        let launched = executable(self.name(), cargo).ok_or(Failure::Missing)?;
-        let mut command = Command::new(&launched);
-        // A rustup proxy may be found even when the terminal has a stale PATH.
-        let path = env::var_os("PATH").unwrap_or_default();
-        if let Ok(path) = env::join_paths(
-            launched
-                .parent()
-                .into_iter()
-                .map(Path::to_owned)
-                .chain(env::split_paths(&path)),
-        ) {
-            command.env("PATH", path);
+        match self {
+            Self::Rust => rust_command(),
+            Self::TypeScript => node_server(self.name(), "typescript-language-server/lib/cli.mjs"),
+            Self::Python => node_server(self.name(), "pyright/langserver.index.js"),
         }
-        Ok(command)
     }
 
-    pub(super) fn options(self) -> Value {
+    pub(super) fn options(self, root: &Path) -> Value {
         match self {
             Self::Rust => json!({
                 "checkOnSave": false,
@@ -102,6 +135,19 @@ impl Server {
                 "cargo": {"buildScripts": {"enable": false}},
                 "procMacro": {"enable": false}
             }),
+            Self::TypeScript => {
+                let mut options = json!({"hostInfo": "Noria"});
+                let workspace = root
+                    .ancestors()
+                    .map(|dir| dir.join("node_modules/typescript/lib/tsserver.js"))
+                    .find(|path| path.is_file());
+                if let Some(path) = workspace.or_else(|| node_script("typescript/lib/tsserver.js"))
+                {
+                    options["tsserver"] = json!({"path": display_path(&path)});
+                }
+                options
+            }
+            Self::Python => Value::Null,
         }
     }
 
@@ -109,6 +155,83 @@ impl Server {
     pub(super) fn may_index(self) -> bool {
         self == Self::Rust
     }
+}
+
+fn nearest<'a>(parent: &'a Path, markers: &[&str]) -> Option<&'a Path> {
+    parent
+        .ancestors()
+        .find(|dir| markers.iter().any(|marker| dir.join(marker).is_file()))
+}
+
+fn rust_command() -> Result<Command, Failure> {
+    let cargo = env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::home_dir().map(|home| home.join(".cargo")))
+        .map(|home| home.join("bin"));
+    let launched = executable("rust-analyzer", cargo).ok_or(Failure::Missing)?;
+    let mut command = Command::new(&launched);
+    // A rustup proxy may be found even when the terminal has a stale PATH.
+    let path = env::var_os("PATH").unwrap_or_default();
+    if let Ok(path) = env::join_paths(
+        launched
+            .parent()
+            .into_iter()
+            .map(Path::to_owned)
+            .chain(env::split_paths(&path)),
+    ) {
+        command.env("PATH", path);
+    }
+    Ok(command)
+}
+
+fn node_server(name: &str, entry: &str) -> Result<Command, Failure> {
+    if let Some(program) = executable(name, []) {
+        let mut command = Command::new(program);
+        command.arg("--stdio");
+        return Ok(command);
+    }
+    // Global npm on Windows emits .cmd shims. Run the installed CLI with
+    // Node directly, including prefixes exposed through node_modules/.bin.
+    let node = executable("node", []).ok_or(Failure::Missing)?;
+    let script = node_script(entry).ok_or(Failure::Missing)?;
+    let mut command = Command::new(node);
+    command.arg(script).arg("--stdio");
+    Ok(command)
+}
+
+fn node_script(entry: &str) -> Option<PathBuf> {
+    let path = env::var_os("PATH").unwrap_or_default();
+    let appdata = env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .map(|dir| dir.join("npm"));
+    let prefix = env::var_os("npm_config_prefix").map(PathBuf::from);
+    env::split_paths(&path)
+        .chain(prefix)
+        .chain(appdata)
+        .chain(tools_dir())
+        .filter(|dir| dir.is_absolute())
+        .find_map(|dir| {
+            let modules = if dir.file_name().is_some_and(|name| name == ".bin") {
+                dir.parent()?.to_owned()
+            } else {
+                dir.join("node_modules")
+            };
+            let script = modules.join(entry);
+            script.is_file().then_some(script)
+        })
+}
+
+fn tools_dir() -> Option<PathBuf> {
+    directories::ProjectDirs::from("", "", "Noria")
+        .map(|project| project.data_local_dir().join("tools"))
+}
+
+fn display_path(path: &Path) -> String {
+    let display = path.to_string_lossy();
+    if let Some(unc) = display.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{unc}");
+    }
+    display.strip_prefix(r"\\?\").unwrap_or(&display).to_owned()
 }
 
 fn executable(name: &str, extra: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {

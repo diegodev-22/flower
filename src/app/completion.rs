@@ -8,7 +8,7 @@ use std::{
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
-    editor::rust_snippets::{self, Snippet},
+    editor::snippets::{self, Snippet},
     i18n::Message,
     lsp::{self, Client, Failure, Language, Project, Request, completion::Suggestion},
 };
@@ -31,14 +31,14 @@ struct Query {
 }
 
 pub(crate) enum Choice {
-    Snippet(Snippet),
+    Snippet(Snippet, bool),
     Server(Suggestion),
 }
 
 impl Choice {
     pub(crate) fn label(&self) -> &str {
         match self {
-            Self::Snippet(snippet) => snippet.label(),
+            Self::Snippet(snippet, javascript) => snippet.label(*javascript),
             Self::Server(suggestion) => &suggestion.label,
         }
     }
@@ -101,7 +101,7 @@ impl App {
             return;
         };
         if manual {
-            self.show_snippets(&anchor, true);
+            self.show_snippets(&anchor, language, true);
         }
         let Some(project) = Project::for_file(&anchor.path, language) else {
             if manual && self.completion.items.is_empty() {
@@ -195,13 +195,14 @@ impl App {
         }
     }
 
-    fn show_snippets(&mut self, anchor: &Anchor, manual: bool) {
+    fn show_snippets(&mut self, anchor: &Anchor, language: Language, manual: bool) {
+        let javascript = language.server == lsp::Server::TypeScript;
         let items: Vec<_> = self
             .active_tab()
-            .filter(|_| self.active_is_rust())
+            .filter(|_| javascript || language.server == lsp::Server::Rust)
             .map(|tab| {
-                rust_snippets::matching(&tab.document.buffer, manual)
-                    .map(Choice::Snippet)
+                snippets::matching(&tab.document.buffer, manual)
+                    .map(|snippet| Choice::Snippet(snippet, javascript))
                     .collect()
             })
             .unwrap_or_default();
@@ -215,18 +216,21 @@ impl App {
 
     /// Shows local templates and debounces semantic requests for supported files.
     pub(super) fn schedule_completion(&mut self) {
-        let Some(anchor) = self
-            .completion_anchor()
-            .filter(|anchor| Language::for_path(&anchor.path).is_some())
-        else {
+        let Some(anchor) = self.completion_anchor() else {
             return;
         };
-        self.show_snippets(&anchor, false);
+        let Some(language) = Language::for_path(&anchor.path) else {
+            return;
+        };
+        self.show_snippets(&anchor, language, false);
         if self.completion.items.is_empty()
             && let Some(tab) = self.active_tab()
             && tab.document.buffer.as_str().len() <= lsp::MAX_DOCUMENT_BYTES
-            && rust_snippets::completion_prefix(&tab.document.buffer)
-                .is_some_and(|prefix| prefix.qualified || prefix.range.len() >= 2)
+            && snippets::completion_prefix(
+                &tab.document.buffer,
+                language.server == lsp::Server::Python,
+            )
+            .is_some_and(|prefix| prefix.qualified || prefix.range.len() >= 2)
         {
             self.completion.automatic_at = Some(Instant::now() + COMPLETION_IDLE);
         }
@@ -355,7 +359,9 @@ impl App {
                     if let Some(tab) = self.active_tab_mut() {
                         let buffer = &mut tab.document.buffer;
                         let applied = match suggestion {
-                            Choice::Snippet(snippet) => snippet.apply(buffer),
+                            Choice::Snippet(snippet, javascript) => {
+                                snippet.apply(buffer, javascript)
+                            }
                             Choice::Server(suggestion) => suggestion.apply(buffer),
                         };
                         if applied {

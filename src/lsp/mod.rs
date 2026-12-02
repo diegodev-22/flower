@@ -143,6 +143,7 @@ struct Session<'a> {
     version: i64,
     next_id: i64,
     indexing: bool,
+    configuration: Value,
 }
 
 impl<'a> Session<'a> {
@@ -174,6 +175,7 @@ impl<'a> Session<'a> {
             version: 0,
             next_id: 0,
             indexing: project.server.may_index(),
+            configuration: project.configuration(),
         };
         #[cfg(windows)]
         {
@@ -214,11 +216,12 @@ impl<'a> Session<'a> {
                     "name": root.file_name().unwrap_or(root.as_os_str()).to_string_lossy(),
                 }],
                 "capabilities": {
+                    "workspace": {"configuration": true, "workspaceFolders": true},
                     "general": {"positionEncodings": ["utf-16"]},
                     "textDocument": {"completion": {"completionItem": {"snippetSupport": false}}},
                     "experimental": {"serverStatusNotification": true}
                 },
-                "initializationOptions": project.server.options()
+                "initializationOptions": project.server.options(root)
             }),
         )?;
         self.notify("initialized", json!({}))?;
@@ -341,8 +344,18 @@ impl<'a> Session<'a> {
             return Ok(());
         };
         let response = if method == "workspace/configuration" {
-            let count = message["params"]["items"].as_array().map_or(0, Vec::len);
-            json!({"jsonrpc": "2.0", "id": id, "result": vec![Value::Null; count]})
+            let values: Vec<_> = message["params"]["items"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|item| match item["section"].as_str() {
+                    Some(section) => section
+                        .split('.')
+                        .fold(&self.configuration, |value, key| &value[key]),
+                    None => &self.configuration,
+                })
+                .collect();
+            json!({"jsonrpc": "2.0", "id": id, "result": values})
         } else {
             json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "Method not supported"}})
         };

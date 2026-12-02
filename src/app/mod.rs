@@ -378,6 +378,12 @@ impl App {
             .is_some_and(|tab| crate::editor::is_rust_source(&tab.document.path))
     }
 
+    /// Reports whether the active file has an LSP adapter.
+    pub(crate) fn completion_supported(&self) -> bool {
+        self.active_tab()
+            .is_some_and(|tab| crate::lsp::Language::for_path(&tab.document.path).is_some())
+    }
+
     pub(crate) fn editor_is_preview(&self, side: EditorSide) -> bool {
         self.previews[side.slot()].is_some()
     }

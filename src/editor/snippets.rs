@@ -1,4 +1,4 @@
-//! Provides local Rust templates that can be inserted without a language server.
+//! Provides local Rust and JavaScript-family templates without a language server.
 
 use std::ops::Range;
 
@@ -21,24 +21,31 @@ impl Snippet {
     }
 
     /// Displays the construct and its placeholders in the completion list.
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::If => "if condition { … }",
-            Self::For => "for item in iterable { … }",
-            Self::Const => "const NAME: Type = value;",
+    pub(crate) fn label(self, javascript: bool) -> &'static str {
+        match (self, javascript) {
+            (Self::If, false) => "if condition { … }",
+            (Self::For, false) => "for item in iterable { … }",
+            (Self::Const, false) => "const NAME: Type = value;",
+            (Self::If, true) => "if (condition) { … }",
+            (Self::For, true) => "for (const item of iterable) { … }",
+            (Self::Const, true) => "const NAME = value;",
         }
     }
 
     /// Inserts a template with the file's indentation and selects its first placeholder.
-    pub(crate) fn apply(self, buffer: &mut TextBuffer) -> bool {
-        let Some(prefix) = completion_prefix(buffer).filter(|prefix| !prefix.qualified) else {
+    pub(crate) fn apply(self, buffer: &mut TextBuffer, javascript: bool) -> bool {
+        let Some(prefix) = completion_prefix(buffer, false).filter(|prefix| !prefix.qualified)
+        else {
             return false;
         };
         let range = prefix.range;
-        let (before, placeholder, after) = match self {
-            Self::If => ("if ", "condition", " {"),
-            Self::For => ("for ", "item", " in iterable {"),
-            Self::Const => ("const ", "NAME", ": Type = value;"),
+        let (before, placeholder, after) = match (self, javascript) {
+            (Self::If, false) => ("if ", "condition", " {"),
+            (Self::For, false) => ("for ", "item", " in iterable {"),
+            (Self::Const, false) => ("const ", "NAME", ": Type = value;"),
+            (Self::If, true) => ("if (", "condition", ") {"),
+            (Self::For, true) => ("for (const ", "item", " of iterable) {"),
+            (Self::Const, true) => ("const ", "NAME", " = value;"),
         };
         let mut text = format!("{before}{placeholder}{after}");
         if !matches!(self, Self::Const) {
@@ -58,7 +65,7 @@ impl Snippet {
 
 /// Finds templates for an identifier prefix, excluding member access and comments.
 pub(crate) fn matching(buffer: &TextBuffer, manual: bool) -> impl Iterator<Item = Snippet> + '_ {
-    completion_prefix(buffer)
+    completion_prefix(buffer, false)
         .filter(|prefix| !prefix.qualified)
         .map(|prefix| &buffer.as_str()[prefix.range])
         .filter(move |prefix| manual || prefix.len() >= 2)
@@ -76,15 +83,15 @@ pub(crate) struct CompletionPrefix {
     pub(crate) qualified: bool,
 }
 
-/// Finds a completion prefix in ordinary Rust code on the caret's line.
-pub(crate) fn completion_prefix(buffer: &TextBuffer) -> Option<CompletionPrefix> {
+/// Finds a completion prefix in ordinary code on the caret's line.
+pub(crate) fn completion_prefix(buffer: &TextBuffer, python: bool) -> Option<CompletionPrefix> {
     let caret = buffer.cursor_byte();
     let text = buffer.as_str();
-    let is_word = |character: char| character.is_alphanumeric() || character == '_';
+    let is_word = |character: char| character.is_alphanumeric() || matches!(character, '_' | '$');
     let before = &text[..caret];
     let preceding = before.trim_end_matches(is_word);
     let line = preceding.rsplit('\n').next()?;
-    if text[caret..].starts_with(is_word) || line.ends_with('\'') || !ends_in_code(line) {
+    if text[caret..].starts_with(is_word) || line.ends_with('\'') || !ends_in_code(line, python) {
         return None;
     }
     let range = preceding.len()..caret;
@@ -102,21 +109,26 @@ pub(crate) fn completion_prefix(buffer: &TextBuffer) -> Option<CompletionPrefix>
 }
 
 /// Avoids suggestions in strings and comments without waiting for syntax parsing.
-fn ends_in_code(line: &str) -> bool {
-    let mut quoted = false;
+fn ends_in_code(line: &str, python: bool) -> bool {
+    let mut quote = None;
     let mut comments = 0usize;
     let mut chars = line.chars().peekable();
     while let Some(character) = chars.next() {
         match character {
-            '\\' if quoted => {
+            '\\' if quote.is_some() => {
                 chars.next();
             }
-            '"' if comments == 0 => quoted = !quoted,
-            '/' if !quoted && chars.next_if_eq(&'*').is_some() => comments += 1,
+            character if quote == Some(character) => quote = None,
+            '"' | '`' if comments == 0 && quote.is_none() => quote = Some(character),
+            '\'' if python && quote.is_none() => quote = Some(character),
+            '#' if python && quote.is_none() => return false,
+            '/' if !python && quote.is_none() && chars.next_if_eq(&'*').is_some() => comments += 1,
             '*' if comments > 0 && chars.next_if_eq(&'/').is_some() => comments -= 1,
-            '/' if !quoted && comments == 0 && chars.peek() == Some(&'/') => return false,
+            '/' if !python && quote.is_none() && comments == 0 && chars.peek() == Some(&'/') => {
+                return false;
+            }
             _ => {}
         }
     }
-    !quoted && comments == 0
+    quote.is_none() && comments == 0
 }
