@@ -5,6 +5,8 @@
 
 pub(crate) mod console;
 mod file_dialog;
+#[cfg(windows)]
+mod tab_title;
 
 use std::{
     io::{self, BufWriter, Stdout, Write},
@@ -56,6 +58,8 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
     // The backend flushes at frame boundaries; batch its small escape sequences.
     let output = BufWriter::new(stdout.lock());
     let mut terminal = Some(Terminal::new(CrosstermBackend::new(output))?);
+    #[cfg(windows)]
+    let mut tab_title = tab_title::TabTitle::new();
     let mut terminal_height = terminal
         .as_mut()
         .expect("the terminal is active")
@@ -82,6 +86,12 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
         let edits_ready = now >= edit_idle_until;
         redraw |= app.update_syntax(edits_ready, terminal_height);
         if redraw {
+            #[cfg(windows)]
+            tab_title.update(
+                app.explorer
+                    .as_ref()
+                    .map(|explorer| explorer.root.as_path()),
+            );
             let active_terminal = terminal.as_mut().expect("the terminal is active");
             active_terminal.draw(|frame| {
                 screen = ui::draw(frame, app, session.pointer_reset.is_none());
