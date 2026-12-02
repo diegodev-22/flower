@@ -122,8 +122,8 @@ overwrite the changed file.
 
 ### Code completion
 
-Noria starts a local language server on demand. Click **Suggest**, or press
-`Ctrl+Space` or `F4`. You can also get suggestions after a short pause while
+Noria starts a local language server on demand. Press `Ctrl+Space` or `F4` to
+request suggestions. You can also get suggestions after a short pause while
 typing. Use `↑` and `↓` to select a suggestion, `Tab` to insert it, and `Esc`
 to cancel. `Enter` accepts manually requested suggestions.
 
@@ -165,8 +165,8 @@ toolchain used by your Cargo project:
 rustup component add rust-analyzer rust-src
 ```
 
-Open a `.rs` file in a Cargo project and click **Suggest**, or press
-`Ctrl+Space` or `F4`. Use `↑` and `↓` to select a suggestion, `Tab` to insert
+Open a `.rs` file in a Cargo project and press `Ctrl+Space` or `F4`.
+Use `↑` and `↓` to select a suggestion, `Tab` to insert
 it, and `Esc` to cancel. `Enter` accepts manually requested suggestions;
 while automatic suggestions are visible, it still inserts a new line.
 Suggestions use the current unsaved buffer. In Cargo projects, Noria requests

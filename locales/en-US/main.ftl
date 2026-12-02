@@ -36,7 +36,6 @@ explorer-no-folder = No folder
 explorer-open-hint = { menu-file } > { command-open-folder }
 explorer-empty = Empty folder
 editor-title = Editor
-editor-suggest = Suggest
 editor-empty = Open a file to start editing.
 editor-loading = Preparing file…
 editor-markdown-preview = Markdown Preview

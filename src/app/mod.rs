@@ -379,10 +379,6 @@ impl App {
     }
 
     /// Reports whether the active file has an LSP adapter.
-    pub(crate) fn completion_supported(&self) -> bool {
-        self.active_language().is_some()
-    }
-
     pub(crate) fn editor_is_preview(&self, side: EditorSide) -> bool {
         self.previews[side.slot()].is_some()
     }
