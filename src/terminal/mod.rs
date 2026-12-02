@@ -52,6 +52,7 @@ fn drive(app: &mut App, stdout: Stdout, session: &mut Session) -> io::Result<()>
     // The backend flushes at frame boundaries; batch its small escape sequences.
     let output = BufWriter::new(stdout.lock());
     let mut terminal = Terminal::new(CrosstermBackend::new(output))?;
+    let mut terminal_height = terminal.size()?.height;
     let mut next_refresh = Instant::now() + REFRESH_INTERVAL;
     let mut edit_idle_until = Instant::now();
     let mut selection_scroll = None;
@@ -70,7 +71,7 @@ fn drive(app: &mut App, stdout: Stdout, session: &mut Session) -> io::Result<()>
             selection_scroll = Some(now + SELECTION_SCROLL_INTERVAL);
         }
         let edits_ready = now >= edit_idle_until;
-        redraw |= app.update_syntax(edits_ready);
+        redraw |= app.update_syntax(edits_ready, terminal_height);
         if redraw {
             terminal.draw(|frame| {
                 screen = ui::draw(frame, app, session.pointer_reset.is_none());
@@ -98,7 +99,11 @@ fn drive(app: &mut App, stdout: Stdout, session: &mut Session) -> io::Result<()>
             let previous = app
                 .active_tab_index()
                 .zip(app.active_tab().map(|tab| tab.document.buffer.revision()));
-            redraw = app.handle(event::read()?, &screen);
+            let event = event::read()?;
+            if let event::Event::Resize(_, height) = event {
+                terminal_height = height;
+            }
+            redraw = app.handle(event, &screen);
             if let Some((index, revision)) = previous
                 && app.active_tab_index() == Some(index)
                 && app

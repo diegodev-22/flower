@@ -88,7 +88,7 @@ pub(crate) struct Screen {
     pub(crate) console_split_divider: Rect,
     pub(crate) console_list_divider: Rect,
     pub(crate) console_buttons: Vec<(ConsoleAction, Rect)>,
-    pub(crate) console_grids: Vec<(usize, Rect)>,
+    pub(crate) console_grids: Vec<ConsoleGridTarget>,
     pub(crate) console_list: Rect,
     pub(crate) git_panel: Rect,
     pub(crate) git_divider: Rect,
@@ -111,6 +111,13 @@ pub(crate) struct TabTarget {
     pub(crate) index: usize,
     pub(crate) area: Rect,
     pub(crate) close: Rect,
+}
+
+/// The bounds and scrollbar of one rendered terminal session.
+pub(crate) struct ConsoleGridTarget {
+    pub(crate) index: usize,
+    pub(crate) area: Rect,
+    pub(crate) scroll: ScrollTarget,
 }
 
 /// The hit targets and scroll ranges for one visible editor group.
@@ -147,6 +154,12 @@ impl Screen {
 
     pub(crate) fn tab_at(&self, point: Position) -> Option<&TabTarget> {
         self.tabs.iter().find(|tab| tab.area.contains(point))
+    }
+
+    pub(crate) fn console_at(&self, point: Position) -> Option<&ConsoleGridTarget> {
+        self.console_grids
+            .iter()
+            .find(|grid| grid.area.contains(point))
     }
 
     pub(crate) fn panel_divider_at(&self, point: Position) -> Option<(Panel, u16)> {
@@ -284,11 +297,15 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
             .add_modifier(Modifier::BOLD)
             .remove_modifier(Modifier::DIM);
         for x in divider.left().saturating_add(1)..divider.right().saturating_sub(1) {
-            frame.buffer_mut()[(x, point.y)].set_style(highlight);
+            let cell = &mut frame.buffer_mut()[(x, point.y)];
+            // Keep the title readable when the pointer is on the divider.
+            if cell.symbol() == "─" {
+                cell.set_style(highlight);
+                if x == point.x {
+                    cell.set_symbol("↕");
+                }
+            }
         }
-        frame.buffer_mut()[(point.x, point.y)]
-            .set_symbol("↕")
-            .set_style(highlight);
     }
     status::draw(frame, app, footer);
 
@@ -729,16 +746,6 @@ fn draw_editor_view(
         screen.editor_views.push(target);
         return;
     };
-    if tab.syntax.loading() {
-        label(
-            frame,
-            row(area, 0),
-            &language.text("editor-loading"),
-            TERMINAL_STYLE.fg(MUTED),
-        );
-        screen.editor_views.push(target);
-        return;
-    }
 
     let buffer = &tab.document.buffer;
     let view = &mut tab.views[slot];
@@ -758,14 +765,27 @@ fn draw_editor_view(
     let text_height = available_height - u16::from(has_horizontal);
     let height = usize::from(text_height);
     let last = view.viewport.row_count.saturating_sub(height.max(1));
-    target.left_limit = left_limit;
-    target.text = Rect::new(area.x + gutter, area.y, text_width, text_height);
-    let text_area = target.text;
     if height > 0 {
         view.top = view.top.min(last);
     }
     view.left = view.left.min(left_limit);
     view.prepare_view(buffer, height, width);
+    let end = view.top.saturating_add(height).min(view.viewport.row_count);
+    // Show a source view only once every visible line has its initial colors.
+    if end > view.top && !tab.syntax.covers(view.viewport.row(end - 1).line) {
+        label(
+            frame,
+            row(area, 0),
+            &language.text("editor-loading"),
+            TERMINAL_STYLE.fg(MUTED),
+        );
+        screen.editor_views.push(target);
+        return;
+    }
+
+    target.left_limit = left_limit;
+    target.text = Rect::new(area.x + gutter, area.y, text_width, text_height);
+    let text_area = target.text;
     if show_scrollbars && last > 0 && height >= 2 && vertical_space > 0 {
         target.scroll = pane_scrollbar(
             frame,
@@ -784,7 +804,6 @@ fn draw_editor_view(
             left_limit,
         );
     }
-    let end = view.top.saturating_add(height).min(view.viewport.row_count);
     let syntax = tab.syntax.highlight();
     let (cursor_line, cursor_column) = buffer.position();
     let (cursor_row, cursor_column) = view.viewport.caret(cursor_line, cursor_column);

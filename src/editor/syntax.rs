@@ -1,8 +1,8 @@
 //! Detects and highlights file types using the bundled syntect grammars.
 //!
 //! Grammar state flows across lines so strings and comments remain accurate
-//! when they begin above the viewport. The worker builds a complete color cache
-//! for each revision and can resume near an edit using a previous checkpoint.
+//! when they begin above the viewport. The worker can publish the first screen
+//! before completing the cache, or resume near an edit from a prior checkpoint.
 
 pub(crate) mod worker;
 
@@ -54,6 +54,7 @@ impl Checkpoint {
 }
 
 /// Stores relative color runs and periodic restart points for one file.
+#[derive(Clone)]
 pub(crate) struct SyntaxHighlight {
     name: &'static str,
     checkpoints: Vec<Arc<Checkpoint>>,
@@ -102,16 +103,19 @@ impl SyntaxHighlight {
         self.name
     }
 
-    /// Builds a complete snapshot, reusing colors before the last safe checkpoint.
+    /// Builds a snapshot, reusing colors before the last safe checkpoint.
     ///
     /// `changed` is the earliest changed logical line's byte offset relative to
     /// the previous snapshot. A first-line edit can change the detected grammar.
+    /// `progress` receives the snapshot after each row when more input remains.
+    /// Returning `false` abandons the parse.
     fn prepare(
         path: &Path,
         text: &str,
         oversized: bool,
         previous: Option<&Self>,
         changed: usize,
+        mut progress: impl FnMut(&Self) -> bool,
     ) -> Option<Self> {
         let mut snapshot = if let Some(previous) = previous.filter(|_| changed > 0 && !oversized) {
             let keep = previous
@@ -141,6 +145,9 @@ impl SyntaxHighlight {
                 snapshot.lines.push(highlight(line, &mut state).into());
                 state.byte += line.len();
                 state.row += 1;
+                if state.byte < text.len() && !progress(&snapshot) {
+                    return None;
+                }
             }
         }
         Some(snapshot)

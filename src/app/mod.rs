@@ -440,8 +440,8 @@ impl App {
         }
     }
 
-    /// Applies a complete palette and schedules the next visible file, if needed.
-    pub(crate) fn update_syntax(&mut self, allow_edits: bool) -> bool {
+    /// Applies syntax progress and schedules the next visible file, if needed.
+    pub(crate) fn update_syntax(&mut self, allow_edits: bool, terminal_height: u16) -> bool {
         let mut redraw = false;
         if let Some(result) = self.syntax_worker.poll()
             && let Some(tab) = self
@@ -451,12 +451,15 @@ impl App {
         {
             redraw = tab.syntax.accept(&mut tab.document.buffer, result);
         }
+        let focused = self.active_tab_index();
+        if let Some(index) = focused {
+            self.syntax_worker.prioritize(&self.tabs[index].syntax);
+        }
         if !self.syntax_worker.busy() {
             let other = match self.editor_side {
                 EditorSide::Primary => self.split_active,
                 EditorSide::Secondary => self.active,
             };
-            let focused = self.active_tab_index();
             for index in focused
                 .into_iter()
                 .chain(other.filter(|&index| Some(index) != focused))
@@ -467,6 +470,7 @@ impl App {
                     &mut tab.document.buffer,
                     &mut tab.syntax,
                     allow_edits,
+                    terminal_height,
                 ) {
                     if self.syntax_worker.busy() {
                         break;

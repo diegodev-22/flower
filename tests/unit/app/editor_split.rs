@@ -1,6 +1,9 @@
 //! Exercises split editor groups, their input targets, scrolling, and resizing.
 
-use std::{fs, io};
+use std::{
+    fs, io, thread,
+    time::{Duration, Instant},
+};
 
 use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::{
@@ -193,7 +196,7 @@ fn resizes_and_scrolls_split_views_and_collapses_safely_on_narrow_terminals() ->
 }
 
 #[test]
-fn shows_the_whole_syntax_snapshot_on_first_draw_and_shares_it_across_views() -> io::Result<()> {
+fn shows_the_first_screen_with_colors_before_the_full_palette_is_ready() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("long.rs");
     fs::write(
@@ -205,11 +208,31 @@ fn shows_the_whole_syntax_snapshot_on_first_draw_and_shares_it_across_views() ->
     )?;
     let mut app = App::new(folder.path().to_path_buf());
     app.open_startup_path(&path);
-    let mut terminal = Terminal::new(TestBackend::new(100, 18)).expect("test backend initializes");
+    let height = 18;
+    let mut terminal =
+        Terminal::new(TestBackend::new(100, height)).expect("test backend initializes");
     let loading = render_frame(&mut terminal, &mut app);
     assert!(loading.editor_text.is_empty());
-    assert!(screen_contains(&terminal, "Preparing file"));
     assert!(!screen_contains(&terminal, "let value"));
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !app.update_syntax(true, height) {
+        assert!(Instant::now() < deadline, "first syntax screen timed out");
+        thread::sleep(Duration::from_millis(1));
+    }
+    assert!(app.syntax_busy(), "the full palette has not been published");
+    assert!(!app.tabs[0].syntax.covers(usize::from(height)));
+
+    let first = render_frame(&mut terminal, &mut app);
+    assert!(!first.editor_text.is_empty());
+    assert!(screen_contains(&terminal, "let value"));
+    let keyword = Color::Rgb(209, 170, 250);
+    let buffer = terminal.backend().buffer();
+    assert_eq!(buffer[first.editor_text.as_position()].fg, keyword);
+    assert_eq!(
+        buffer[(first.editor_text.x, first.editor_text.bottom() - 1)].fg,
+        keyword
+    );
 
     let ready = render(&mut terminal, &mut app);
     click(&mut app, &ready, ready.editor_split_button);
@@ -223,7 +246,6 @@ fn shows_the_whole_syntax_snapshot_on_first_draw_and_shares_it_across_views() ->
         .editor_view(EditorSide::Secondary)
         .expect("secondary view")
         .text;
-    let keyword = Color::Rgb(209, 170, 250);
     assert_eq!(
         terminal.backend().buffer()[primary.as_position()].fg,
         keyword
@@ -251,13 +273,17 @@ fn shows_the_whole_syntax_snapshot_on_first_draw_and_shares_it_across_views() ->
 fn discards_highlighting_for_a_revision_edited_during_the_initial_load() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("edited.rs");
-    fs::write(&path, "let value = true;")?;
+    fs::write(
+        &path,
+        format!("let value = true;\n{}", "let other = false;\n".repeat(40)),
+    )?;
     let mut app = App::new(folder.path().to_path_buf());
     app.open_startup_path(&path);
     let mut terminal = Terminal::new(TestBackend::new(80, 12)).expect("test backend initializes");
-    let loading = render_frame(&mut terminal, &mut app);
-    app.update_syntax(true);
+    app.update_syntax(true, 12);
     assert!(app.syntax_busy());
+    let loading = render_frame(&mut terminal, &mut app);
+    assert!(loading.editor_text.is_empty());
 
     key(&mut app, &loading, KeyCode::Char('/'), KeyModifiers::NONE);
     key(&mut app, &loading, KeyCode::Char('/'), KeyModifiers::NONE);

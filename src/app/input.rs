@@ -549,6 +549,7 @@ impl App {
             }
         }
         if self.panel_wheel(mouse.kind, point, screen) {
+            self.scroll_drag = None;
             return;
         }
         if !self.handle_scroll(mouse.kind, mouse.modifiers, point, screen)
@@ -596,11 +597,8 @@ impl App {
             Overlay::None if screen.terminal_panel.contains(point) => {
                 if screen.console_list.contains(point) {
                     self.consoles.scroll_list(delta, screen.console_list.height);
-                } else if let Some(&(index, _)) = screen
-                    .console_grids
-                    .iter()
-                    .find(|(_, area)| area.contains(point))
-                    && let Some(session) = self.consoles.sessions.get_mut(index)
+                } else if let Some(grid) = screen.console_at(point)
+                    && let Some(session) = self.consoles.sessions.get_mut(grid.index)
                 {
                     session.console.scroll(-delta);
                 }
@@ -770,12 +768,8 @@ impl App {
                 .find(|(_, area)| area.contains(point))
             {
                 self.console_action(action);
-            } else if let Some(&(index, _)) = screen
-                .console_grids
-                .iter()
-                .find(|(_, area)| area.contains(point))
-            {
-                self.console_action(ConsoleAction::Select(index));
+            } else if let Some(grid) = screen.console_at(point) {
+                self.console_action(ConsoleAction::Select(grid.index));
             }
         } else if screen.git_panel.contains(point) {
             self.focus = Focus::Git;

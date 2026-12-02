@@ -10,8 +10,8 @@ use crate::app::{App, ConsoleAction, Consoles, Focus, Overlay};
 use crate::editor::text::display_width;
 
 use super::{
-    ACCENT, BAR, INK, MIN_CONSOLE_GRID_WIDTH, MUTED, Screen, TERMINAL_STYLE, TEXT, label, pane,
-    row, style, workbench_border,
+    ACCENT, Axis, BAR, ConsoleGridTarget, INK, MIN_CONSOLE_GRID_WIDTH, MUTED, Screen,
+    TERMINAL_STYLE, TEXT, label, pane, pane_scrollbar, row, style, workbench_border,
 };
 
 pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
@@ -143,9 +143,32 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         let Some(session) = consoles.sessions.get_mut(index) else {
             continue;
         };
-        session.console.resize(area.height, area.width);
-        screen.console_grids.push((index, area));
+        // Keep the PTY width stable when history first appears or is cleared.
+        let reserve_scroll = area.width > 1 && area.height > 1;
+        let grid_area = Rect {
+            width: area.width - u16::from(reserve_scroll),
+            ..area
+        };
+        session.console.resize(grid_area.height, grid_area.width);
         let terminal = session.console.screen();
+        let history = terminal.scrollback_len();
+        let scroll = if reserve_scroll && history > 0 {
+            pane_scrollbar(
+                frame,
+                Rect::new(grid_area.right(), area.y, 1, area.height),
+                Axis::Vertical,
+                history.saturating_sub(terminal.scrollback()),
+                history,
+            )
+        } else {
+            Default::default()
+        };
+        screen.console_grids.push(ConsoleGridTarget {
+            index,
+            area,
+            scroll,
+        });
+        let area = grid_area;
         for y in 0..area.height {
             for x in 0..area.width {
                 if let Some(cell) = terminal.cell(y, x) {
