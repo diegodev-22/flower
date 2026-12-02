@@ -94,6 +94,8 @@ fn renders_nested_and_two_space_indentation_guides() -> io::Result<()> {
     assert_eq!(buffer[(x + 7, y + 3)].symbol(), "│");
     assert_eq!(buffer[(x + 8, y + 3)].symbol(), " ");
     assert_eq!(buffer[(x + 9, y + 3)].symbol(), "*");
+    assert_eq!(buffer[(x + 3, y + 6)].fg, Color::Rgb(81, 160, 173));
+    assert_eq!(buffer[(x + 7, y + 3)].fg, Color::Rgb(169, 124, 208));
 
     let path = folder.path().join("nested.js");
     fs::write(&path, "if (ready) {\n  run();\n    nested();\n}\n")?;

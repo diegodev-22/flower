@@ -48,8 +48,13 @@ const MUTED: Color = Color::Rgb(170, 170, 170);
 const ACCENT: Color = Color::Rgb(218, 218, 218);
 const WARNING: Color = Color::Rgb(245, 192, 101);
 const TREE_GUIDE: Color = Color::Rgb(79, 85, 95);
-const INDENT_GUIDE: Color = Color::Rgb(68, 73, 82);
-const ACTIVE_INDENT_GUIDE: Color = Color::Rgb(101, 109, 122);
+const INDENT_GUIDE_COLORS: [Color; 4] = [
+    Color::Rgb(81, 160, 173),
+    Color::Rgb(169, 124, 208),
+    Color::Rgb(125, 183, 137),
+    Color::Rgb(207, 166, 96),
+];
+const ACTIVE_INDENT_GUIDE: Color = Color::Rgb(190, 196, 207);
 const SCROLL_THUMB: Color = Color::Rgb(130, 130, 130);
 const SCROLL_TRACK: Color = Color::Rgb(74, 74, 74);
 const MIN_EXPLORER_WIDTH: u16 = 10;
@@ -972,18 +977,13 @@ fn draw_editor_view(
                 visual.indent,
             )
         };
-        let guide_color = if active_row {
-            ACTIVE_INDENT_GUIDE
-        } else {
-            INDENT_GUIDE
-        };
         draw_indent_guides(
             frame,
             guide_area,
             guide_left,
             leading_columns,
             indent_width,
-            guide_color,
+            active_row,
         );
     }
     let cursor_column = if wrap {
@@ -1013,11 +1013,18 @@ fn draw_indent_guides(
     left: usize,
     leading_columns: usize,
     indent_width: usize,
-    color: Color,
+    active: bool,
 ) {
+    let indent_width = indent_width.max(1);
     let first = left + indent_width - 1 - left % indent_width;
     let end = leading_columns.min(left + usize::from(area.width));
     for column in (first..end).step_by(indent_width) {
+        let depth = column / indent_width;
+        let color = if active {
+            ACTIVE_INDENT_GUIDE
+        } else {
+            INDENT_GUIDE_COLORS[depth % INDENT_GUIDE_COLORS.len()]
+        };
         frame.buffer_mut()[(area.x + (column - left) as u16, area.y)]
             .set_symbol("│")
             .set_fg(color);
