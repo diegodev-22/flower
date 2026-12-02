@@ -62,6 +62,7 @@ pub(crate) const MIN_CONSOLE_GRID_WIDTH: u16 = 5;
 /// The visible targets for mouse input; hidden targets have empty rectangles.
 #[derive(Default)]
 pub(crate) struct Screen {
+    pub(crate) topbar: Rect,
     pub(crate) menu_buttons: Vec<(Menu, Rect)>,
     pub(crate) explorer: Rect,
     pub(crate) explorer_rows: Rect,
@@ -196,8 +197,9 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
     let language = app.language();
     let border = border_color(app.settings.preferences.border_color);
     frame.render_widget(Block::default().style(TERMINAL_STYLE), bounds);
-    let [header, workbench, footer] = Layout::vertical([
-        Constraint::Length(1),
+    let topbar_height = if bounds.height >= 5 { 3 } else { 1 };
+    let [topbar, workbench, footer] = Layout::vertical([
+        Constraint::Length(topbar_height),
         Constraint::Min(0),
         Constraint::Length(1),
     ])
@@ -240,7 +242,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
         ..Screen::default()
     };
 
-    menus::bar(frame, header, language, &app.overlay, &mut screen);
+    menus::bar(frame, topbar, language, &app.overlay, border, &mut screen);
     draw_explorer(frame, app, &mut screen);
     draw_editor(frame, app, &mut screen);
     consoles::draw(frame, app, &mut screen);

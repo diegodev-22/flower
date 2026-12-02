@@ -24,14 +24,26 @@ pub(super) fn bar(
     area: Rect,
     language: Language,
     overlay: &Overlay,
+    border: Color,
     screen: &mut Screen,
 ) {
-    frame.render_widget(Block::default().style(TERMINAL_STYLE), area);
-    let mut x = area.x;
+    screen.topbar = area;
+    let content = if area.height >= 3 {
+        let block = Block::bordered()
+            .border_style(Style::new().fg(border))
+            .style(TERMINAL_STYLE);
+        let content = block.inner(area);
+        frame.render_widget(block, area);
+        content
+    } else {
+        frame.render_widget(Block::default().style(TERMINAL_STYLE), area);
+        area
+    };
+    let mut x = content.x;
     for menu in Menu::ALL {
         let title = format!(" {} ", language.text(menu.label()));
-        let width = (display_width(&title) as u16).min(area.right().saturating_sub(x));
-        let target = Rect::new(x, area.y, width, area.height);
+        let width = (display_width(&title) as u16).min(content.right().saturating_sub(x));
+        let target = Rect::new(x, content.y, width, content.height);
         let active = matches!(overlay, Overlay::Menu { menu: active, .. } if menu == *active);
         let button_style = if active {
             style(INK, ACCENT)
@@ -49,8 +61,8 @@ pub(super) fn bar(
     }
     let brand = language.text("brand");
     let width = display_width(&brand) as u16 + 1;
-    if width <= area.right().saturating_sub(x) {
-        let branding = Rect::new(area.right() - width, area.y, width, area.height);
+    if width <= content.right().saturating_sub(x) {
+        let branding = Rect::new(content.right() - width, content.y, width, content.height);
         label(
             frame,
             branding,
@@ -82,11 +94,15 @@ pub(super) fn dropdown(
         .find(|(item, _)| *item == menu)
         .map_or(bounds.x, |(_, rect)| rect.x)
         .min(bounds.right().saturating_sub(width));
+    let y = screen.topbar.bottom().min(bounds.bottom());
     let area = Rect::new(
         x,
-        bounds.y.saturating_add(1),
+        y,
         width,
-        bounds.height.saturating_sub(1).min(items.len() as u16 + 2),
+        bounds
+            .bottom()
+            .saturating_sub(y)
+            .min(items.len() as u16 + 2),
     );
     let inner = popup(frame, area, &language.text(menu.label()), border);
     let height = usize::from(inner.height);

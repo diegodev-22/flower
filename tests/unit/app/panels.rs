@@ -162,7 +162,7 @@ fn resizes_the_panels_independently_and_restores_git_after_expanding() -> std::i
     click(&mut app, &resized_both, expand(&resized_both));
     let expanded = render(&mut terminal, &mut app);
     assert!(expanded.explorer.is_empty());
-    assert_eq!(expanded.git_panel.y, 1);
+    assert_eq!(expanded.git_panel.y, expanded.topbar.bottom());
     assert_eq!(expanded.terminal_panel, resized_both.terminal_panel);
     click(&mut app, &expanded, expand(&expanded));
     let restored = render(&mut terminal, &mut app);

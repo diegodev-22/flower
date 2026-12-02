@@ -64,7 +64,7 @@ fn editor_scrollbar_tracks_wheel_and_caret_and_disappears_when_the_file_fits() -
         DOUBLE_VERTICAL.thumb
     );
 
-    terminal.backend_mut().resize(90, 86);
+    terminal.backend_mut().resize(90, 88);
     let resized = render(&mut terminal, &mut app);
     assert!(resized.editor_scroll.track.is_empty());
     assert_eq!(terminal.backend().buffer()[(x, y)].symbol(), " ");
@@ -88,9 +88,26 @@ fn closes_tabs_by_mouse_and_keyboard_and_tracks_the_current_path() -> io::Result
     App::start(cwd.to_path_buf(), settings(), Some(&project));
     let mut app = App::start(cwd.to_path_buf(), settings(), None);
     let mut terminal = Terminal::new(TestBackend::new(110, 20)).expect("test backend initializes");
-    render(&mut terminal, &mut app);
-    let header = (0..110)
-        .map(|column| terminal.backend().buffer()[(column, 0)].symbol())
+    let screen = render(&mut terminal, &mut app);
+    assert_eq!(screen.topbar, Rect::new(0, 0, 110, 3));
+    assert_eq!(screen.menu_buttons[0].1.y, screen.topbar.y + 1);
+    let buffer = terminal.backend().buffer();
+    assert_eq!(buffer[(screen.topbar.x, screen.topbar.y)].symbol(), "┌");
+    assert_eq!(
+        buffer[(screen.topbar.right() - 1, screen.topbar.y)].symbol(),
+        "┐"
+    );
+    assert!(!screen.pane_divider.intersects(screen.topbar));
+    assert!(
+        screen
+            .panel_divider_at(ratatui::layout::Position::new(
+                screen.topbar.x,
+                screen.topbar.y + 1,
+            ))
+            .is_none()
+    );
+    let header = (screen.topbar.x + 1..screen.topbar.right() - 1)
+        .map(|column| terminal.backend().buffer()[(column, screen.topbar.y + 1)].symbol())
         .collect::<String>();
     assert!(header.starts_with(" File  Settings "));
     assert!(header.ends_with(" Noria "));
