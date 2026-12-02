@@ -70,6 +70,95 @@ fn indents_supported_languages_without_starting_a_server() -> io::Result<()> {
 }
 
 #[test]
+fn auto_closes_and_skips_delimiters_in_supported_languages() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let mut app = App::new(folder.path().to_path_buf());
+    let mut terminal = Terminal::new(TestBackend::new(80, 20)).expect("test backend initializes");
+
+    for extension in ["rs", "js", "ts", "py", "c", "cpp", "java", "cs"] {
+        let path = folder.path().join(format!("example.{extension}"));
+        fs::write(&path, "")?;
+        app.open_startup_path(&path);
+        let screen = render(&mut terminal, &mut app);
+
+        for (opening, closing) in [
+            ('(', ')'),
+            ('[', ']'),
+            ('{', '}'),
+            ('"', '"'),
+            ('\'', '\''),
+            ('`', '`'),
+        ] {
+            key(
+                &mut app,
+                &screen,
+                KeyCode::Char(opening),
+                KeyModifiers::NONE,
+            );
+            assert_eq!(
+                app.active_tab()
+                    .expect("open source")
+                    .document
+                    .buffer
+                    .as_str(),
+                format!("{opening}{closing}")
+            );
+            assert_eq!(
+                app.active_tab()
+                    .expect("open source")
+                    .document
+                    .buffer
+                    .position(),
+                (0, 1)
+            );
+            key(&mut app, &screen, KeyCode::Backspace, KeyModifiers::NONE);
+            assert_eq!(
+                app.active_tab()
+                    .expect("open source")
+                    .document
+                    .buffer
+                    .as_str(),
+                ""
+            );
+
+            key(
+                &mut app,
+                &screen,
+                KeyCode::Char(opening),
+                KeyModifiers::NONE,
+            );
+            key(&mut app, &screen, KeyCode::Char('x'), KeyModifiers::NONE);
+            key(
+                &mut app,
+                &screen,
+                KeyCode::Char(closing),
+                KeyModifiers::NONE,
+            );
+            assert_eq!(
+                app.active_tab()
+                    .expect("open source")
+                    .document
+                    .buffer
+                    .as_str(),
+                format!("{opening}x{closing}")
+            );
+            assert_eq!(
+                app.active_tab()
+                    .expect("open source")
+                    .document
+                    .buffer
+                    .position(),
+                (0, 3)
+            );
+            key(&mut app, &screen, KeyCode::Char('a'), KeyModifiers::CONTROL);
+            key(&mut app, &screen, KeyCode::Backspace, KeyModifiers::NONE);
+        }
+        assert!(!app.completion_busy());
+    }
+    Ok(())
+}
+
+#[test]
 fn saves_incomplete_code_and_keeps_editing_after_the_save() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("main.rs");

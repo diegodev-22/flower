@@ -357,6 +357,85 @@ impl TextBuffer {
         self.insert_text(character.encode_utf8(&mut [0; 4]), true);
     }
 
+    /// Inserts a source character and keeps matching delimiters balanced.
+    pub(crate) fn type_code_character(&mut self, character: char, indentation: Indentation) {
+        if self.selection().is_none()
+            && is_closing_delimiter(character)
+            && self.text[self.cursor_byte..].starts_with(character)
+        {
+            self.navigate(Movement::Right, false);
+            return;
+        }
+
+        if character == '}' && indentation == Indentation::Braces && self.outdent_closing_brace() {
+            return;
+        }
+
+        if let Some(closing) = opening_delimiter(character)
+            && !(matches!(character, '\'' | '"' | '`') && self.is_escaped(self.cursor_byte))
+        {
+            let range = self
+                .selection()
+                .unwrap_or(self.cursor_byte..self.cursor_byte);
+            let selected = self.text[range.clone()].to_owned();
+            let mut replacement = String::with_capacity(selected.len() + 2);
+            replacement.push(character);
+            replacement.push_str(&selected);
+            replacement.push(closing);
+            let inner_start = range.start + character.len_utf8();
+            let caret = inner_start + selected.len();
+            let anchor = (!selected.is_empty()).then_some(inner_start);
+            self.history.break_typing();
+            self.replace_with_selection(range, &replacement, caret, anchor, true);
+            return;
+        }
+
+        self.type_character(character);
+    }
+
+    /// Removes an empty automatically paired delimiter with one Backspace.
+    pub(crate) fn backspace_code(&mut self) {
+        if self.selection().is_none()
+            && let (Some(previous), Some(next)) = (
+                self.text[..self.cursor_byte].chars().next_back(),
+                self.text[self.cursor_byte..].chars().next(),
+            )
+            && matching_delimiters(previous, next)
+        {
+            let start = self.cursor_byte - previous.len_utf8();
+            let end = self.cursor_byte + next.len_utf8();
+            self.replace(start..end, "", false);
+            return;
+        }
+
+        self.backspace();
+    }
+
+    fn is_escaped(&self, byte: usize) -> bool {
+        self.text[..byte]
+            .chars()
+            .rev()
+            .take_while(|character| *character == '\\')
+            .count()
+            % 2
+            == 1
+    }
+
+    fn outdent_closing_brace(&mut self) -> bool {
+        let (start, line) = self.line(self.row_at(self.cursor_byte));
+        let column = self.cursor_byte - start;
+        let before = &line[..column.min(line.len())];
+        if self.selection().is_none()
+            && line.trim().is_empty()
+            && let Some(outdented) = before.strip_suffix(code_indent(before))
+        {
+            self.replace(start + outdented.len()..self.cursor_byte, "}", false);
+            true
+        } else {
+            false
+        }
+    }
+
     fn insert_text(&mut self, text: &str, typed: bool) {
         if !text.is_empty() {
             self.replace(
@@ -431,21 +510,6 @@ impl TextBuffer {
             "\t"
         };
         self.insert(indent);
-    }
-
-    /// Outdents a closing brace typed on an otherwise blank line.
-    pub(crate) fn type_closing_brace(&mut self) {
-        let (start, line) = self.line(self.row_at(self.cursor_byte));
-        let column = self.cursor_byte - start;
-        let before = &line[..column.min(line.len())];
-        if self.selection().is_none() && line.trim().is_empty() {
-            let indent = code_indent(before);
-            if let Some(outdented) = before.strip_suffix(indent) {
-                self.replace(start + outdented.len()..self.cursor_byte, "}", false);
-                return;
-            }
-        }
-        self.type_character('}');
     }
 
     /// Adapts pasted line endings to the document and strips unsupported controls.
@@ -638,6 +702,26 @@ impl TextBuffer {
 
 fn leading_indent(line: &str) -> &str {
     &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
+}
+
+fn opening_delimiter(character: char) -> Option<char> {
+    match character {
+        '(' => Some(')'),
+        '[' => Some(']'),
+        '{' => Some('}'),
+        '"' => Some('"'),
+        '\'' => Some('\''),
+        '`' => Some('`'),
+        _ => None,
+    }
+}
+
+fn is_closing_delimiter(character: char) -> bool {
+    matches!(character, ')' | ']' | '}' | '"' | '\'' | '`')
+}
+
+fn matching_delimiters(opening: char, closing: char) -> bool {
+    opening_delimiter(opening) == Some(closing)
 }
 
 pub(super) fn code_indent(indent: &str) -> &'static str {

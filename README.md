@@ -61,6 +61,10 @@ open another from the File menu.
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste text using the system clipboard. In the explorer, `Ctrl+C` copies the selected item's path. |
 | `Ctrl+Q` | Quit; confirm first if there are unsaved changes. |
 
+In supported source files, typing `(`, `[`, `{`, `'`, `"`, or a backtick
+inserts its matching closing character. Type a closing character to move past
+an existing match; press `Backspace` between an empty pair to remove both.
+
 In the explorer, use `Up` and `Down` to select, `Right` and `Left` to expand or
 collapse folders, and `Enter` to open the highlighted item. In the editor, use
 the arrow keys, `Home`, `End`, `Page Up`, and `Page Down` to move the cursor.

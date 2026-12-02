@@ -1,6 +1,6 @@
 //! Checks grapheme-aware editing, selection, and terminal cell alignment.
 
-use super::{Movement, TextBuffer, clip_line};
+use super::{Indentation, Movement, TextBuffer, clip_line};
 
 #[test]
 fn deletes_combining_characters_and_crlf_as_units() {
@@ -48,4 +48,20 @@ fn selects_between_paragraphs_and_collapses_toward_the_arrow() {
     assert_eq!(buffer.selected_text(), Some("th"));
     buffer.navigate(Movement::ParagraphUp, true);
     assert_eq!(buffer.selected_text(), Some("first\r\nsecond\r\n\r\nth"));
+}
+
+#[test]
+fn wraps_selected_text_with_a_pair_and_undo_restores_the_selection() {
+    let mut buffer = TextBuffer::new(String::from("selected"));
+    buffer.select_all();
+    buffer.type_code_character('(', Indentation::Plain);
+    assert_eq!(buffer.as_str(), "(selected)");
+    assert_eq!(buffer.selected_text(), Some("selected"));
+
+    buffer.history_step(false);
+    assert_eq!(buffer.as_str(), "selected");
+    assert_eq!(buffer.selected_text(), Some("selected"));
+    buffer.history_step(true);
+    assert_eq!(buffer.as_str(), "(selected)");
+    assert_eq!(buffer.selected_text(), Some("selected"));
 }

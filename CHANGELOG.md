@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Automatically insert and skip matching delimiters in supported source
+  files, and remove an empty pair with `Backspace`.
 - Add local completions for TypeScript, JavaScript, and Python. TypeScript and
   JavaScript also get built-in templates for `if`, `for`, and `const`.
 - Add local completions for C, C++, Java, and C# using clangd, Eclipse JDT LS,

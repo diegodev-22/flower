@@ -361,8 +361,13 @@ impl App {
             match key.code {
                 KeyCode::Enter => buffer.insert_newline(indentation),
                 KeyCode::Tab => buffer.insert_indent(indentation),
-                KeyCode::Char('}') if indentation == Indentation::Braces => {
-                    buffer.type_closing_brace();
+                KeyCode::Backspace if indentation != Indentation::Plain => {
+                    buffer.backspace_code();
+                }
+                KeyCode::Char(character)
+                    if !character.is_control() && indentation != Indentation::Plain =>
+                {
+                    buffer.type_code_character(character, indentation);
                 }
                 _ => edit_text(buffer, key, Some(page)),
             }
