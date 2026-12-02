@@ -4,17 +4,21 @@ use ratatui::{
     Frame,
     layout::{Constraint, Layout, Margin, Rect},
     style::{Color, Modifier},
+    widgets::{Paragraph, Wrap},
 };
 
 use crate::{
-    app::{App, Focus, GitAction, GitDialog, HistoryRow, Overlay, Repository, reveal},
+    app::{
+        App, Focus, GITHUB_CLI_INSTALL, GitAction, GitDialog, HistoryRow, Overlay, Repository,
+        reveal,
+    },
     editor::text::{TextBuffer, clip_line, display_width},
-    i18n::Language,
+    i18n::{Language, Message},
 };
 
 use super::{
     ACCENT, Axis, BAR, INK, MUTED, PANE, Screen, TERMINAL_STYLE, TEXT, WARNING, buttons,
-    buttons_in_row, dialog, label, pane, pane_scrollbar, row, style, text::TextLine,
+    buttons_in_row, dialog, label, pane, pane_scrollbar, popup_content, row, style, text::TextLine,
     workbench_border,
 };
 
@@ -483,6 +487,10 @@ pub(super) fn draw_dialog(
     screen: &mut Screen,
 ) {
     let (title, height) = match git {
+        GitDialog::GithubSetup { copy_error } => {
+            draw_github_setup(frame, copy_error.as_ref(), language, border, screen);
+            return;
+        }
         GitDialog::Branch { .. } => (GitAction::CreateBranch.label(), 7),
         GitDialog::Choices { action, items, .. } => {
             (action.label(), (items.len() + 4).min(18) as u16)
@@ -496,6 +504,7 @@ pub(super) fn draw_dialog(
     };
     screen.git_list = body;
     match git {
+        GitDialog::GithubSetup { .. } => {}
         GitDialog::Branch { input, left } => {
             label(
                 frame,
@@ -559,6 +568,55 @@ pub(super) fn draw_dialog(
         row(inner, inner.height.saturating_sub(1)),
         &language.text("button-apply"),
         &language.text("button-cancel"),
+        screen,
+    );
+}
+
+/// Gives users a copyable installation step without running an installer.
+fn draw_github_setup(
+    frame: &mut Frame<'_>,
+    copy_error: Option<&Message>,
+    language: Language,
+    border: Color,
+    screen: &mut Screen,
+) {
+    let (instruction, copy) = if cfg!(windows) {
+        ("github-cli-install-command", "github-cli-copy-command")
+    } else {
+        ("github-cli-install-link", "github-cli-copy-link")
+    };
+    let inner = popup_content(dialog(
+        frame,
+        (66, 12),
+        &language.text("github-cli-setup"),
+        border,
+    ));
+    let actions = row(inner, inner.height.saturating_sub(1));
+    let body = Rect {
+        height: inner.height.saturating_sub(1),
+        ..inner
+    };
+    let mut text = format!(
+        "{}\n{}\n{GITHUB_CLI_INSTALL}\n{}",
+        language.text("github-cli-missing"),
+        language.text(instruction),
+        language.text("github-cli-restart"),
+    );
+    if let Some(error) = copy_error {
+        use std::fmt::Write as _;
+        let _ = write!(text, "\n{}", error.render(language));
+    }
+    frame.render_widget(
+        Paragraph::new(text)
+            .style(style(TEXT, PANE))
+            .wrap(Wrap { trim: false }),
+        body,
+    );
+    buttons(
+        frame,
+        actions,
+        &language.text(copy),
+        &format!("{} [Esc]", language.text("button-close")),
         screen,
     );
 }

@@ -35,10 +35,19 @@ pub(super) fn draw(
         .zip([language_row, border_row])
     {
         let area = row(inner, line);
+        let value_width = match field {
+            GeneralField::Language => 9,
+            GeneralField::BorderColor => 12,
+        };
         let [heading, previous, value, next, _] = Layout::horizontal([
             Constraint::Length(heading_width),
             Constraint::Length(3),
-            Constraint::Length(inner.width.saturating_sub(heading_width + 6).min(22)),
+            Constraint::Length(
+                inner
+                    .width
+                    .saturating_sub(heading_width + 6)
+                    .min(value_width),
+            ),
             Constraint::Length(3),
             Constraint::Min(0),
         ])
@@ -112,7 +121,7 @@ pub(super) fn draw(
     label(
         frame,
         value,
-        &language.text("theme-system"),
+        &language.text("theme-terminal"),
         style(TEXT, PANE).add_modifier(Modifier::BOLD),
     );
     if inner.height >= 4 {

@@ -7,7 +7,7 @@ use crate::{
     settings::{BorderColor, Preferences},
 };
 
-/// The fields that accept input. The system theme is the only theme for now.
+/// The fields that accept input. The terminal theme is the only theme for now.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GeneralField {
     Language,

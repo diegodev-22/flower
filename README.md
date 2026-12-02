@@ -142,7 +142,8 @@ updates only; sync pushes after a successful pull. Publish lets you choose one
 of the repository's configured remotes.
 
 The account and pull request commands require [GitHub CLI](https://cli.github.com/)
-on `PATH`. Sign in from the Git / GitHub menu, then use **GitHub Account** to
+on `PATH`. If it is missing, Noria shows installation instructions you can copy.
+Sign in from the Git / GitHub menu, then use **GitHub Account** to
 check the active account. The repository and pull request actions open in the
 browser. Git uses its own credentials unless you choose **Use GitHub CLI
 Credentials for Git**.

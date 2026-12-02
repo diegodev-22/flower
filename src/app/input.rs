@@ -224,6 +224,7 @@ impl App {
                     return;
                 }
                 match dialog.as_mut() {
+                    GitDialog::GithubSetup { .. } => {}
                     GitDialog::Branch { input, .. } => edit_text(input, key, None),
                     GitDialog::Choices {
                         selected, items, ..

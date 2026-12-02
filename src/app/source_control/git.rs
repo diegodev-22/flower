@@ -6,7 +6,7 @@
 
 use std::{
     ffi::{OsStr, OsString},
-    io,
+    fmt, io,
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -84,20 +84,39 @@ pub(super) enum Operation {
     Diff { path: OsString, untracked: bool },
     ShowCommit(String),
     GithubAccount,
+    GithubLogin,
     GithubCredentials,
     GithubRepo,
     GithubPullRequests,
     GithubNewPullRequest,
 }
 
-impl Operation {
-    pub(super) fn view(&self) -> Option<&'static str> {
+/// Distinguishes a missing GitHub CLI from a command that ran and failed.
+#[derive(Debug)]
+pub(super) enum CommandError {
+    Git(String),
+    Github(String),
+    GithubCliMissing,
+}
+
+impl fmt::Display for CommandError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Diff { .. } => Some("git-diff"),
-            Self::ShowCommit(_) => Some("git-commit-details"),
-            Self::GithubAccount => Some("github-account"),
-            _ => None,
+            Self::Git(error) | Self::Github(error) => formatter.write_str(error),
+            Self::GithubCliMissing => formatter.write_str("GitHub CLI executable not found"),
         }
+    }
+}
+
+impl std::error::Error for CommandError {}
+
+impl Operation {
+    /// Identifies commands after which the repository view may need updating.
+    pub(super) fn refreshes_repository(&self) -> bool {
+        !matches!(
+            self,
+            Self::Diff { .. } | Self::ShowCommit(_) | Self::GithubAccount | Self::GithubLogin
+        )
     }
 }
 
@@ -222,8 +241,8 @@ fn read_history(root: &Path, has_head: bool) -> Result<Vec<HistoryRow>, String> 
     Ok(history)
 }
 
-pub(super) fn execute(directory: &Path, operation: Operation) -> Result<String, String> {
-    match operation {
+pub(super) fn execute(directory: &Path, operation: Operation) -> Result<String, CommandError> {
+    let result = match operation {
         Operation::Init => git_text(directory, ["init"]),
         Operation::Stage(path) => git_text(directory, [OsStr::new("add"), OsStr::new("--"), &path]),
         Operation::Unstage(path) => unstage(directory, &path),
@@ -238,8 +257,7 @@ pub(super) fn execute(directory: &Path, operation: Operation) -> Result<String, 
         Operation::Pull => git_text(directory, ["pull", "--ff-only", "--no-rebase"]),
         Operation::Push => push(directory),
         Operation::Sync => {
-            git_text(directory, ["pull", "--ff-only", "--no-rebase"])?;
-            push(directory)
+            git_text(directory, ["pull", "--ff-only", "--no-rebase"]).and_then(|_| push(directory))
         }
         Operation::Publish { branch, remote } => {
             let reference = format!("refs/heads/{branch}");
@@ -270,17 +288,21 @@ pub(super) fn execute(directory: &Path, operation: Operation) -> Result<String, 
                 "--",
             ],
         ),
-        Operation::GithubAccount => run_gh(
-            directory,
-            ["api", "--hostname", "github.com", "user", "--jq", ".login"],
-        ),
-        Operation::GithubCredentials => {
-            run_gh(directory, ["auth", "setup-git", "--hostname", "github.com"])
+        Operation::GithubAccount => {
+            return run_gh(
+                directory,
+                ["api", "--hostname", "github.com", "user", "--jq", ".login"],
+            );
         }
-        Operation::GithubRepo => run_gh(directory, ["repo", "view", "--web"]),
-        Operation::GithubPullRequests => run_gh(directory, ["pr", "list", "--web"]),
-        Operation::GithubNewPullRequest => run_gh(directory, ["pr", "create", "--web"]),
-    }
+        Operation::GithubLogin => return run_gh(directory, ["--version"]),
+        Operation::GithubCredentials => {
+            return run_gh(directory, ["auth", "setup-git", "--hostname", "github.com"]);
+        }
+        Operation::GithubRepo => return run_gh(directory, ["repo", "view", "--web"]),
+        Operation::GithubPullRequests => return run_gh(directory, ["pr", "list", "--web"]),
+        Operation::GithubNewPullRequest => return run_gh(directory, ["pr", "create", "--web"]),
+    };
+    result.map_err(CommandError::Git)
 }
 
 fn current_branch(directory: &Path) -> Result<String, String> {
@@ -406,7 +428,7 @@ fn run_git(
 fn run_gh(
     directory: &Path,
     args: impl IntoIterator<Item = impl AsRef<OsStr>>,
-) -> Result<String, String> {
+) -> Result<String, CommandError> {
     let bytes = output(
         quiet_command("gh", directory)
             .env("GH_PROMPT_DISABLED", "1")
@@ -414,9 +436,9 @@ fn run_gh(
     )
     .map_err(|error| {
         if error.kind() == io::ErrorKind::NotFound {
-            "GitHub CLI (gh) is not installed or is not on PATH.".to_owned()
+            CommandError::GithubCliMissing
         } else {
-            format!("gh: {error}")
+            CommandError::Github(error.to_string())
         }
     })?;
     Ok(String::from_utf8_lossy(&bytes).trim_end().to_owned())

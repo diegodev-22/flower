@@ -65,8 +65,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - The top bar shows **Noria** at the right, and the bottom bar shows the path
   of the active file or project folder.
 - The tab close button has its own background and highlights on hover.
-- The default System theme inherits the terminal background, including its
-  color and transparency.
+- The default Terminal theme inherits the terminal background, including its
+  color and transparency. General settings uses compact language and border
+  color selectors.
 - Settings uses roomier layouts and groups keyboard shortcuts by task.
   The selected border color also applies to menus and dialogs.
 - Settings keeps descriptions and navigation instructions out of the menus
@@ -104,6 +105,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- GitHub actions show localized, copyable installation instructions when
+  GitHub CLI is missing, including when starting interactive sign-in.
 - Wrapped lines keep the original line's indentation for their continuations
   without adding spaces to the document.
 

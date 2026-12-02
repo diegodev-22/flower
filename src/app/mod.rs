@@ -38,7 +38,7 @@ pub(crate) use consoles::{ConsoleAction, Consoles};
 use explorer::Explorer;
 pub(crate) use general::{General, GeneralField};
 pub(crate) use menu::{Menu, MenuItem, ShortcutRow, shortcut_count, shortcuts};
-pub(crate) use source_control::{GitAction, GitDialog, HistoryRow, Repository};
+pub(crate) use source_control::{GITHUB_CLI_INSTALL, GitAction, GitDialog, HistoryRow, Repository};
 
 /// Controls which pane receives unmodified keys and shows a focused border.
 #[derive(Clone, Copy, PartialEq, Eq)]
