@@ -112,5 +112,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   GitHub CLI is missing, including when starting interactive sign-in.
 - Wrapped lines keep the original line's indentation for their continuations
   without adding spaces to the document.
+- The Git / GitHub panel title appears on its top border, like the Terminal
+  panel title.
 
 [Unreleased]: https://github.com/diegodev-22/noria/compare/main...develop

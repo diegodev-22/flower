@@ -34,10 +34,16 @@ fn shows_panel_resize_arrows_only_while_hovering_the_top_border() -> std::io::Re
         screen.console_grid_divider.x + screen.console_grid_divider.width / 2,
         screen.console_grid_divider.y,
     );
-    let git_hover = Position::new(
-        screen.git_divider.x + screen.git_divider.width / 2,
-        screen.git_divider.y,
-    );
+    let git_hover = Position::new(screen.git_divider.right() - 2, screen.git_divider.y);
+    let git_title = Position::new(screen.git_divider.x + 2, screen.git_divider.y);
+    let title_at = |backend: &TestBackend, point: Position| {
+        (point.x..point.x + 12)
+            .map(|x| backend.buffer()[(x, point.y)].symbol())
+            .collect::<String>()
+    };
+    assert_eq!(title_at(terminal.backend(), git_title), "Git / GitHub");
+    let below_title = Position::new(git_title.x, git_title.y + 1);
+    assert!(!title_at(terminal.backend(), below_title).contains("Git"));
     assert_ne!(symbol_at(terminal.backend(), terminal_hover), "↕");
     assert_ne!(symbol_at(terminal.backend(), git_hover), "↕");
 
@@ -59,6 +65,10 @@ fn shows_panel_resize_arrows_only_while_hovering_the_top_border() -> std::io::Re
     let screen = render(&mut terminal, &mut app);
     assert_ne!(symbol_at(terminal.backend(), terminal_hover), "↕");
     assert_eq!(symbol_at(terminal.backend(), git_hover), "↕");
+
+    mouse(&mut app, &screen, MouseEventKind::Moved, git_title);
+    let screen = render(&mut terminal, &mut app);
+    assert_eq!(title_at(terminal.backend(), git_title), "Git / GitHub");
 
     mouse(
         &mut app,

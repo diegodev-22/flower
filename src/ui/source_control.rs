@@ -31,13 +31,20 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let focused = app.focus == Focus::Git && matches!(app.overlay, Overlay::None);
     let border = workbench_border(app.settings.preferences.border_color, focused);
     let git = &mut app.git;
-    let block = pane("", border, TERMINAL_STYLE);
+    let title = language.text("git-menu");
+    let title = if display_width(&title) + 4 <= usize::from(area.width) {
+        title.as_ref()
+    } else {
+        "Git"
+    };
+    let title = format!(" {title} ");
+    let block = pane(&title, border, TERMINAL_STYLE);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     if inner.is_empty() {
         return;
     }
-    draw_header(frame, row(inner, 0), git.expanded, language, screen);
+    draw_controls(frame, row(inner, 0), git.expanded, screen);
     let line = row(inner, 1);
     if line.is_empty() {
         return;
@@ -115,13 +122,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     draw_entries(frame, repo, language, git.top, screen);
 }
 
-fn draw_header(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    expanded: bool,
-    language: Language,
-    screen: &mut Screen,
-) {
+fn draw_controls(frame: &mut Frame<'_>, area: Rect, expanded: bool, screen: &mut Screen) {
     let controls = [
         (GitAction::Toggle, "×"),
         (GitAction::Expand, if expanded { "↘" } else { "↗" }),
@@ -143,19 +144,6 @@ fn draw_header(
         screen.git_buttons.push((action, button));
         x = button.x - gap;
     }
-    let title_area = Rect::new(area.x, area.y, x - area.x, 1);
-    let title = language.text("git-menu");
-    let title = if display_width(&title) < usize::from(title_area.width) {
-        title.as_ref()
-    } else {
-        "Git"
-    };
-    label(
-        frame,
-        title_area,
-        &format!(" {title}"),
-        TERMINAL_STYLE.add_modifier(Modifier::BOLD),
-    );
 }
 
 fn draw_branch(

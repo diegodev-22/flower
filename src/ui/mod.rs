@@ -284,11 +284,15 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
             .add_modifier(Modifier::BOLD)
             .remove_modifier(Modifier::DIM);
         for x in divider.left().saturating_add(1)..divider.right().saturating_sub(1) {
-            frame.buffer_mut()[(x, point.y)].set_style(highlight);
+            let cell = &mut frame.buffer_mut()[(x, point.y)];
+            // Keep the title readable when the pointer is on the divider.
+            if cell.symbol() == "─" {
+                cell.set_style(highlight);
+                if x == point.x {
+                    cell.set_symbol("↕");
+                }
+            }
         }
-        frame.buffer_mut()[(point.x, point.y)]
-            .set_symbol("↕")
-            .set_style(highlight);
     }
     status::draw(frame, app, footer);
 
