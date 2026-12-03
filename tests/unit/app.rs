@@ -22,6 +22,8 @@ mod scroll;
 mod tabs;
 #[path = "app/workspace.rs"]
 mod workspace;
+#[path = "app/workspace_session.rs"]
+mod workspace_session;
 
 use std::{fs, io};
 

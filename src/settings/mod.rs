@@ -17,6 +17,9 @@ use directories::ProjectDirs;
 
 use crate::i18n::Language;
 pub(crate) use border_color::BorderColor;
+pub(crate) use workspace::{
+    PanelSession, ProjectSession, SessionFocus, WorkspaceSession, WorkspaceStore,
+};
 
 /// The editable choices shown in Settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,23 +133,16 @@ impl Settings {
         write_atomically(folder, name, format!("{value}\n").as_bytes())
     }
 
-    /// Loads the last project path, ignoring absent or invalid state.
-    pub(crate) fn last_project(&self) -> Option<PathBuf> {
-        workspace::load(self.state_dir.as_deref()?)
-    }
-
-    /// Remembers a successfully opened project for the next startup.
+    /// Registers an editor instance before it can read or write session state.
     ///
     /// # Errors
     ///
-    /// Returns an error if the local state directory is unavailable or the
-    /// path cannot be stored. This does not affect the open project.
-    pub(crate) fn remember_project(&self, path: &Path) -> io::Result<()> {
-        let folder = self
-            .state_dir
+    /// Returns an error if the local directory or instance locks cannot be opened.
+    pub(crate) fn workspace_store(&self) -> io::Result<Option<WorkspaceStore>> {
+        self.state_dir
             .as_deref()
-            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-        workspace::save(folder, path)
+            .map(WorkspaceStore::register)
+            .transpose()
     }
 
     /// Remembers the explorer width for the next session.

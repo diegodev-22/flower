@@ -70,6 +70,17 @@ pub(crate) struct Explorer {
 impl Explorer {
     /// Creates the tree and verifies that the root can be listed.
     pub(super) fn open(root: PathBuf) -> io::Result<Self> {
+        Self::open_expanded(root, HashSet::new())
+    }
+
+    /// Reopens the tree with its previously visible expanded directories.
+    ///
+    /// Only directories reached by the normal tree traversal are expanded.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the root cannot be listed.
+    pub(super) fn open_expanded(root: PathBuf, expanded: HashSet<PathBuf>) -> io::Result<Self> {
         let mut explorer = Self {
             root,
             selected: 0,
@@ -79,10 +90,15 @@ impl Explorer {
             reveal_selection: true,
             rows: Vec::new(),
             languages: Vec::new(),
-            expanded: HashSet::new(),
+            expanded,
         };
         explorer.refresh()?;
         Ok(explorer)
+    }
+
+    /// Returns the directories currently expanded in the tree.
+    pub(super) fn expanded_paths(&self) -> impl Iterator<Item = &Path> {
+        self.expanded.iter().map(PathBuf::as_path)
     }
 
     /// Rebuilds the visible tree without following symlinks or junctions.

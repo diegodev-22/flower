@@ -76,6 +76,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
         redraw |= app.poll_completion();
         if now >= next_refresh {
             app.refresh();
+            app.checkpoint_workspace();
             next_refresh = Instant::now() + REFRESH_INTERVAL;
             redraw = true;
         }

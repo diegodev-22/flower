@@ -16,6 +16,7 @@ mod source_control;
 #[cfg(test)]
 #[path = "../../tests/unit/app.rs"]
 mod tests;
+mod workspace_session;
 
 use std::{
     fs, io,
@@ -33,7 +34,7 @@ use crate::{
         viewport::Viewport,
     },
     i18n::{Language, Message},
-    settings::{Preferences, Settings},
+    settings::{Preferences, Settings, WorkspaceStore},
     ui::MarkdownPreview,
 };
 use clipboard::Clipboard;
@@ -156,6 +157,29 @@ pub(crate) struct Tab {
     pub(crate) views: [EditorView; 2],
 }
 
+impl Tab {
+    fn open(path: PathBuf) -> io::Result<Self> {
+        Ok(Self {
+            document: Document::open(path)?,
+            syntax: SyntaxDocument::default(),
+            views: Default::default(),
+        })
+    }
+
+    /// Reports whether the document path is supported by Markdown preview.
+    fn is_markdown(&self) -> bool {
+        self.document
+            .path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                ["md", "markdown", "mdown", "mkd"]
+                    .iter()
+                    .any(|candidate| extension.eq_ignore_ascii_case(candidate))
+            })
+    }
+}
+
 /// Keeps wrapping geometry and scroll position for one view of a document.
 pub(crate) struct EditorView {
     pub(crate) top: usize,
@@ -207,6 +231,7 @@ pub(crate) struct App {
     clipboard: Clipboard,
     completion: completion::Completion,
     pub(crate) settings: Settings,
+    workspace_save_failed: bool,
     pub(crate) explorer: Option<Explorer>,
     pub(crate) tabs: Vec<Tab>,
     pending_project: Option<Explorer>,
@@ -230,6 +255,8 @@ pub(crate) struct App {
     scroll_drag: Option<scroll::ScrollDrag>,
     selecting_text: bool,
     pub(crate) should_exit: bool,
+    // Keep the presence lock until the rest of the workbench has shut down.
+    workspace_store: Option<WorkspaceStore>,
 }
 
 impl App {
@@ -239,6 +266,7 @@ impl App {
             clipboard: Clipboard::default(),
             completion: completion::Completion::default(),
             settings: Settings::default(),
+            workspace_save_failed: false,
             explorer: None,
             tabs: Vec::new(),
             pending_project: None,
@@ -258,18 +286,32 @@ impl App {
             scroll_drag: None,
             selecting_text: false,
             should_exit: false,
+            workspace_store: None,
         }
     }
 
-    /// Opens the explicit startup path or restores the last project if omitted.
+    /// Opens the requested path or restores the remembered workbench when alone.
     pub(crate) fn start(cwd: PathBuf, settings: Settings, path: Option<&Path>) -> Self {
         let mut app = Self::new(cwd);
         app.explorer_width = settings.explorer_width;
+        let store = settings.workspace_store();
         app.settings = settings;
+        let registration_error = match store {
+            Ok(store) => {
+                app.workspace_store = store;
+                None
+            }
+            Err(error) => Some(error),
+        };
         if let Some(path) = path {
             app.open_startup_path(path);
         } else {
-            app.restore_project();
+            app.restore_last_workspace();
+        }
+        if let Some(error) = registration_error
+            && app.status.is_none()
+        {
+            app.set_status(Some(Message::error("status-session-unavailable", error)));
         }
         app
     }
@@ -359,7 +401,7 @@ impl App {
     fn open_startup_path(&mut self, path: &Path) {
         let result = self.resolve(path).and_then(|path| {
             if path.is_dir() {
-                self.open_folder(path)
+                self.open_startup_folder(path)
             } else {
                 self.open_file(path)
             }
@@ -369,19 +411,6 @@ impl App {
                 Message::error("status-open-startup-error", error)
                     .with("path", path.display().to_string()),
             ));
-        }
-    }
-
-    /// Attempts to reopen the saved folder without rewriting the saved state.
-    fn restore_project(&mut self) {
-        let Some(path) = self.settings.last_project() else {
-            return;
-        };
-        match path.canonicalize().and_then(Explorer::open) {
-            Ok(explorer) => self.show_workspace(explorer),
-            Err(error) => {
-                self.set_status(Some(Message::error("status-project-restore-error", error)));
-            }
         }
     }
 
@@ -408,13 +437,7 @@ impl App {
 
     /// Reports whether the selected document supports a Markdown preview.
     pub(crate) fn active_is_markdown(&self) -> bool {
-        self.active_tab()
-            .and_then(|tab| tab.document.path.extension()?.to_str())
-            .is_some_and(|extension| {
-                ["md", "markdown", "mdown", "mkd"]
-                    .iter()
-                    .any(|candidate| extension.eq_ignore_ascii_case(candidate))
-            })
+        self.active_tab().is_some_and(Tab::is_markdown)
     }
 
     /// Recognizes the active file's programming language by its path.
@@ -821,15 +844,16 @@ impl App {
 
     /// Opens a different project after confirming before discarding dirty tabs.
     fn open_folder(&mut self, path: PathBuf) -> io::Result<()> {
-        let explorer = Explorer::open(path)?;
-        if self
+        if let Some(explorer) = self
             .explorer
-            .as_ref()
-            .is_some_and(|current| current.root == explorer.root)
+            .as_mut()
+            .filter(|current| current.root == path)
         {
-            self.open_workspace(explorer);
+            explorer.refresh()?;
+            self.focus = Focus::Explorer;
+            self.status = None;
         } else {
-            self.pending_project = Some(explorer);
+            self.pending_project = Some(Explorer::open(path)?);
             self.request_discard(DiscardAction::SwitchProject);
         }
         Ok(())
@@ -837,19 +861,11 @@ impl App {
 
     /// Remembers and displays an accepted workspace.
     fn open_workspace(&mut self, explorer: Explorer) {
-        let message = self
-            .settings
-            .remember_project(&explorer.root)
-            .err()
-            .map(|error| Message::error("status-project-not-saved", error));
-        self.set_status(message);
-        self.show_workspace(explorer);
-    }
-
-    fn show_workspace(&mut self, explorer: Explorer) {
         self.explorer = Some(explorer);
         self.focus = Focus::Explorer;
+        self.status = None;
         self.refresh_source_control(false);
+        self.checkpoint_workspace();
     }
 
     /// Reuses a tab for an already open canonical path to keep edits together.
@@ -857,13 +873,9 @@ impl App {
         if let Some(index) = self.tabs.iter().position(|tab| tab.document.path == path) {
             self.activate(index);
         } else {
-            let document = Document::open(path)?;
+            let tab = Tab::open(path)?;
             self.git.close_comparison();
-            self.tabs.push(Tab {
-                syntax: SyntaxDocument::default(),
-                document,
-                views: Default::default(),
-            });
+            self.tabs.push(tab);
             let index = self.tabs.len() - 1;
             self.set_editor_tab(self.editor_side, index);
             self.focus = Focus::Editor;
