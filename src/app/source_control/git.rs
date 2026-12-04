@@ -537,5 +537,5 @@ fn path_string(bytes: &[u8]) -> OsString {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/app/git.rs"]
+#[path = "../../../tests/unit/app/source_control/git.rs"]
 mod tests;

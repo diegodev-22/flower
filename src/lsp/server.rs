@@ -218,7 +218,7 @@ impl Server {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/lsp_server.rs"]
+#[path = "../../tests/unit/lsp/server.rs"]
 mod tests;
 
 fn nearest<'a>(parent: &'a Path, markers: &[&str]) -> Option<&'a Path> {

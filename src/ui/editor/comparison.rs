@@ -12,9 +12,10 @@ use crate::{
     i18n::Language,
 };
 
-use super::{
-    Axis, BAR, EditorViewTarget, MIN_SPLIT_EDITOR_WIDTH, MUTED, Screen, TERMINAL_STYLE, TEXT,
-    label, pane_scrollbar, row, source_control::truncate_end, style, text::TextLine,
+use super::MIN_SPLIT_EDITOR_WIDTH;
+use crate::ui::{
+    Axis, BAR, EditorViewTarget, MUTED, Screen, TERMINAL_STYLE, TEXT, label, pane_scrollbar, row,
+    source_control::truncate_end, style, text::TextLine,
 };
 
 pub(super) fn draw(

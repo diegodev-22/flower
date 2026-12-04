@@ -99,6 +99,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Document where to find workbench, editor, and Git code, and group input,
+  rendering, and session modules by responsibility for contributors.
 - Align muted gray indentation guides with the closing braces of nested blocks.
 - Clear all editor tabs when switching projects, after confirming if any have
   unsaved changes.

@@ -69,6 +69,7 @@ their responsibilities appear.
 | `src/app/` | Application state, commands, and input routing. |
 | `src/editor/` | Document state, text editing, and syntax highlighting. |
 | `src/i18n/` | Fluent catalog loading and message formatting. |
+| `src/lsp/` | Language-server selection, process communication, and completion data. |
 | `src/settings/` | User preferences and their persistence. |
 | `src/terminal/` | Terminal lifecycle and the input/render loop. |
 | `src/ui/` | Layout, rendering, and widgets. Editor commands own document mutations. |

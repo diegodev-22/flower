@@ -799,5 +799,5 @@ impl App {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/app/github_setup.rs"]
+#[path = "../../../tests/unit/app/source_control/github_setup.rs"]
 mod tests;

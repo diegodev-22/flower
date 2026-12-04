@@ -11,16 +11,15 @@ use std::{
 };
 
 use crate::{
+    app::{App, EditorSide, Explorer, Focus, Tab},
     i18n::Message,
     settings::{PanelSession, ProjectSession, SessionFocus, WorkspaceSession, WorkspaceStore},
     ui::MarkdownPreview,
 };
 
-use super::{App, EditorSide, Explorer, Focus, Tab};
-
 impl App {
     /// Restores the project or standalone tabs only for the owning instance.
-    pub(super) fn restore_last_workspace(&mut self) {
+    pub(in crate::app) fn restore_last_workspace(&mut self) {
         let Some(store) = &self.workspace_store else {
             return;
         };

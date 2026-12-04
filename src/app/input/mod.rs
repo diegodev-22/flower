@@ -1,0 +1,53 @@
+//! Routes terminal events to the keyboard and mouse handlers.
+//!
+//! Both handlers invoke the same feature commands. Hit tests use the geometry
+//! returned by the last frame.
+
+mod keyboard;
+mod mouse;
+
+use crossterm::event::{Event, KeyEventKind, MouseEventKind};
+use ratatui::layout::Position;
+
+use crate::ui::Screen;
+
+use super::App;
+
+impl App {
+    /// Handles input and returns whether the workbench needs to be redrawn.
+    pub(crate) fn handle(&mut self, event: Event, screen: &Screen) -> bool {
+        match event {
+            Event::Key(key) if key.kind != KeyEventKind::Release => {
+                self.scroll_drag = None;
+                self.selecting_text = false;
+                self.pointer = None;
+                self.key(key, screen);
+            }
+            Event::Mouse(mouse) if mouse.kind == MouseEventKind::Moved => {
+                return self.mouse_moved(Position::new(mouse.column, mouse.row), screen);
+            }
+            Event::Mouse(mouse) => self.mouse(mouse, screen),
+            Event::Paste(text) => {
+                self.dismiss_completion();
+                self.paste(&text);
+            }
+            Event::Resize(..) => {
+                self.scroll_drag = None;
+                self.selecting_text = false;
+                self.reveal_editor_cursors();
+                if let Some(explorer) = &mut self.explorer {
+                    explorer.reveal_selection = true;
+                }
+            }
+            Event::FocusGained => self.refresh(),
+            Event::FocusLost => {
+                self.dismiss_completion();
+                self.pointer = None;
+                self.scroll_drag = None;
+                self.selecting_text = false;
+            }
+            _ => return false,
+        }
+        true
+    }
+}

@@ -1,11 +1,38 @@
-//! Tracks the editable choices and keyboard focus in the General dialog.
+//! Tracks preference drafts and applies changes from the settings dialogs.
 //!
 //! The draft is applied only when the user confirms the dialog.
 
 use crate::{
-    i18n::Language,
+    i18n::{Language, Message},
     settings::{BorderColor, Preferences},
 };
+
+use super::{App, Overlay};
+
+impl App {
+    /// Applies the preferences even if the user config directory is unavailable.
+    pub(super) fn apply_preferences(&mut self, preferences: Preferences) {
+        if self.settings.preferences.wrap_lines != preferences.wrap_lines {
+            for view in self.tabs.iter_mut().flat_map(|tab| &mut tab.views) {
+                view.reveal_cursor = true;
+            }
+        }
+        let message = match self.settings.apply(preferences) {
+            Ok(()) => Message::new("status-settings-saved"),
+            Err(error) => Message::error("status-settings-not-saved", error),
+        };
+        self.set_status(Some(message));
+        self.overlay = Overlay::None;
+    }
+
+    /// Updates wrapping without changing the other preferences.
+    pub(super) fn apply_editing(&mut self, wrap_lines: bool) {
+        self.apply_preferences(Preferences {
+            wrap_lines,
+            ..self.settings.preferences
+        });
+    }
+}
 
 /// The fields that accept input. The terminal theme is the only theme for now.
 #[derive(Clone, Copy, PartialEq, Eq)]

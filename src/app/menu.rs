@@ -1,11 +1,43 @@
-//! Defines the menu bar and the in-app keyboard reference.
+//! Defines and dispatches the menu bar and the in-app keyboard reference.
 //!
 //! The File menu and keyboard reference share command metadata so they use
 //! the same labels and displayed key combinations.
 
 use crate::i18n::Language;
 
-use super::{Command, ConsoleAction, GitAction};
+use super::{App, Command, ConsoleAction, General, GitAction, Overlay};
+
+impl App {
+    /// Opens the requested menu, or closes it if it is already open.
+    pub(super) fn toggle_menu(&mut self, target: Menu) {
+        self.overlay = if matches!(self.overlay, Overlay::Menu { menu, .. } if menu == target) {
+            Overlay::None
+        } else {
+            Overlay::Menu {
+                menu: target,
+                selected: 0,
+            }
+        };
+    }
+
+    /// Dispatches a selected item through the same actions as direct shortcuts.
+    pub(super) fn choose_menu_item(&mut self, item: MenuItem) {
+        match item {
+            MenuItem::File(command) => self.command(command),
+            MenuItem::General => {
+                self.overlay = Overlay::General(General::new(self.settings.preferences));
+            }
+            MenuItem::Shortcuts => self.overlay = Overlay::Shortcuts { top: 0 },
+            MenuItem::Editing => {
+                self.overlay = Overlay::Editing {
+                    wrap_lines: self.settings.preferences.wrap_lines,
+                };
+            }
+            MenuItem::Terminal(action) => self.console_action(action),
+            MenuItem::Git(action) => self.git_action(action),
+        }
+    }
+}
 
 /// A top-level menu accessible by mouse or keyboard.
 #[derive(Clone, Copy, PartialEq, Eq)]

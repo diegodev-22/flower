@@ -11,7 +11,7 @@ use crate::editor::{
     viewport::Viewport,
 };
 
-use super::TERMINAL_STYLE;
+use crate::ui::TERMINAL_STYLE;
 
 /// Marks a visible source row in the last cell of the line-number gutter.
 pub(super) fn draw_gutter(
