@@ -9,6 +9,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Mark added and modified lines beside their line numbers and in the vertical
+  scrollbar using the chosen border color. Marks compare to the last Git
+  commit and include unsaved edits and new files.
 - Expand commits in the Git history to see their changed files. Open a file
   for a synchronized split comparison with syntax highlighting, red removals,
   and green additions.

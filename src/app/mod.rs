@@ -9,6 +9,7 @@ mod consoles;
 mod explorer;
 mod general;
 mod input;
+mod line_markers;
 mod menu;
 mod project;
 mod scroll;
@@ -149,10 +150,11 @@ pub(crate) enum DiscardAction {
     SwitchProject,
 }
 
-/// Stores a single document and color cache shared by both editor groups.
+/// Stores a single document and its caches shared by both editor groups.
 pub(crate) struct Tab {
     pub(crate) document: Document,
     pub(crate) syntax: SyntaxDocument,
+    pub(crate) line_markers: line_markers::DocumentMarkers,
     /// The second viewport is used only when both groups show this document.
     pub(crate) views: [EditorView; 2],
 }
@@ -162,6 +164,7 @@ impl Tab {
         Ok(Self {
             document: Document::open(path)?,
             syntax: SyntaxDocument::default(),
+            line_markers: line_markers::DocumentMarkers::default(),
             views: Default::default(),
         })
     }
@@ -252,6 +255,7 @@ pub(crate) struct App {
     pub(crate) consoles: Consoles,
     pub(crate) git: source_control::SourceControl,
     syntax_worker: SyntaxWorker,
+    marker_job: Option<line_markers::MarkerJob>,
     scroll_drag: Option<scroll::ScrollDrag>,
     selecting_text: bool,
     pub(crate) should_exit: bool,
@@ -283,6 +287,7 @@ impl App {
             consoles: Consoles::default(),
             git: source_control::SourceControl::default(),
             syntax_worker: SyntaxWorker::default(),
+            marker_job: None,
             scroll_drag: None,
             selecting_text: false,
             should_exit: false,
@@ -589,6 +594,7 @@ impl App {
                     view.reveal_cursor = true;
                 }
                 tab.syntax = SyntaxDocument::default();
+                tab.line_markers = line_markers::DocumentMarkers::default();
                 // Reloads start a new buffer at revision zero.
                 let index = self.active_tab_index();
                 for side in [EditorSide::Primary, EditorSide::Secondary] {

@@ -18,6 +18,7 @@ use crate::{editor::text::TextBuffer, i18n::Message};
 use super::{App, Focus, Overlay};
 use git::{CommandError, Operation, OperationOutput};
 pub(crate) use git::{CommitComparison, CommitFile, DiffLine, HistoryRow, Repository};
+pub(super) use git::{LineBaseline, read_line_baseline};
 
 /// A Git change shown in the explorer, ordered by priority in mixed folders.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

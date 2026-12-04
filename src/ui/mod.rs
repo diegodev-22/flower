@@ -5,6 +5,7 @@
 mod comparison;
 mod consoles;
 mod general;
+mod line_markers;
 mod markdown;
 mod menus;
 mod scrollbar;
@@ -850,6 +851,7 @@ fn draw_editor_view(
     let show_scrollbars = app.show_editor_scrollbars(side, area);
     let show_cursor = focused;
     let language = app.language();
+    let marker_color = border_color(app.settings.preferences.border_color);
     if let Some((preview, buffer)) = app.markdown_preview(side) {
         preview.draw(frame, buffer, &mut target, language, focused);
         screen.editor_views.push(target);
@@ -862,6 +864,7 @@ fn draw_editor_view(
     };
 
     let buffer = &tab.document.buffer;
+    let changes = tab.line_markers.changes(buffer.revision());
     let view = &mut tab.views[slot];
     let total = buffer.line_count();
     let digits = total.ilog10() as u16 + 1;
@@ -900,13 +903,18 @@ fn draw_editor_view(
     target.left_limit = left_limit;
     target.text = Rect::new(area.x + gutter, area.y, text_width, text_height);
     let text_area = target.text;
-    if show_scrollbars && last > 0 && height >= 2 && vertical_space > 0 {
-        target.scroll = pane_scrollbar(
+    if vertical_space > 0 && height > 0 {
+        let track = Rect::new(text_area.right(), text_area.y, 1, text_height);
+        if show_scrollbars && last > 0 && height >= 2 {
+            target.scroll = pane_scrollbar(frame, track, Axis::Vertical, view.top, last);
+        }
+        line_markers::draw_track(
             frame,
-            Rect::new(text_area.right(), text_area.y, 1, text_height),
-            Axis::Vertical,
-            view.top,
-            last,
+            track,
+            target.scroll.thumb,
+            &view.viewport,
+            changes,
+            marker_color,
         );
     }
     if show_scrollbars && has_horizontal {
@@ -947,6 +955,15 @@ fn draw_editor_view(
             let number_area = Rect::new(target.area.x, area.y, gutter, 1);
             let number = format!("{:>width$}  ", visual.line + 1, width = usize::from(digits));
             label(frame, number_area, &number, number_style);
+        }
+        if gutter > digits {
+            line_markers::draw_gutter(
+                frame,
+                Position::new(text_area.x - 1, area.y),
+                visual.line,
+                changes,
+                marker_color,
+            );
         }
         let indent = visual.indent as u16;
         area.x += indent;

@@ -4,6 +4,7 @@
 //! spaces and newlines. Paths used as arguments are literal and kept in the
 //! platform's native encoding wherever Git supports it.
 
+mod line_baseline;
 mod revisions;
 
 use std::{
@@ -13,6 +14,7 @@ use std::{
     process::{Command, Stdio},
 };
 
+pub(in crate::app) use line_baseline::{LineBaseline, read_line_baseline};
 pub(crate) use revisions::{CommitComparison, CommitFile, DiffLine};
 use revisions::{compare, read_commit_files};
 

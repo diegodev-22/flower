@@ -4,6 +4,7 @@
 //! each document remembers which line ending to insert when typing.
 
 mod history;
+pub(crate) mod line_changes;
 pub(crate) mod snippets;
 pub(crate) mod syntax;
 pub(crate) mod text;
@@ -20,7 +21,7 @@ use std::{
 use text::TextBuffer;
 
 /// Bounds the memory and I/O of opening and checking files in the first editor.
-const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
+pub(crate) const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
 const UTF8_BOM: &str = "\u{feff}";
 
 pub(crate) const SAVE_PREFIX: &str = ".noria-save-";
@@ -163,7 +164,7 @@ impl Document {
 }
 
 /// Keeps a UTF-8 signature outside the editable content so it stays at byte zero.
-fn editable_text(text: &str) -> &str {
+pub(crate) fn editable_text(text: &str) -> &str {
     text.strip_prefix(UTF8_BOM).unwrap_or(text)
 }
 

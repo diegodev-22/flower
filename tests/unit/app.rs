@@ -10,6 +10,8 @@ mod editing;
 mod editor_split;
 #[path = "app/general.rs"]
 mod general;
+#[path = "app/line_markers.rs"]
+mod line_markers;
 #[path = "app/markdown.rs"]
 mod markdown;
 #[path = "app/panels.rs"]
