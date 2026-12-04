@@ -17,7 +17,7 @@ use crate::{
     i18n::Language,
 };
 
-use super::{Axis, EditorViewTarget, MUTED, TERMINAL_STYLE, label, pane_scrollbar, row};
+use crate::ui::{Axis, EditorViewTarget, MUTED, TERMINAL_STYLE, label, pane_scrollbar, row};
 
 const MAX_PREVIEW_BYTES: usize = 512 * 1024;
 const HEADING: Color = Color::Rgb(139, 217, 232);

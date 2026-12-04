@@ -1,4 +1,4 @@
-//! Infers project languages from root-level manifests and source filenames.
+//! Infers explorer language hints from root-level manifests and source filenames.
 //!
 //! This is a hint for the project status, independent of the grammar used by
 //! any open file. It never scans unexpanded directories or reads file contents.

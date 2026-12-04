@@ -57,5 +57,9 @@ fn run(path: Option<PathBuf>, settings: settings::Settings) -> io::Result<()> {
         ));
     }
     let mut app = app::App::start(env::current_dir()?, settings, path.as_deref());
-    terminal::run(&mut app)
+    let result = terminal::run(&mut app);
+    if app.should_exit {
+        app.checkpoint_workspace();
+    }
+    result
 }

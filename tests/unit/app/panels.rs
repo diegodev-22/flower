@@ -382,7 +382,8 @@ fn scrolls_each_terminal_history_with_its_own_scrollbar() -> std::io::Result<()>
 #[test]
 fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Result<()> {
     let folder = tempfile::tempdir()?;
-    let root = folder.path();
+    let root = &folder.path().join("repo");
+    fs::create_dir(root)?;
     let git = |args: &[&str]| -> std::io::Result<String> {
         let output = Command::new("git").current_dir(root).args(args).output()?;
         assert!(
@@ -406,7 +407,7 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     let hash = git(&["rev-parse", "--short", "HEAD"])?;
     git(&["commit", "--allow-empty", "-m", "Polish"])?;
     fs::write(root.join("draft.txt"), "uncommitted")?;
-    let settings = Settings::at(root.join("config"), root.join("state"));
+    let settings = Settings::at(folder.path().join("config"), folder.path().join("state"));
     let mut app = App::start(root.to_path_buf(), settings, None);
     app.git_action(GitAction::Toggle);
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -533,7 +534,8 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
 #[test]
 fn gives_successive_side_branches_distinct_colors() -> std::io::Result<()> {
     let folder = tempfile::tempdir()?;
-    let root = folder.path();
+    let root = &folder.path().join("repo");
+    fs::create_dir(root)?;
     let git = |args: &[&str]| -> std::io::Result<String> {
         let output = Command::new("git").current_dir(root).args(args).output()?;
         assert!(
@@ -557,7 +559,7 @@ fn gives_successive_side_branches_distinct_colors() -> std::io::Result<()> {
     git(&["switch", "main"])?;
     git(&["merge", "--no-ff", "-m", "Merge beta", "beta"])?;
 
-    let settings = Settings::at(root.join("config"), root.join("state"));
+    let settings = Settings::at(folder.path().join("config"), folder.path().join("state"));
     let mut app = App::start(root.to_path_buf(), settings, None);
     app.git.expanded = true;
     app.git_action(GitAction::Toggle);

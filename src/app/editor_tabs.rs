@@ -1,0 +1,473 @@
+//! Owns open documents and the editor groups that display them.
+//!
+//! Both panes share a document and its caches. Their active tabs, previews,
+//! and viewport positions can differ. All file writes use the shared document.
+
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
+
+use crate::{
+    editor::{
+        DiskChange, Document, syntax::worker::SyntaxDocument, text::TextBuffer, viewport::Viewport,
+    },
+    i18n::Message,
+    ui::MarkdownPreview,
+};
+
+use super::{App, Focus, file_name, line_markers, reveal};
+
+/// Selects the editor group whose document receives keyboard and mouse input.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum EditorSide {
+    #[default]
+    Primary,
+    Secondary,
+}
+
+impl EditorSide {
+    pub(super) fn slot(self) -> usize {
+        usize::from(self == Self::Secondary)
+    }
+
+    pub(super) fn other(self) -> Self {
+        match self {
+            Self::Primary => Self::Secondary,
+            Self::Secondary => Self::Primary,
+        }
+    }
+}
+
+/// Stores a single document and its caches shared by both editor groups.
+pub(crate) struct Tab {
+    pub(crate) document: Document,
+    pub(crate) syntax: SyntaxDocument,
+    pub(crate) line_markers: line_markers::DocumentMarkers,
+    /// The second viewport is used only when both groups show this document.
+    pub(crate) views: [EditorView; 2],
+}
+
+impl Tab {
+    pub(super) fn open(path: PathBuf) -> io::Result<Self> {
+        Ok(Self {
+            document: Document::open(path)?,
+            syntax: SyntaxDocument::default(),
+            line_markers: line_markers::DocumentMarkers::default(),
+            views: Default::default(),
+        })
+    }
+
+    /// Reports whether the document path is supported by Markdown preview.
+    pub(super) fn is_markdown(&self) -> bool {
+        self.document
+            .path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .is_some_and(|extension| {
+                ["md", "markdown", "mdown", "mkd"]
+                    .iter()
+                    .any(|candidate| extension.eq_ignore_ascii_case(candidate))
+            })
+    }
+}
+
+/// Keeps wrapping geometry and scroll position for one view of a document.
+pub(crate) struct EditorView {
+    pub(crate) top: usize,
+    pub(crate) left: usize,
+    pub(crate) reveal_cursor: bool,
+    pub(crate) viewport: Viewport,
+}
+
+impl Default for EditorView {
+    fn default() -> Self {
+        Self {
+            top: 0,
+            left: 0,
+            reveal_cursor: true,
+            viewport: Viewport::default(),
+        }
+    }
+}
+
+impl EditorView {
+    /// Reveals a moved caret without undoing deliberate mouse scrolling.
+    pub(crate) fn prepare_view(&mut self, buffer: &TextBuffer, height: usize, width: usize) {
+        if !self.reveal_cursor || height == 0 || width == 0 {
+            return;
+        }
+        let (row, column) = buffer.position();
+        let (row, column) = self.viewport.caret(row, column);
+        self.top = reveal(self.top, row, height);
+        self.left = if self.viewport.is_wrapped() {
+            0
+        } else {
+            reveal(self.left, column, width)
+        };
+        self.reveal_cursor = false;
+    }
+}
+
+impl App {
+    /// Returns the active file's path, or the project root when no file is open.
+    pub(crate) fn current_path(&self) -> Option<&Path> {
+        self.active_tab()
+            .map(|tab| tab.document.path.as_path())
+            .or_else(|| {
+                self.explorer
+                    .as_ref()
+                    .map(|explorer| explorer.root.as_path())
+            })
+    }
+
+    pub(crate) fn active_tab(&self) -> Option<&Tab> {
+        self.active_tab_index()
+            .and_then(|index| self.tabs.get(index))
+    }
+
+    pub(crate) fn active_tab_mut(&mut self) -> Option<&mut Tab> {
+        self.active_tab_index()
+            .and_then(|index| self.tabs.get_mut(index))
+    }
+
+    pub(crate) fn active_tab_index(&self) -> Option<usize> {
+        self.editor_tab_index(self.editor_side)
+    }
+
+    pub(crate) fn editor_tab_index(&self, side: EditorSide) -> Option<usize> {
+        match side {
+            EditorSide::Primary => self.active,
+            EditorSide::Secondary => self.split_active,
+        }
+    }
+
+    /// Reports whether the selected document supports a Markdown preview.
+    pub(crate) fn active_is_markdown(&self) -> bool {
+        self.active_tab().is_some_and(Tab::is_markdown)
+    }
+
+    /// Recognizes the active file's programming language by its path.
+    pub(super) fn active_language(&self) -> Option<crate::lsp::Language> {
+        self.active_tab()
+            .and_then(|tab| crate::lsp::Language::for_path(&tab.document.path))
+    }
+
+    /// Reports whether an editor group shows rendered Markdown instead of source.
+    pub(crate) fn editor_is_preview(&self, side: EditorSide) -> bool {
+        self.previews[side.slot()].is_some()
+    }
+
+    /// Borrows the preview and its source document without duplicating the buffer.
+    pub(crate) fn markdown_preview(
+        &mut self,
+        side: EditorSide,
+    ) -> Option<(&mut MarkdownPreview, &TextBuffer)> {
+        let index = self.editor_tab_index(side)?;
+        Some((
+            self.previews[side.slot()].as_mut()?,
+            &self.tabs.get(index)?.document.buffer,
+        ))
+    }
+
+    fn set_editor_tab(&mut self, side: EditorSide, index: usize) {
+        self.previews[side.slot()] = None;
+        match side {
+            EditorSide::Primary => self.active = Some(index),
+            EditorSide::Secondary => self.split_active = Some(index),
+        }
+    }
+
+    pub(super) fn preview_markdown(&mut self, beside: bool) {
+        let side = self.editor_side;
+        let Some(index) = self
+            .active_tab_index()
+            .filter(|_| self.active_is_markdown())
+        else {
+            self.set_status(Some(Message::new("status-preview-markdown-only")));
+            return;
+        };
+        self.focus = Focus::Editor;
+        self.selecting_text = false;
+        self.status = None;
+        if beside {
+            self.previews[side.slot()] = None;
+            let other = side.other();
+            if self.editor_tab_index(other) != Some(index) || !self.editor_is_preview(other) {
+                self.set_editor_tab(other, index);
+                self.previews[other.slot()] = Some(MarkdownPreview::default());
+            }
+        } else {
+            let preview = &mut self.previews[side.slot()];
+            *preview = preview.is_none().then(MarkdownPreview::default);
+        }
+    }
+
+    /// Uses a separate wrap cache when the same document is visible at two widths.
+    pub(crate) fn editor_view_slot(&self, side: EditorSide) -> usize {
+        usize::from(side == EditorSide::Secondary && self.split_active == self.active)
+    }
+
+    pub(crate) fn focus_editor_side(&mut self, side: EditorSide) {
+        self.editor_side = if self.split_active.is_some() {
+            side
+        } else {
+            EditorSide::Primary
+        };
+    }
+
+    pub(crate) fn reveal_editor_cursors(&mut self) {
+        for side in [EditorSide::Primary, EditorSide::Secondary] {
+            if let Some(index) = self.editor_tab_index(side) {
+                let slot = self.editor_view_slot(side);
+                self.tabs[index].views[slot].reveal_cursor = true;
+            }
+        }
+    }
+
+    /// Applies syntax progress and schedules the next visible file, if needed.
+    pub(crate) fn update_syntax(&mut self, allow_edits: bool, terminal_height: u16) -> bool {
+        let mut redraw = false;
+        if let Some(result) = self.syntax_worker.poll()
+            && let Some(tab) = self
+                .tabs
+                .iter_mut()
+                .find(|tab| result.belongs_to(&tab.syntax))
+        {
+            redraw = tab.syntax.accept(&mut tab.document.buffer, result);
+        }
+        let focused = self.active_tab_index();
+        if let Some(index) = focused {
+            self.syntax_worker.prioritize(&self.tabs[index].syntax);
+        }
+        if !self.syntax_worker.busy() {
+            let other = match self.editor_side {
+                EditorSide::Primary => self.split_active,
+                EditorSide::Secondary => self.active,
+            };
+            for index in focused
+                .into_iter()
+                .chain(other.filter(|&index| Some(index) != focused))
+            {
+                let tab = &mut self.tabs[index];
+                if self.syntax_worker.submit(
+                    &tab.document.path,
+                    &mut tab.document.buffer,
+                    &mut tab.syntax,
+                    allow_edits,
+                    terminal_height,
+                ) {
+                    if self.syntax_worker.busy() {
+                        break;
+                    }
+                    redraw = true;
+                }
+            }
+        }
+        redraw
+    }
+
+    /// Reports whether the event loop needs to poll the syntax worker.
+    pub(crate) fn syntax_busy(&self) -> bool {
+        self.syntax_worker.busy()
+    }
+
+    pub(super) fn refresh_active(&mut self) {
+        let Some(tab) = self.active_tab_mut() else {
+            return;
+        };
+        let already_conflicted = tab.document.disk_conflict;
+        match tab.document.refresh() {
+            DiskChange::Reloaded => {
+                for view in &mut tab.views {
+                    view.viewport = Viewport::default();
+                    view.reveal_cursor = true;
+                }
+                tab.syntax = SyntaxDocument::default();
+                tab.line_markers = line_markers::DocumentMarkers::default();
+                // Reloads start a new buffer at revision zero.
+                let index = self.active_tab_index();
+                for side in [EditorSide::Primary, EditorSide::Secondary] {
+                    if self.editor_tab_index(side) == index
+                        && let Some(preview) = &mut self.previews[side.slot()]
+                    {
+                        preview.invalidate();
+                    }
+                }
+                self.selecting_text = false;
+                self.dismiss_completion();
+                self.set_status(Some(Message::new("status-reloaded")));
+            }
+            DiskChange::Conflict if !already_conflicted => {
+                self.set_status(Some(Message::new("status-disk-conflict")));
+            }
+            _ => {}
+        }
+    }
+
+    /// Selects an existing tab and checks for changes made while it was hidden.
+    pub(super) fn activate(&mut self, index: usize) {
+        self.git.close_comparison();
+        if self.active_tab_index() != Some(index) {
+            self.status = None;
+        }
+        self.set_editor_tab(self.editor_side, index);
+        self.focus = Focus::Editor;
+        self.tabs[index].document.buffer.break_typing();
+        let slot = self.editor_view_slot(self.editor_side);
+        self.tabs[index].views[slot].reveal_cursor = true;
+        self.refresh_active();
+        self.refresh_source_control(false);
+    }
+
+    /// Selects an adjacent tab in the focused group, wrapping at either end.
+    pub(super) fn cycle_tab(&mut self, forward: bool) {
+        if let Some(index) = self.active_tab_index() {
+            let count = self.tabs.len();
+            let next = if forward {
+                (index + 1) % count
+            } else {
+                (index + count - 1) % count
+            };
+            self.activate(next);
+        }
+    }
+
+    pub(super) fn toggle_editor_split(&mut self) {
+        if self.split_active.is_some() {
+            self.split_active = None;
+            self.previews[EditorSide::Secondary.slot()] = None;
+            self.editor_side = EditorSide::Primary;
+            self.editor_split_width = None;
+        } else if let Some(index) = self.active_tab_index() {
+            self.set_editor_tab(EditorSide::Secondary, index);
+            self.editor_side = EditorSide::Secondary;
+        }
+        self.focus = Focus::Editor;
+    }
+
+    /// Clears every editor group and its documents without refreshing workspace state.
+    pub(super) fn reset_tabs(&mut self) {
+        self.dismiss_completion();
+        self.git.close_comparison();
+        self.tabs.clear();
+        self.active = None;
+        self.split_active = None;
+        self.previews = Default::default();
+        self.editor_side = EditorSide::Primary;
+        self.editor_split_width = None;
+        self.selecting_text = false;
+        self.scroll_drag = None;
+        self.status = None;
+    }
+
+    /// Keeps the active document when closing a background tab. If the active
+    /// tab closes, selects its right neighbor, or the last remaining tab.
+    pub(super) fn close_tab(&mut self, index: usize) {
+        let was_active = self.active_tab_index() == Some(index);
+        for side in [EditorSide::Primary, EditorSide::Secondary] {
+            if self.editor_tab_index(side) == Some(index) {
+                self.previews[side.slot()] = None;
+            }
+        }
+        self.tabs.remove(index);
+        let next_index = (!self.tabs.is_empty()).then(|| index.min(self.tabs.len() - 1));
+        let adjust = |active: Option<usize>| {
+            active.map(|active| {
+                if active < index {
+                    active
+                } else if active == index {
+                    next_index.unwrap_or_default()
+                } else {
+                    active - 1
+                }
+            })
+        };
+        self.active = adjust(self.active).filter(|_| !self.tabs.is_empty());
+        self.split_active = adjust(self.split_active).filter(|_| !self.tabs.is_empty());
+        if self.split_active.is_none() {
+            self.editor_side = EditorSide::Primary;
+        }
+        if was_active {
+            if let Some(index) = self.active_tab_index() {
+                self.activate(index);
+            } else {
+                self.clear_active_tab();
+            }
+        } else {
+            self.refresh_source_control(false);
+        }
+    }
+
+    pub(super) fn clear_active_tab(&mut self) {
+        self.active = None;
+        self.split_active = None;
+        self.previews = Default::default();
+        self.editor_side = EditorSide::Primary;
+        self.editor_split_width = None;
+        self.status = None;
+        self.focus = if self.explorer.is_some() {
+            Focus::Explorer
+        } else {
+            Focus::Editor
+        };
+        self.refresh_source_control(false);
+    }
+
+    /// Reuses a tab for an already open canonical path to keep edits together.
+    pub(super) fn open_file(&mut self, path: PathBuf) -> io::Result<()> {
+        if let Some(index) = self.tabs.iter().position(|tab| tab.document.path == path) {
+            self.activate(index);
+        } else {
+            let tab = Tab::open(path)?;
+            self.git.close_comparison();
+            self.tabs.push(tab);
+            let index = self.tabs.len() - 1;
+            self.set_editor_tab(self.editor_side, index);
+            self.focus = Focus::Editor;
+            self.status = None;
+            self.refresh_source_control(false);
+        }
+        Ok(())
+    }
+
+    pub(super) fn save_active(&mut self) {
+        let message = match self.active_tab_mut() {
+            None => Message::new("status-no-active-file"),
+            Some(tab) if !tab.document.is_dirty() => Message::new("status-no-changes"),
+            Some(tab) => match tab.document.save() {
+                Ok(()) => Message::new("status-file-saved"),
+                Err(error) => Message::error("status-save-error", error),
+            },
+        };
+        self.set_status(Some(message));
+    }
+
+    /// Saves independent buffers even if one file has an error or conflict.
+    pub(super) fn save_all(&mut self) {
+        let mut saved = 0;
+        let mut failed = 0;
+        let mut first_failure = String::new();
+        for tab in self.tabs.iter_mut().filter(|tab| tab.document.is_dirty()) {
+            match tab.document.save() {
+                Ok(()) => saved += 1,
+                Err(error) => {
+                    if failed == 0 {
+                        first_failure = format!("{}: {error}", file_name(&tab.document.path));
+                    }
+                    failed += 1;
+                }
+            }
+        }
+        self.set_status(Some(if failed > 0 {
+            Message::new("status-save-all-error")
+                .with("saved", saved)
+                .with("failed", failed)
+                .with("detail", first_failure)
+        } else if saved > 0 {
+            Message::new("status-save-all").with("saved", saved)
+        } else {
+            Message::new("status-no-changes")
+        }));
+    }
+}

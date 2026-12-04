@@ -11,7 +11,7 @@ use crate::{
     editor::text::display_width,
 };
 
-use super::{ACCENT, BAR, INK, MUTED, Screen, TEXT, TabTarget, label, style};
+use crate::ui::{ACCENT, BAR, INK, MUTED, Screen, TEXT, TabTarget, label, style};
 
 const CLOSE_WIDTH: u16 = 3;
 pub(super) const MIN_TAB_WIDTH: u16 = 6;

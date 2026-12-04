@@ -41,11 +41,13 @@ fn remembers_the_last_folder_and_prefers_an_explicit_startup_path() -> io::Resul
     );
     app.handle(Event::Paste(String::from("Proyecto ñ")), &screen);
     key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
+    drop(app);
 
     let app = start(None);
     assert_eq!(root(&app), Some(project.canonicalize()?.as_path()));
+    drop(app);
 
-    let app = start(Some(Path::new("file.txt")));
+    let mut app = start(Some(Path::new("file.txt")));
     assert!(app.explorer.is_none());
     assert_eq!(
         app.active_tab()
@@ -55,10 +57,13 @@ fn remembers_the_last_folder_and_prefers_an_explicit_startup_path() -> io::Resul
             .as_str(),
         "standalone file",
     );
+    app.checkpoint_workspace();
+    drop(app);
     assert_eq!(root(&start(None)), Some(project.canonicalize()?.as_path()));
 
     let app = start(Some(Path::new("other")));
     assert_eq!(root(&app), Some(other.canonicalize()?.as_path()));
+    drop(app);
     assert_eq!(root(&start(None)), Some(other.canonicalize()?.as_path()));
     Ok(())
 }
@@ -70,8 +75,10 @@ fn starts_without_a_project_when_the_saved_folder_is_missing() -> io::Result<()>
     let project = cwd.join("removed");
     fs::create_dir(&project)?;
     let settings = || Settings::at(cwd.join("config"), cwd.join("state"));
-    let app = App::start(cwd.to_path_buf(), settings(), Some(&project));
+    let mut app = App::start(cwd.to_path_buf(), settings(), Some(&project));
     assert!(app.explorer.is_some());
+    wait_for_status(&mut app);
+    drop(app);
     fs::remove_dir(&project)?;
 
     let app = App::start(cwd.to_path_buf(), settings(), None);
@@ -254,15 +261,6 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
     let settings = Settings::at(folder.path().join("config"), folder.path().join("state"));
     let mut app = App::start(folder.path().to_path_buf(), settings, Some(&project));
     app.settings.preferences.border_color = crate::settings::BorderColor::Purple;
-    let wait_for_status = |app: &mut App| {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while app.git.needs_poll() {
-            assert!(Instant::now() < deadline, "Git status did not finish");
-            if !app.poll_source_control() {
-                thread::sleep(Duration::from_millis(10));
-            }
-        }
-    };
     wait_for_status(&mut app);
     assert!(app.git.repo.is_none(), "hidden panel does not load history");
     let mut terminal = Terminal::new(TestBackend::new(100, 20)).expect("test backend initializes");
@@ -380,6 +378,16 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
     );
     assert_eq!(decoration(&app, &screen, &terminal, "config").1, " ");
     Ok(())
+}
+
+fn wait_for_status(app: &mut App) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.git.needs_poll() {
+        assert!(Instant::now() < deadline, "Git status did not finish");
+        if !app.poll_source_control() {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
 }
 
 fn root(app: &App) -> Option<&Path> {

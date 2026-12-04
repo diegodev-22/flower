@@ -1,27 +1,18 @@
 //! Exercises commands through the same input and layout used by the terminal.
 
-#[path = "app/commit_comparison.rs"]
 mod commit_comparison;
-#[path = "app/completion.rs"]
 mod completion;
-#[path = "app/editing.rs"]
 mod editing;
-#[path = "app/editor_split.rs"]
 mod editor_split;
-#[path = "app/general.rs"]
 mod general;
-#[path = "app/markdown.rs"]
+mod line_markers;
 mod markdown;
-#[path = "app/panels.rs"]
 mod panels;
-#[path = "app/path_dialog.rs"]
 mod path_dialog;
-#[path = "app/scroll.rs"]
 mod scroll;
-#[path = "app/tabs.rs"]
 mod tabs;
-#[path = "app/workspace.rs"]
 mod workspace;
+mod workspace_session;
 
 use std::{fs, io};
 

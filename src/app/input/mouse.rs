@@ -1,0 +1,399 @@
+//! Dispatches pointer input through the last frame's hit targets.
+//!
+//! Text drags use visual rows and display columns. Scrollbars and pane
+//! dividers are handled before ordinary clicks.
+
+use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::layout::Position;
+
+use crate::{
+    app::{
+        App, Command, ConsoleAction, DiscardAction, EditorSide, Focus, GitAction, GitDialog,
+        Overlay,
+    },
+    ui::Screen,
+};
+
+impl App {
+    /// Updates hover state and reports whether a different target is highlighted.
+    pub(super) fn mouse_moved(&mut self, point: Position, screen: &Screen) -> bool {
+        let hover_target = |point| {
+            (
+                screen
+                    .tab_at(point)
+                    .map(|tab| (tab.index, tab.close.contains(point))),
+                screen.editor_split_button.contains(point),
+                screen.markdown_preview_button.contains(point),
+                screen.markdown_side_button.contains(point),
+            )
+        };
+        let previous = self.pointer.map(hover_target);
+        let panes = |point| {
+            (
+                screen.explorer.contains(point),
+                screen.editor.contains(point),
+                screen.pane_divider.contains(point).then_some(point),
+                screen
+                    .panel_divider_at(point)
+                    .map(|(panel, _, _)| (panel, point)),
+                screen
+                    .console_split_divider
+                    .contains(point)
+                    .then_some(point),
+                screen.editor_view_at(point).map(|view| view.side),
+                screen.editor_split_divider.contains(point).then_some(point),
+            )
+        };
+        let previous_panes = self.pointer.map(panes).unwrap_or_default();
+        self.pointer = Some(point);
+        previous != Some(hover_target(point)) || previous_panes != panes(point)
+    }
+
+    /// Handles pointer input other than ordinary hover movement.
+    pub(super) fn mouse(&mut self, mouse: MouseEvent, screen: &Screen) {
+        let point = Position::new(mouse.column, mouse.row);
+        let previous = self.pointer.replace(point);
+        if mouse.kind == MouseEventKind::Down(MouseButton::Right)
+            && matches!(self.overlay, Overlay::None)
+            && let Some(index) = screen
+                .git_buttons
+                .iter()
+                .find_map(|(action, area)| match action {
+                    GitAction::ShowCommit(index) if area.contains(point) => Some(*index),
+                    _ => None,
+                })
+        {
+            self.git_action(GitAction::CommitDetails(index));
+            return;
+        }
+        if matches!(
+            mouse.kind,
+            MouseEventKind::Down(_)
+                | MouseEventKind::ScrollUp
+                | MouseEventKind::ScrollDown
+                | MouseEventKind::ScrollLeft
+                | MouseEventKind::ScrollRight
+        ) {
+            self.dismiss_completion();
+        }
+        if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
+            self.selecting_text = false;
+        }
+        if self.selecting_text {
+            match mouse.kind {
+                MouseEventKind::Drag(MouseButton::Left) => {
+                    self.move_editor_pointer(point, screen, true);
+                    return;
+                }
+                MouseEventKind::Up(MouseButton::Left) => {
+                    self.selecting_text = false;
+                    if previous != Some(point) {
+                        self.move_editor_pointer(point, screen, true);
+                    }
+                    return;
+                }
+                _ => {}
+            }
+        }
+        if self.panel_wheel(mouse.kind, point, screen) {
+            self.scroll_drag = None;
+            return;
+        }
+        if !self.handle_scroll(mouse.kind, mouse.modifiers, point, screen)
+            && mouse.kind == MouseEventKind::Down(MouseButton::Left)
+        {
+            self.click(point, screen, mouse.modifiers.contains(KeyModifiers::SHIFT));
+        }
+    }
+
+    fn panel_wheel(&mut self, kind: MouseEventKind, point: Position, screen: &Screen) -> bool {
+        let delta = match kind {
+            MouseEventKind::ScrollUp => -3,
+            MouseEventKind::ScrollDown => 3,
+            _ => return false,
+        };
+        match &mut self.overlay {
+            Overlay::Menu { menu, selected } => {
+                *selected = selected
+                    .saturating_add_signed(delta)
+                    .min(menu.items().len() - 1);
+                true
+            }
+            Overlay::Git(dialog) => {
+                match dialog.as_mut() {
+                    GitDialog::Output { text, top, .. } => {
+                        *top = top.saturating_add_signed(delta).min(
+                            text.lines()
+                                .count()
+                                .saturating_sub(usize::from(screen.git_list.height)),
+                        );
+                    }
+                    GitDialog::Choices {
+                        items, selected, ..
+                    } => {
+                        *selected = selected.saturating_add_signed(delta).min(items.len() - 1);
+                    }
+                    _ => {}
+                }
+                true
+            }
+            Overlay::None if screen.git_panel.contains(point) => {
+                self.git.scroll(delta, screen.git_list.height);
+                true
+            }
+            Overlay::None if screen.terminal_panel.contains(point) => {
+                if screen.console_list.contains(point) {
+                    self.consoles.scroll_list(delta, screen.console_list.height);
+                } else if let Some(grid) = screen.console_at(point)
+                    && let Some(session) = self.consoles.sessions.get_mut(grid.index)
+                {
+                    session.console.scroll(-delta);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Extends a held selection when the pointer remains beyond the text area.
+    ///
+    /// A step scrolls at most one visual row and one display column.
+    pub(crate) fn scroll_text_selection(&mut self, screen: &Screen) -> bool {
+        let Some(point) = self.selection_edge(screen) else {
+            return false;
+        };
+        self.move_editor_pointer(point, screen, true);
+        true
+    }
+
+    /// Returns the pointer outside the text area when a selection drag is active.
+    pub(crate) fn selection_edge(&self, screen: &Screen) -> Option<Position> {
+        let area = screen.editor_text;
+        self.pointer
+            .filter(|&point| self.selecting_text && !area.is_empty() && !area.contains(point))
+    }
+
+    fn move_editor_pointer(&mut self, point: Position, screen: &Screen, extend: bool) {
+        self.move_editor_pointer_in(point, screen.editor_text, self.editor_side, extend);
+    }
+
+    fn move_editor_pointer_in(
+        &mut self,
+        point: Position,
+        area: ratatui::layout::Rect,
+        side: EditorSide,
+        extend: bool,
+    ) {
+        let Some(index) = self.editor_tab_index(side) else {
+            return;
+        };
+        let slot = self.editor_view_slot(side);
+        let Some(tab) = self.tabs.get_mut(index).filter(|_| !area.is_empty()) else {
+            return;
+        };
+        let view = &mut tab.views[slot];
+        let visual = view
+            .viewport
+            .row(pointer_index(view.top, point.y, area.y, area.height));
+        let column = pointer_index(view.left, point.x, area.x, area.width);
+        tab.document
+            .buffer
+            .move_to(visual.line, visual.column(column), extend);
+        view.reveal_cursor = true;
+    }
+
+    fn click(&mut self, point: Position, screen: &Screen, extend: bool) {
+        if matches!(self.overlay, Overlay::None | Overlay::Menu { .. })
+            && let Some((menu, _)) = screen
+                .menu_buttons
+                .iter()
+                .find(|(_, area)| area.contains(point))
+        {
+            self.toggle_menu(*menu);
+            return;
+        }
+        match &mut self.overlay {
+            Overlay::Menu { .. } => {
+                if let Some((item, _)) = screen
+                    .menu_rows
+                    .iter()
+                    .find(|(_, area)| area.contains(point))
+                {
+                    self.choose_menu_item(*item);
+                } else {
+                    self.overlay = Overlay::None;
+                }
+                return;
+            }
+            Overlay::General(general) => {
+                if screen.accept.contains(point) {
+                    let preferences = general.preferences;
+                    self.apply_preferences(preferences);
+                } else if screen.cancel.contains(point) {
+                    self.overlay = Overlay::None;
+                } else if let Some(target) = screen
+                    .general_fields
+                    .iter()
+                    .find(|target| target.area.contains(point))
+                {
+                    general.field = target.field;
+                    if target.previous.contains(point) {
+                        general.step(false);
+                    } else if target.next.contains(point) {
+                        general.step(true);
+                    }
+                }
+                return;
+            }
+            Overlay::Editing { wrap_lines } => {
+                if screen.accept.contains(point) {
+                    let wrap_lines = *wrap_lines;
+                    self.apply_editing(wrap_lines);
+                } else if screen.cancel.contains(point) {
+                    self.overlay = Overlay::None;
+                } else if screen.wrap_toggle.contains(point) {
+                    *wrap_lines = !*wrap_lines;
+                }
+                return;
+            }
+            Overlay::Shortcuts { .. } => {
+                if screen.cancel.contains(point) {
+                    self.overlay = Overlay::None;
+                }
+                return;
+            }
+            Overlay::OpenPath {
+                input,
+                left,
+                browse_requested,
+                ..
+            } => {
+                if screen.accept.contains(point) {
+                    self.submit_path();
+                } else if screen.browse.contains(point) {
+                    *browse_requested = true;
+                } else if screen.cancel.contains(point) {
+                    self.overlay = Overlay::None;
+                } else if screen.path_input.contains(point) {
+                    input.move_to(
+                        0,
+                        *left + usize::from(point.x - screen.path_input.x),
+                        extend,
+                    );
+                }
+                return;
+            }
+            Overlay::ConfirmDiscard(action) => {
+                if screen.accept.contains(point) {
+                    let action = *action;
+                    self.discard(action);
+                } else if screen.cancel.contains(point) {
+                    self.cancel_overlay();
+                }
+                return;
+            }
+            Overlay::Git(dialog) => {
+                if screen.cancel.contains(point) {
+                    self.overlay = Overlay::None;
+                } else if screen.accept.contains(point) {
+                    self.submit_git_dialog();
+                } else if let GitDialog::Choices { selected, .. } = dialog.as_mut()
+                    && let Some(&(index, _)) = screen
+                        .git_choices
+                        .iter()
+                        .find(|(_, area)| area.contains(point))
+                {
+                    *selected = index;
+                    self.submit_git_dialog();
+                } else if let GitDialog::Branch { input, left } = dialog.as_mut()
+                    && screen.git_input.contains(point)
+                {
+                    input.move_to(0, *left + usize::from(point.x - screen.git_input.x), extend);
+                }
+                return;
+            }
+            Overlay::None => {}
+        }
+
+        if screen.terminal_panel.contains(point) {
+            if let Some(&(action, _)) = screen
+                .console_buttons
+                .iter()
+                .find(|(_, area)| area.contains(point))
+            {
+                self.console_action(action);
+            } else if let Some(grid) = screen.console_at(point) {
+                self.console_action(ConsoleAction::Select(grid.index));
+            }
+        } else if screen.git_panel.contains(point) {
+            self.focus = Focus::Git;
+            self.git.editing_message = screen.git_input.contains(point);
+            if self.git.editing_message {
+                self.git.message.move_to(
+                    0,
+                    self.git.message_left + usize::from(point.x - screen.git_input.x),
+                    extend,
+                );
+            } else if let Some(&(action, _)) = screen
+                .git_buttons
+                .iter()
+                .find(|(_, area)| area.contains(point))
+            {
+                self.git_action(action);
+            }
+        } else if screen.comparison_close.contains(point) {
+            self.git.close_comparison();
+            self.focus = Focus::Editor;
+        } else if screen.editor_split_button.contains(point) {
+            self.toggle_editor_split();
+        } else if screen.markdown_preview_button.contains(point) {
+            self.command(Command::MarkdownPreview);
+        } else if screen.markdown_side_button.contains(point) {
+            self.command(Command::MarkdownPreviewToSide);
+        } else if let Some(tab) = screen.tab_at(point) {
+            if tab.close.contains(point) {
+                self.request_discard(DiscardAction::CloseTab(tab.index));
+            } else {
+                self.activate(tab.index);
+            }
+        } else if screen.explorer.contains(point) {
+            self.focus = Focus::Explorer;
+            if screen.explorer_rows.contains(point)
+                && let Some(explorer) = &mut self.explorer
+            {
+                let index = explorer.top + usize::from(point.y - screen.explorer_rows.y);
+                if index < explorer.rows.len() {
+                    explorer.select(index);
+                    self.open_selected();
+                }
+            }
+        } else if screen.editor.contains(point) {
+            self.focus = Focus::Editor;
+            if self.git.comparison.is_some() {
+                return;
+            }
+            if let Some(view) = screen.editor_view_at(point) {
+                let side = view.side;
+                let text = view.text;
+                self.focus_editor_side(side);
+                if self.editor_is_preview(side) {
+                    return;
+                }
+                if text.contains(point) && self.active_tab_index().is_some() {
+                    self.move_editor_pointer_in(point, text, side, extend);
+                    self.selecting_text = true;
+                } else if !extend && let Some(tab) = self.active_tab_mut() {
+                    tab.document.buffer.clear_selection();
+                }
+            }
+        }
+    }
+}
+
+fn pointer_index(origin: usize, point: u16, start: u16, extent: u16) -> usize {
+    if point < start {
+        origin.saturating_sub(1)
+    } else {
+        origin + usize::from((point - start).min(extent))
+    }
+}

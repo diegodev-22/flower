@@ -141,5 +141,5 @@ fn byte_at(position: &Value, source: &str, lines: &[usize]) -> Option<usize> {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/lsp_completion.rs"]
+#[path = "../../tests/unit/lsp/completion.rs"]
 mod tests;

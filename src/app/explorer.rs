@@ -3,15 +3,20 @@
 //! The visible rows are a snapshot of the filesystem. Refreshing the snapshot
 //! keeps the expanded paths and restores the selection by path when possible.
 
+mod project_languages;
+
 use std::{
     collections::HashSet,
     fs, io,
     path::{Path, PathBuf},
 };
 
-use crate::editor::{SAVE_PREFIX, SAVE_SUFFIX, text::display_width_from};
+use crate::{
+    editor::{SAVE_PREFIX, SAVE_SUFFIX, text::display_width_from},
+    i18n::Message,
+};
 
-use super::{file_name, project};
+use super::{App, file_name};
 
 pub(crate) const OPEN_FOLDER_ICON: &str = "🗁 ";
 const CLOSED_FOLDER_ICON: &str = "🗀 ";
@@ -70,6 +75,17 @@ pub(crate) struct Explorer {
 impl Explorer {
     /// Creates the tree and verifies that the root can be listed.
     pub(super) fn open(root: PathBuf) -> io::Result<Self> {
+        Self::open_expanded(root, HashSet::new())
+    }
+
+    /// Reopens the tree with its previously visible expanded directories.
+    ///
+    /// Only directories reached by the normal tree traversal are expanded.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the root cannot be listed.
+    pub(super) fn open_expanded(root: PathBuf, expanded: HashSet<PathBuf>) -> io::Result<Self> {
         let mut explorer = Self {
             root,
             selected: 0,
@@ -79,16 +95,21 @@ impl Explorer {
             reveal_selection: true,
             rows: Vec::new(),
             languages: Vec::new(),
-            expanded: HashSet::new(),
+            expanded,
         };
         explorer.refresh()?;
         Ok(explorer)
     }
 
+    /// Returns the directories currently expanded in the tree.
+    pub(super) fn expanded_paths(&self) -> impl Iterator<Item = &Path> {
+        self.expanded.iter().map(PathBuf::as_path)
+    }
+
     /// Rebuilds the visible tree without following symlinks or junctions.
     pub(super) fn refresh(&mut self) -> io::Result<()> {
         let mut pending = children(&self.root, 0, &self.expanded)?;
-        self.languages = project::languages(
+        self.languages = project_languages::languages(
             pending
                 .iter()
                 .filter(|entry| !entry.directory)
@@ -167,6 +188,31 @@ impl Explorer {
             .position(|row| Some(row.path.as_path()) == parent)
         {
             self.select(index);
+        }
+    }
+}
+
+impl App {
+    /// Toggles the selected folder or opens the selected file in the editor.
+    pub(super) fn open_selected(&mut self) {
+        let Some(explorer) = &mut self.explorer else {
+            return;
+        };
+        let Some(entry) = explorer.selected_entry() else {
+            return;
+        };
+        if entry.directory {
+            if let Err(error) = explorer.set_expanded(!entry.expanded) {
+                self.set_status(Some(Message::error("status-folder-error", error)));
+            }
+        } else {
+            let result = entry
+                .path
+                .canonicalize()
+                .and_then(|path| self.open_file(path));
+            if let Err(error) = result {
+                self.set_status(Some(Message::error("status-file-error", error)));
+            }
         }
     }
 }

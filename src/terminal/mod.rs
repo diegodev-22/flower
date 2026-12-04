@@ -76,6 +76,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
         redraw |= app.poll_completion();
         if now >= next_refresh {
             app.refresh();
+            app.checkpoint_workspace();
             next_refresh = Instant::now() + REFRESH_INTERVAL;
             redraw = true;
         }
@@ -86,6 +87,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
         let edits_ready = now >= edit_idle_until;
         redraw |= app.expire_status(now);
         redraw |= app.update_syntax(edits_ready, terminal_height);
+        redraw |= app.update_line_markers(now, edits_ready);
         if redraw {
             #[cfg(windows)]
             tab_title.update(
@@ -112,8 +114,11 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
             selection_scroll,
             app.completion_deadline(),
             app.status_deadline(),
-            (!app.consoles.sessions.is_empty() || app.git.needs_poll() || app.completion_busy())
-                .then(|| now + PANEL_POLL_INTERVAL),
+            (!app.consoles.sessions.is_empty()
+                || app.git.needs_poll()
+                || app.completion_busy()
+                || app.line_markers_busy())
+            .then(|| now + PANEL_POLL_INTERVAL),
         ]
         .into_iter()
         .flatten()

@@ -34,14 +34,16 @@ cargo run --locked -- .
 cargo run --locked -- src/main.rs
 ```
 
-When started without a path, Noria reopens the last project folder from local
-user state. After upgrading from a version that did not remember projects,
-open the folder once with **File > Open Folder**. Noria saves its path as soon
-as the folder opens, even if you later close the terminal directly.
+When started without a path, Noria reopens the last project with its editor
+tabs, expanded folders, split views, and open panels. It saves the layout
+periodically and when you quit. Files are reopened from disk; a restored
+integrated terminal panel starts a fresh shell. If there is no remembered
+project, Noria can reopen standalone editor tabs instead.
 
-An explicit path takes priority. Opening an individual file at startup leaves
-the remembered project unchanged. If the last folder is unavailable, you can
-open another from the File menu.
+If another Noria instance is running, a new instance starts empty and leaves
+the remembered session alone. You can still pass an explicit folder or file.
+Opening an individual file at startup leaves the remembered project unchanged.
+If a saved project is unavailable, open another from the File menu.
 
 ## Editor controls
 
@@ -202,6 +204,12 @@ both; hover over it to see `↕`. `Ctrl+Shift+V` pastes into the focused shell,
 while `Ctrl+C` reaches the shell as an interrupt.
 
 ## Git and GitHub
+
+Beside editor line numbers and in the vertical scrollbar, solid green bars
+mark added lines and solid yellow bars mark modified lines. Yellow takes
+priority if both kinds map to one scrollbar cell. Marks compare the open text
+to the last Git commit, including staged and unsaved changes. New Git files
+show green bars.
 
 The explorer shows modified files in amber (`M`), new files in green (`U`
 for untracked and `A` for staged additions), and conflicts in red (`!`).

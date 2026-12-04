@@ -9,6 +9,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Mark added lines in green and modified lines in yellow with solid bars
+  beside the line numbers and in the vertical scrollbar. Marks compare to the
+  last Git commit and include unsaved edits and new files.
 - Expand commits in the Git history to see their changed files. Open a file
   for a synchronized split comparison with syntax highlighting, red removals,
   and green additions.
@@ -56,7 +59,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - A Settings menu with a scrollable keyboard shortcut reference and a General
   section for switching the interface between English and Spanish. The language
   preference is remembered across sessions.
-- Automatically reopen the last project folder when starting without a path.
+- Reopen the last project with its editor tabs, expanded folders, split views,
+  and open panels. While another instance is running, starting Noria without a
+  path opens an empty workbench and leaves the remembered session alone.
 - Close individual tabs with the mouse or keyboard, or close all tabs in one
   command. Noria asks before discarding unsaved changes.
 - Choose and save a border color for the explorer and editor in General
@@ -94,6 +99,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Document where to find workbench, editor, and Git code, and group input,
+  rendering, and session modules by responsibility for contributors.
 - Align muted gray indentation guides with the closing braces of nested blocks.
 - Clear all editor tabs when switching projects, after confirming if any have
   unsaved changes.

@@ -48,5 +48,5 @@ pub(super) fn write_message(output: &mut impl Write, message: &Value) -> io::Res
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/lsp_protocol.rs"]
+#[path = "../../tests/unit/lsp/protocol.rs"]
 mod tests;

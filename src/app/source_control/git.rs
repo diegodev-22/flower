@@ -4,6 +4,7 @@
 //! spaces and newlines. Paths used as arguments are literal and kept in the
 //! platform's native encoding wherever Git supports it.
 
+mod line_baseline;
 mod revisions;
 
 use std::{
@@ -13,6 +14,7 @@ use std::{
     process::{Command, Stdio},
 };
 
+pub(in crate::app) use line_baseline::{LineBaseline, read_line_baseline};
 pub(crate) use revisions::{CommitComparison, CommitFile, DiffLine};
 use revisions::{compare, read_commit_files};
 
@@ -535,5 +537,5 @@ fn path_string(bytes: &[u8]) -> OsString {
 }
 
 #[cfg(test)]
-#[path = "../../../tests/unit/app/git.rs"]
+#[path = "../../../tests/unit/app/source_control/git.rs"]
 mod tests;
