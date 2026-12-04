@@ -21,8 +21,8 @@ use crate::{
 };
 
 use super::{
-    ACCENT, Axis, BAR, EditorViewTarget, INK, MUTED, Screen, TERMINAL_STYLE, TEXT, border_color,
-    label, pane, pane_scrollbar, row, style, text::TextLine, workbench_border,
+    ACCENT, Axis, BAR, EditorViewTarget, INK, MUTED, Screen, TERMINAL_STYLE, TEXT, label, pane,
+    pane_scrollbar, row, style, text::TextLine, workbench_border,
 };
 pub(crate) use markdown::MarkdownPreview;
 
@@ -203,7 +203,6 @@ fn draw_editor_view(
     let show_scrollbars = app.show_editor_scrollbars(side, area);
     let show_cursor = focused;
     let language = app.language();
-    let marker_color = border_color(app.settings.preferences.border_color);
     if let Some((preview, buffer)) = app.markdown_preview(side) {
         preview.draw(frame, buffer, &mut target, language, focused);
         screen.editor_views.push(target);
@@ -260,14 +259,7 @@ fn draw_editor_view(
         if show_scrollbars && last > 0 && height >= 2 {
             target.scroll = pane_scrollbar(frame, track, Axis::Vertical, view.top, last);
         }
-        line_markers::draw_track(
-            frame,
-            track,
-            target.scroll.thumb,
-            &view.viewport,
-            changes,
-            marker_color,
-        );
+        line_markers::draw_track(frame, track, target.scroll.thumb, &view.viewport, changes);
     }
     if show_scrollbars && has_horizontal {
         target.horizontal = pane_scrollbar(
@@ -314,7 +306,6 @@ fn draw_editor_view(
                 Position::new(text_area.x - 1, area.y),
                 visual.line,
                 changes,
-                marker_color,
             );
         }
         let indent = visual.indent as u16;

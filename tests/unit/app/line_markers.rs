@@ -8,14 +8,22 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crossterm::event::{Event, KeyCode, KeyModifiers};
-use ratatui::{Terminal, backend::TestBackend, style::Color};
+use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEventKind};
+use ratatui::{
+    Terminal,
+    backend::TestBackend,
+    layout::Position,
+    style::{Color, Modifier},
+};
 
-use super::{App, key, render};
+use super::{App, key, mouse, render};
 use crate::settings::BorderColor;
 
+const GREEN: Color = Color::Rgb(115, 201, 145);
+const YELLOW: Color = Color::Rgb(246, 214, 113);
+
 #[test]
-fn marks_only_changed_lines_with_the_selected_theme_and_clears_after_commit() -> io::Result<()> {
+fn marks_only_changed_lines_by_kind_and_clears_after_commit() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
     let root = folder.path();
     let path = root.join("code.txt");
@@ -44,13 +52,12 @@ fn marks_only_changed_lines_with_the_selected_theme_and_clears_after_commit() ->
     let x = screen.editor_text.right();
     let y = screen.editor_text.y;
     let buffer = terminal.backend().buffer();
-    let purple = Color::Rgb(190, 149, 249);
     let gutter = screen.editor_text.x - 1;
     for column in [gutter, x] {
-        assert_eq!(buffer[(column, y + 1)].symbol(), "╏");
-        assert_eq!(buffer[(column, y + 1)].fg, purple);
+        assert_eq!(buffer[(column, y + 1)].symbol(), "┃");
+        assert_eq!(buffer[(column, y + 1)].fg, YELLOW);
         assert_eq!(buffer[(column, y + 3)].symbol(), "┃");
-        assert_eq!(buffer[(column, y + 3)].fg, purple);
+        assert_eq!(buffer[(column, y + 3)].fg, GREEN);
         for row in [0, 2, 4, 5] {
             assert_eq!(buffer[(column, y + row)].symbol(), " ");
         }
@@ -69,6 +76,38 @@ fn marks_only_changed_lines_with_the_selected_theme_and_clears_after_commit() ->
         assert_eq!(terminal.backend().buffer()[(x, y + row)].symbol(), " ");
         assert_eq!(terminal.backend().buffer()[(gutter, y + row)].symbol(), " ");
     }
+    Ok(())
+}
+
+#[test]
+fn keeps_a_solid_yellow_track_mark_when_changes_share_the_scroll_thumb_cell() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let root = folder.path();
+    let path = root.join("code.txt");
+    let tail = "unchanged\n".repeat(140);
+    initialize(root)?;
+    fs::write(&path, format!("original\n{tail}"))?;
+    git(root, &["add", "code.txt"])?;
+    git(root, &["commit", "-m", "Initial file"])?;
+    fs::write(&path, format!("modified\ninserted\n{tail}"))?;
+
+    let mut app = App::new(root.to_path_buf());
+    app.open_startup_path(&path);
+    wait_for_marks(&mut app, Instant::now());
+    let mut terminal = Terminal::new(TestBackend::new(100, 20)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    let text = screen.editor_text;
+    let point = Position::new(text.right(), text.y);
+    mouse(&mut app, &screen, MouseEventKind::Moved, point);
+    let screen = render(&mut terminal, &mut app);
+    assert!(screen.editor_scroll.thumb.contains(point));
+    let buffer = terminal.backend().buffer();
+    let track = &buffer[point];
+    assert_eq!(track.symbol(), "┃");
+    assert_eq!(track.fg, YELLOW);
+    assert!(!track.modifier.contains(Modifier::REVERSED));
+    assert_eq!(buffer[(text.x - 1, text.y)].fg, YELLOW);
+    assert_eq!(buffer[(text.x - 1, text.y + 1)].fg, GREEN);
     Ok(())
 }
 

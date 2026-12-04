@@ -3,7 +3,7 @@
 use ratatui::{
     Frame,
     layout::{Position, Rect},
-    style::{Color, Modifier},
+    style::Color,
 };
 
 use crate::editor::{
@@ -11,7 +11,11 @@ use crate::editor::{
     viewport::Viewport,
 };
 
-use crate::ui::TERMINAL_STYLE;
+use crate::ui::{SCROLL_TRACK, TERMINAL_STYLE};
+
+const MARK: &str = "┃";
+const ADDED: Color = Color::Rgb(115, 201, 145);
+const MODIFIED: Color = Color::Rgb(246, 214, 113);
 
 /// Marks a visible source row in the last cell of the line-number gutter.
 pub(super) fn draw_gutter(
@@ -19,29 +23,27 @@ pub(super) fn draw_gutter(
     cell: Position,
     line: usize,
     changes: &[LineChange],
-    color: Color,
 ) {
     if let Some(change) = changes_from(changes, line)
         .first()
         .filter(|change| change.lines.contains(&line))
     {
         frame.buffer_mut()[(cell.x, cell.y)]
-            .set_symbol(symbol(&change.kind))
-            .set_style(TERMINAL_STYLE.fg(color));
+            .set_symbol(MARK)
+            .set_style(TERMINAL_STYLE.fg(color(&change.kind)));
     }
 }
 
 /// Marks the document rows represented by each track cell without moving the thumb.
 ///
 /// Short documents align with the visible text, while long ones compress to
-/// the track height. If both kinds map to the same cell, use a combined mark.
+/// the track height. If both kinds map to the same cell, show the modification.
 pub(super) fn draw_track(
     frame: &mut Frame<'_>,
     track: Rect,
     thumb: Rect,
     viewport: &Viewport,
     changes: &[LineChange],
-    color: Color,
 ) {
     if changes.is_empty() {
         return;
@@ -57,34 +59,21 @@ pub(super) fn draw_track(
         let end = document_row(offset + 1).min(viewport.row_count);
         let first_line = viewport.row(start).line;
         let last_line = viewport.row(end - 1).line;
-        let mut added = false;
-        let mut modified = false;
-        for change in changes_from(changes, first_line) {
-            if change.lines.start > last_line {
-                break;
-            }
-            match change.kind {
-                ChangeKind::Added => added = true,
-                ChangeKind::Modified => modified = true,
-            }
-            if added && modified {
-                break;
-            }
-        }
-        let symbol = match (added, modified) {
-            (true, true) => "╋",
-            (true, false) => symbol(&ChangeKind::Added),
-            (false, true) => symbol(&ChangeKind::Modified),
-            (false, false) => continue,
+        let Some(change) = changes_from(changes, first_line)
+            .iter()
+            .take_while(|change| change.lines.start <= last_line)
+            .max_by_key(|change| matches!(change.kind, ChangeKind::Modified))
+        else {
+            continue;
         };
         let y = track.y + offset as u16;
-        let mut style = TERMINAL_STYLE.fg(color);
+        let mut style = TERMINAL_STYLE.fg(color(&change.kind));
         if thumb.contains((track.x, y).into()) {
-            // Keep the thumb recognizable when a change occupies its cell.
-            style = style.add_modifier(Modifier::REVERSED);
+            // A neutral background keeps the thumb visible without inverting the mark.
+            style = style.bg(SCROLL_TRACK);
         }
         frame.buffer_mut()[(track.x, y)]
-            .set_symbol(symbol)
+            .set_symbol(MARK)
             .set_style(style);
     }
 }
@@ -93,9 +82,9 @@ fn changes_from(changes: &[LineChange], line: usize) -> &[LineChange] {
     &changes[changes.partition_point(|change| change.lines.end <= line)..]
 }
 
-fn symbol(kind: &ChangeKind) -> &'static str {
+fn color(kind: &ChangeKind) -> Color {
     match kind {
-        ChangeKind::Added => "┃",
-        ChangeKind::Modified => "╏",
+        ChangeKind::Added => ADDED,
+        ChangeKind::Modified => MODIFIED,
     }
 }

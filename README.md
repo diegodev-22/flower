@@ -205,11 +205,11 @@ while `Ctrl+C` reaches the shell as an interrupt.
 
 ## Git and GitHub
 
-Beside editor line numbers and in the vertical scrollbar, `┃` marks added
-lines and `╏` marks modified lines. A scrollbar mark of `╋` means both kinds
-share one cell. Marks use the configured border color and compare the open
-text to the last Git commit, including staged and unsaved changes. New Git
-files show added-line marks.
+Beside editor line numbers and in the vertical scrollbar, solid green bars
+mark added lines and solid yellow bars mark modified lines. Yellow takes
+priority if both kinds map to one scrollbar cell. Marks compare the open text
+to the last Git commit, including staged and unsaved changes. New Git files
+show green bars.
 
 The explorer shows modified files in amber (`M`), new files in green (`U`
 for untracked and `A` for staged additions), and conflicts in red (`!`).
