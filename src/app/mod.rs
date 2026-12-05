@@ -45,7 +45,8 @@ pub(crate) use general::{Editing, General, GeneralField};
 pub(crate) use menu::{Menu, MenuItem, ShortcutRow, shortcut_count, shortcuts};
 pub(crate) use source_control::{
     CommitComparison, CommitFile, DiffLine, GITHUB_CLI_INSTALL, GitAction, GitDecoration,
-    GitDialog, GithubSetupAction, HistoryRow, Repository, github_login_command,
+    GitDialog, GithubSetupAction, HISTORY_GRAPH_COLUMNS, HistoryRow, Repository, SourceControl,
+    github_login_command,
 };
 
 const STATUS_DURATION: Duration = Duration::from_secs(5);
@@ -176,7 +177,7 @@ pub(crate) struct App {
     pub(crate) explorer_width: Option<u16>,
     pub(crate) explorer_collapsed: bool,
     pub(crate) consoles: Consoles,
-    pub(crate) git: source_control::SourceControl,
+    pub(crate) git: SourceControl,
     syntax_worker: SyntaxWorker,
     marker_job: Option<line_markers::MarkerJob>,
     scroll_drag: Option<scroll::ScrollDrag>,

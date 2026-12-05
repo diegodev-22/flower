@@ -10,6 +10,11 @@ history, and manage branches. It also provides fetch, pull, push, publish, and
 sync actions. Pull and sync use fast-forward updates only; sync pushes after a
 successful pull.
 
+The Git history includes all commits available locally from the current
+checkout, local branches, fetched remote branches, and tags. Use **Fetch** to
+update remote-tracking branches. A shallow clone can only show the commits it
+has downloaded.
+
 The Git history can show changed files for a commit. Open a file to compare it
 with the current version in side-by-side editor views.
 

@@ -14,8 +14,9 @@ use ratatui::{
 
 use crate::{
     app::{
-        App, Focus, GITHUB_CLI_INSTALL, GitAction, GitDialog, GithubSetupAction, HistoryRow,
-        Overlay, Repository, github_login_command,
+        App, Focus, GITHUB_CLI_INSTALL, GitAction, GitDialog, GithubSetupAction,
+        HISTORY_GRAPH_COLUMNS, HistoryRow, Overlay, Repository, SourceControl,
+        github_login_command,
     },
     editor::text::{clip_line, display_width},
     i18n::{Language, Message},
@@ -124,14 +125,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         let track = Rect::new(screen.git_list.right(), screen.git_list.y, 1, height);
         screen.git_scroll = pane_scrollbar(frame, track, Axis::Vertical, git.top, last);
     }
-    draw_entries(
-        frame,
-        repo,
-        language,
-        git.top,
-        |hash| git.commit_files(hash),
-        screen,
-    );
+    draw_entries(frame, repo, language, git, screen);
 }
 
 fn draw_controls(frame: &mut Frame<'_>, area: Rect, expanded: bool, screen: &mut Screen) {
@@ -191,48 +185,38 @@ fn draw_branch(
         .push((GitAction::SwitchBranch, branch_area));
 }
 
-fn draw_entries<'a>(
+fn draw_entries(
     frame: &mut Frame<'_>,
     repo: &Repository,
     language: Language,
-    top: usize,
-    commit_files: impl Fn(&str) -> Option<&'a [crate::app::CommitFile]>,
+    git: &SourceControl,
     screen: &mut Screen,
 ) {
     let list = screen.git_list;
     let history = repo.history_row();
-    let graph_limit = (list.width / 4).clamp(1, 5);
+    let graph_limit = (list.width / 4).clamp(1, HISTORY_GRAPH_COLUMNS);
     // The gutter ends on a lane column, leaving room for complete corners.
     let graph_limit = graph_limit - (graph_limit + 1) % 2;
-    let graph_width = repo
-        .history
-        .iter()
-        .map(|row| {
-            let base = row.graph.len() + usize::from(row.graph.ends_with(['/', '\\']));
-            row.join
-                .into_iter()
-                .chain(row.fork)
-                .fold(base, |width, column| width.max(column + 1))
-        })
-        .max()
-        .unwrap_or_default()
-        .min(usize::from(graph_limit)) as u16;
-    let history_lane_colors = history_lane_colors(&repo.history);
+    let graph_width = repo.history.graph_width.min(graph_limit);
+    let top = git.top;
+    let (start, skip) = git.history_start(top.saturating_sub(history + 1));
     let mut history_rows = repo
         .history
+        .rows
         .iter()
         .enumerate()
+        .skip(start)
         .flat_map(|(index, row)| {
             let children = row
                 .commit
                 .as_ref()
-                .and_then(|commit| commit_files(&commit.hash));
+                .and_then(|commit| git.commit_files(&commit.hash));
             std::iter::once((index, None)).chain(
                 (0..children.map_or(0, |files| files.len().max(1)))
                     .map(move |file| (index, Some(file))),
             )
         })
-        .skip(top.saturating_sub(history + 1));
+        .skip(skip);
     for line in 0..list.height {
         let index = top + usize::from(line);
         let area = row(list, line);
@@ -291,13 +275,13 @@ fn draw_entries<'a>(
             ]);
         } else {
             if let Some((history_index, child)) = history_rows.next() {
-                let row = &repo.history[history_index];
+                let row = &repo.history.rows[history_index];
                 let text_area = area.inner(Margin::new(1, 0));
                 if let Some(file_index) = child {
                     let Some(files) = row
                         .commit
                         .as_ref()
-                        .and_then(|commit| commit_files(&commit.hash))
+                        .and_then(|commit| git.commit_files(&commit.hash))
                     else {
                         continue;
                     };
@@ -316,10 +300,7 @@ fn draw_entries<'a>(
                     }
                     continue;
                 }
-                let lane_colors = history_lane_colors
-                    .get(history_index)
-                    .map_or(&[][..], Vec::as_slice);
-                let title_area = draw_graph(frame, text_area, row, graph_width, lane_colors);
+                let title_area = draw_graph(frame, text_area, row, graph_width);
                 if let Some(commit) = &row.commit {
                     draw_commit_summary(frame, title_area, &commit.summary, &commit.author);
                     screen
@@ -358,65 +339,8 @@ fn draw_commit_file(frame: &mut Frame<'_>, area: Rect, file: &crate::app::Commit
     label(frame, target, &name, TERMINAL_STYLE);
 }
 
-/// Gives each fork a new color and carries it along its lane until the join.
-fn history_lane_colors(history: &[HistoryRow]) -> Vec<Vec<usize>> {
-    let mut active_lanes = vec![0];
-    let mut next_color = 1;
-    let mut rows = Vec::with_capacity(history.len());
-
-    for row in history {
-        let graph = row.graph.as_bytes();
-        let max_lane = graph
-            .iter()
-            .enumerate()
-            .map(|(column, &line)| graph_lane(column, line))
-            .chain(row.join.map(|column| column / 2))
-            .chain(row.fork.map(|column| column / 2))
-            .max()
-            .unwrap_or_default();
-        let mut colors = (0..=max_lane)
-            .map(|lane| active_lanes.get(lane).copied().unwrap_or_default())
-            .collect::<Vec<_>>();
-
-        let fork = row.fork.map(|column| {
-            let color = next_color;
-            next_color += 1;
-            (column / 2, color)
-        });
-        if let Some((lane, color)) = fork
-            && row.join.is_none_or(|column| column / 2 != lane)
-        {
-            colors.resize(colors.len().max(lane + 1), 0);
-            colors[lane] = color;
-        }
-        rows.push(colors);
-
-        let join_lane = row.join.map(|column| column / 2);
-        if let Some(lane) = join_lane
-            && lane > 0
-            && lane < active_lanes.len()
-        {
-            active_lanes.remove(lane);
-        }
-        if let Some((mut lane, color)) = fork {
-            if join_lane.is_some_and(|joined| joined < lane) {
-                lane -= 1;
-            }
-            active_lanes.resize(active_lanes.len().max(lane), 0);
-            active_lanes.insert(lane, color);
-        }
-    }
-    rows
-}
-
 /// Renders Git's ASCII graph in a bounded gutter and returns the space for text.
-fn draw_graph(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    row: &HistoryRow,
-    width: u16,
-    lane_colors: &[usize],
-) -> Rect {
+fn draw_graph(frame: &mut Frame<'_>, area: Rect, row: &HistoryRow, width: u16) -> Rect {
     let width = width.min(area.width.saturating_sub(2));
     let visible = usize::from(width);
     let graph = row.graph.as_bytes();
@@ -446,9 +370,7 @@ fn draw_graph(
         };
         frame.buffer_mut()[(area.x + column as u16, area.y)]
             .set_symbol(symbol)
-            .set_style(
-                TERMINAL_STYLE.fg(branch_color(lane_colors.get(lane).copied().unwrap_or(lane))),
-            );
+            .set_style(TERMINAL_STYLE.fg(branch_color(row.lane_colors[lane])));
     }
     let offset = width + u16::from(width != 0);
     Rect::new(area.x + offset, area.y, area.width - offset, area.height)
