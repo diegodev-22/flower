@@ -5,6 +5,8 @@
 //! Parsing and wrapping are cached separately, so resizing the pane can
 //! reflow the preview without reparsing the document.
 
+use std::ops::Range;
+
 use pulldown_cmark::{Alignment, Event, Options, Parser, Tag, TagEnd};
 use ratatui::{
     Frame,
@@ -30,17 +32,89 @@ const CODE: Color = Color::Rgb(167, 223, 161);
 #[derive(Default)]
 pub(crate) struct MarkdownPreview {
     revision: Option<usize>,
-    logical: Vec<Line<'static>>,
+    logical: Vec<(Line<'static>, Range<usize>)>,
     width: Option<u16>,
     rows: Vec<Line<'static>>,
+    offsets: Vec<usize>,
+    last_source: Option<MarkdownAnchor>,
+    restore_pending: bool,
     /// The first wrapped row visible in the pane.
     pub(crate) top: usize,
 }
 
+/// Identifies a shared position even when one pane wraps or reaches its end first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MarkdownAnchor {
+    Start,
+    Byte(usize),
+    End,
+}
+
+impl MarkdownAnchor {
+    pub(crate) fn at(top: usize, last: usize, byte: impl FnOnce() -> usize) -> Self {
+        match top {
+            0 => Self::Start,
+            top if top == last => Self::End,
+            _ => Self::Byte(byte()),
+        }
+    }
+
+    pub(crate) fn resolve(self, last: usize, row_at: impl FnOnce(usize) -> usize) -> usize {
+        match self {
+            Self::Start => 0,
+            Self::Byte(byte) => row_at(byte).min(last),
+            Self::End => last,
+        }
+    }
+}
+
 impl MarkdownPreview {
+    /// Restores a saved preview row and uses it to initialize the linked source.
+    pub(crate) fn restored(top: usize) -> Self {
+        Self {
+            top,
+            restore_pending: top != 0,
+            ..Self::default()
+        }
+    }
+
     /// Marks the cache stale when the file is replaced with a fresh buffer.
     pub(crate) fn invalidate(&mut self) {
         self.revision = None;
+    }
+
+    /// Maps a preview scroll back to the source document.
+    pub(crate) fn anchor(&self, last: usize) -> MarkdownAnchor {
+        MarkdownAnchor::at(self.top, last, || self.offsets[self.top])
+    }
+
+    /// Keeps a preview-driven scroll from being rounded back to a source row.
+    pub(crate) fn acknowledge_source(&mut self, anchor: MarkdownAnchor) {
+        self.last_source = Some(anchor);
+    }
+
+    /// Resolves a saved scroll position at the first usable split size.
+    pub(super) fn restored_anchor(
+        &mut self,
+        buffer: &TextBuffer,
+        area: Rect,
+    ) -> Option<MarkdownAnchor> {
+        if !self.restore_pending
+            || area.width < 7
+            || area.height < 2
+            || buffer.as_str().len() > MAX_PREVIEW_BYTES
+        {
+            return None;
+        }
+        let last = self.prepare_view(buffer, area.width - 2, area.height - 1);
+        Some(self.anchor(last))
+    }
+
+    fn prepare_view(&mut self, buffer: &TextBuffer, width: u16, height: u16) -> usize {
+        self.prepare(buffer, width);
+        let last = self.rows.len().saturating_sub(usize::from(height));
+        self.top = self.top.min(last);
+        last
     }
 
     /// Rebuilds parsed lines on an edit, and wrapped rows on an edit or resize.
@@ -49,13 +123,26 @@ impl MarkdownPreview {
             self.logical = MarkdownLines::parse(buffer.as_str());
             self.revision = Some(buffer.revision());
             self.width = None;
+            self.last_source = None;
         }
         if self.width != Some(width) {
             self.rows.clear();
-            for line in &self.logical {
+            self.offsets.clear();
+            for (line, source) in &self.logical {
+                let start = self.rows.len();
                 wrap_line(line, usize::from(width), &mut self.rows);
+                let count = self.rows.len() - start;
+                let length = source.end.saturating_sub(source.start);
+                for row in 0..count {
+                    let offset =
+                        source.start + (length as u64 * row as u64 / count as u64) as usize;
+                    // Parser ranges can overlap (for example, list markers and their text).
+                    self.offsets
+                        .push(offset.max(self.offsets.last().copied().unwrap_or(0)));
+                }
             }
             self.width = Some(width);
+            self.last_source = None;
         }
     }
 
@@ -67,6 +154,7 @@ impl MarkdownPreview {
         target: &mut EditorViewTarget,
         language: Language,
         focused: bool,
+        source: Option<MarkdownAnchor>,
     ) {
         let area = target.area;
         let title = if focused { HEADING } else { MUTED };
@@ -91,9 +179,21 @@ impl MarkdownPreview {
         }
         // Reserve a margin and a scrollbar column so the text never shifts with overflow.
         let body = Rect::new(area.x + 1, area.y + 1, area.width - 2, area.height - 1);
-        self.prepare(buffer, body.width);
-        let last = self.rows.len().saturating_sub(usize::from(body.height));
-        self.top = self.top.min(last);
+        let last = self.prepare_view(buffer, body.width, body.height);
+        if self.restore_pending && source.is_some() {
+            self.restore_pending = false;
+            self.last_source = source;
+        }
+        if source != self.last_source {
+            if let Some(anchor) = source {
+                self.top = anchor.resolve(last, |byte| {
+                    self.offsets
+                        .partition_point(|&offset| offset <= byte)
+                        .saturating_sub(1)
+                });
+            }
+            self.last_source = source;
+        }
         target.preview_last = Some(last);
         let output = frame.buffer_mut();
         for (offset, line) in self
@@ -114,8 +214,10 @@ impl MarkdownPreview {
 
 #[derive(Default)]
 struct MarkdownLines {
-    lines: Vec<Line<'static>>,
+    lines: Vec<(Line<'static>, Range<usize>)>,
     line: Vec<Span<'static>>,
+    source: Option<Range<usize>>,
+    event: Range<usize>,
     inline: Vec<Style>,
     lists: Vec<Option<u64>>,
     quotes: usize,
@@ -129,7 +231,8 @@ struct MarkdownLines {
 struct MarkdownTable {
     alignments: Vec<Alignment>,
     widths: Vec<usize>,
-    rows: Vec<Vec<Line<'static>>>,
+    rows: Vec<(Vec<Line<'static>>, Range<usize>)>,
+    row_source: Range<usize>,
     row: Vec<Line<'static>>,
 }
 
@@ -139,6 +242,7 @@ impl MarkdownTable {
             widths: vec![0; alignments.len()],
             alignments,
             rows: Vec::new(),
+            row_source: 0..0,
             row: Vec::new(),
         }
     }
@@ -154,7 +258,8 @@ impl MarkdownTable {
 
     fn finish(self, output: &mut MarkdownLines) {
         let divider = TERMINAL_STYLE.fg(MUTED);
-        for row in self.rows {
+        for (row, source) in self.rows {
+            output.event = source;
             output.write("│ ", divider);
             for ((cell, width), alignment) in
                 row.into_iter().zip(&self.widths).zip(&self.alignments)
@@ -177,11 +282,12 @@ impl MarkdownTable {
 }
 
 impl MarkdownLines {
-    fn parse(text: &str) -> Vec<Line<'static>> {
+    fn parse(text: &str) -> Vec<(Line<'static>, Range<usize>)> {
         let options =
             Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
         let mut output = Self::default();
-        for event in Parser::new_ext(text, options) {
+        for (event, source) in Parser::new_ext(text, options).into_offset_iter() {
+            output.event = source;
             match event {
                 Event::Start(tag) => output.start(tag),
                 Event::End(tag) => output.end(tag),
@@ -210,7 +316,7 @@ impl MarkdownLines {
         while output
             .lines
             .last()
-            .is_some_and(|line| line.spans.is_empty())
+            .is_some_and(|(line, _)| line.spans.is_empty())
         {
             output.lines.pop();
         }
@@ -219,7 +325,10 @@ impl MarkdownLines {
 
     fn start(&mut self, tag: Tag<'_>) {
         match tag {
-            Tag::Heading { .. } => self.heading = true,
+            Tag::Heading { .. } => {
+                self.heading = true;
+                self.source = Some(self.event.start..self.event.start);
+            }
             Tag::BlockQuote(_) => self.quotes += 1,
             Tag::CodeBlock(_) => self.code = true,
             Tag::Table(alignments) => {
@@ -235,6 +344,7 @@ impl MarkdownLines {
                 self.lists.push(first);
             }
             Tag::Item => {
+                self.event.end = self.event.start;
                 if let Some(number) = self.lists.last_mut().and_then(Option::as_mut) {
                     let marker = format!("{number}. ");
                     *number = number.saturating_add(1);
@@ -243,7 +353,12 @@ impl MarkdownLines {
                     self.write("• ", TERMINAL_STYLE.fg(MUTED));
                 }
             }
-            Tag::TableHead => self.table_head = true,
+            Tag::TableHead | Tag::TableRow => {
+                self.table_head = matches!(tag, Tag::TableHead);
+                if let Some(table) = &mut self.table {
+                    table.row_source = self.event.clone();
+                }
+            }
             Tag::Strong => self.push_style(Style::new().add_modifier(Modifier::BOLD)),
             Tag::Emphasis => self.push_style(Style::new().add_modifier(Modifier::ITALIC)),
             Tag::Strikethrough => self.push_style(Style::new().add_modifier(Modifier::CROSSED_OUT)),
@@ -284,6 +399,7 @@ impl MarkdownLines {
             TagEnd::TableCell => {
                 if let Some(table) = &mut self.table {
                     table.push_cell(std::mem::take(&mut self.line));
+                    self.source = None;
                 }
             }
             TagEnd::List(_) => {
@@ -295,7 +411,9 @@ impl MarkdownLines {
             TagEnd::TableHead | TagEnd::TableRow => {
                 self.table_head = false;
                 if let Some(table) = &mut self.table {
-                    table.rows.push(std::mem::take(&mut table.row));
+                    table
+                        .rows
+                        .push((std::mem::take(&mut table.row), table.row_source.clone()));
                 }
             }
             TagEnd::Table => {
@@ -326,13 +444,20 @@ impl MarkdownLines {
     }
 
     fn multiline(&mut self, text: &str, style: Style) {
+        let end = self.event.end;
         for line in text.split_inclusive('\n') {
+            self.event.end = if line.ends_with('\n') {
+                (self.event.start + line.len()).min(end)
+            } else {
+                end
+            };
             if let Some(line) = line.strip_suffix('\n') {
                 self.write(line, style);
                 self.line_break();
             } else {
                 self.write(line, style);
             }
+            self.event.start = self.event.end;
         }
     }
 
@@ -340,6 +465,8 @@ impl MarkdownLines {
         if text.is_empty() {
             return;
         }
+        let source = self.source.get_or_insert_with(|| self.event.clone());
+        source.end = source.end.max(self.event.end);
         if self.line.is_empty() && self.table.is_none() {
             let indent = self.lists.len().saturating_sub(1).min(6) * 2 + usize::from(self.code) * 2;
             if self.quotes > 0 || indent > 0 {
@@ -365,15 +492,19 @@ impl MarkdownLines {
     }
 
     fn line_break(&mut self) {
-        self.lines.push(Line::from(std::mem::take(&mut self.line)));
+        let source = self.source.take().unwrap_or_else(|| self.event.clone());
+        self.lines
+            .push((Line::from(std::mem::take(&mut self.line)), source));
     }
 
     fn block_break(&mut self) {
         if !self.line.is_empty() {
             self.line_break();
         }
-        if self.lines.last().is_some_and(|line| !line.spans.is_empty()) {
-            self.lines.push(Line::default());
+        if let Some((line, source)) = self.lines.last()
+            && !line.spans.is_empty()
+        {
+            self.lines.push((Line::default(), source.end..source.end));
         }
     }
 }

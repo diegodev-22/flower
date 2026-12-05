@@ -27,7 +27,7 @@ use super::{
     ACCENT, Axis, BAR, EditorViewTarget, INK, MUTED, Screen, TERMINAL_STYLE, TEXT, label, pane,
     pane_scrollbar, row, style, text::TextLine, workbench_border,
 };
-pub(crate) use markdown::MarkdownPreview;
+pub(crate) use markdown::{MarkdownAnchor, MarkdownPreview};
 
 const INDENT_GUIDE: Color = Color::Rgb(68, 73, 82);
 const ACTIVE_INDENT_GUIDE: Color = Color::Rgb(101, 109, 122);
@@ -137,15 +137,34 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
                 border,
             );
         }
-        draw_editor_view(frame, app, EditorSide::Primary, primary, screen);
-        draw_editor_view(frame, app, EditorSide::Secondary, secondary, screen);
+        // Prepare the source viewport before the linked preview, whichever side it is on.
+        let [(first, first_area), (second, second_area)] =
+            if app.markdown_source(EditorSide::Primary).is_some() {
+                [
+                    (EditorSide::Secondary, secondary),
+                    (EditorSide::Primary, primary),
+                ]
+            } else {
+                [
+                    (EditorSide::Primary, primary),
+                    (EditorSide::Secondary, secondary),
+                ]
+            };
+        let restored = if app.markdown_source(second) == Some(first) {
+            app.markdown_preview(second)
+                .and_then(|(preview, buffer)| preview.restored_anchor(buffer, second_area))
+        } else {
+            None
+        };
+        draw_editor_view(frame, app, first, first_area, restored, screen);
+        draw_editor_view(frame, app, second, second_area, None, screen);
     } else {
         let side = if app.split_active.is_some() {
             app.editor_side
         } else {
             EditorSide::Primary
         };
-        draw_editor_view(frame, app, side, body, screen);
+        draw_editor_view(frame, app, side, body, None, screen);
     }
 
     let active_side = app.editor_side;
@@ -189,6 +208,7 @@ fn draw_editor_view(
     app: &mut App,
     side: EditorSide,
     area: Rect,
+    restored: Option<MarkdownAnchor>,
     screen: &mut Screen,
 ) {
     let mut target = EditorViewTarget {
@@ -222,8 +242,15 @@ fn draw_editor_view(
     let show_scrollbars = app.show_editor_scrollbars(side, area);
     let show_cursor = focused;
     let language = app.language();
+    let source = app.markdown_source(side).and_then(|side| {
+        let view = screen.editor_view(side)?;
+        if view.text.is_empty() {
+            return None;
+        }
+        app.markdown_source_anchor(side, view.text.height)
+    });
     if let Some((preview, buffer)) = app.markdown_preview(side) {
-        preview.draw(frame, buffer, &mut target, language, focused);
+        preview.draw(frame, buffer, &mut target, language, focused, source);
         screen.editor_views.push(target);
         return;
     }
@@ -264,7 +291,11 @@ fn draw_editor_view(
         view.top = view.top.min(last);
     }
     view.left = view.left.min(left_limit);
-    view.prepare_view(buffer, height, width);
+    if let Some(anchor) = restored {
+        view.follow_markdown(anchor, buffer, text_height);
+    } else {
+        view.prepare_view(buffer, height, width);
+    }
     let end = view.top.saturating_add(height).min(view.viewport.row_count);
     // Show a source view only once every visible line has its initial colors.
     if end > view.top && !tab.syntax.covers(view.viewport.row(end - 1).line) {

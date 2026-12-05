@@ -31,7 +31,7 @@ use crate::{
     settings::{BorderColor, ExplorerSide},
 };
 use dialogs::{buttons, dialog, popup, popup_content, settings_dialog};
-pub(crate) use editor::{MIN_SPLIT_EDITOR_WIDTH, MarkdownPreview};
+pub(crate) use editor::{MIN_SPLIT_EDITOR_WIDTH, MarkdownAnchor, MarkdownPreview};
 use screen::{ConsoleGridTarget, EditingTarget, EditorViewTarget, GeneralTarget, TabTarget};
 pub(crate) use screen::{Panel, Screen};
 pub(crate) use scrollbar::{Axis, ScrollTarget};

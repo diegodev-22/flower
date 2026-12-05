@@ -158,11 +158,9 @@ impl App {
         self.previews = [EditorSide::Primary, EditorSide::Secondary].map(|side| {
             let top = preview_rows[side.slot()]?;
             let index = self.editor_tab_index(side)?;
-            self.tabs[index].is_markdown().then(|| {
-                let mut preview = MarkdownPreview::default();
-                preview.top = top;
-                preview
-            })
+            self.tabs[index]
+                .is_markdown()
+                .then(|| MarkdownPreview::restored(top))
         });
         self.git.visible = session.git.visible;
         self.git.height = session.git.height;

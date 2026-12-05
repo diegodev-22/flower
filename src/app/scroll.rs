@@ -414,9 +414,9 @@ impl App {
                 let Some(tab_index) = self.editor_tab_index(side) else {
                     return;
                 };
-                if let Some((preview, _)) = self.markdown_preview(side) {
-                    if let (Axis::Vertical, Some(last)) = (axis, target.preview_last) {
-                        preview.top = position(preview.top).min(last);
+                if self.editor_is_preview(side) {
+                    if axis == Axis::Vertical {
+                        self.scroll_markdown(side, screen, position);
                     }
                     return;
                 }

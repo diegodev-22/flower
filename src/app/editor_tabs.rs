@@ -15,7 +15,7 @@ use crate::{
         DiskChange, Document, syntax::worker::SyntaxDocument, text::TextBuffer, viewport::Viewport,
     },
     i18n::Message,
-    ui::MarkdownPreview,
+    ui::{MarkdownAnchor, MarkdownPreview, Screen},
 };
 
 use super::{App, Focus, file_name, line_markers, reveal};
@@ -94,6 +94,26 @@ impl Default for EditorView {
 }
 
 impl EditorView {
+    fn markdown_anchor(&self, buffer: &TextBuffer, height: u16) -> MarkdownAnchor {
+        let last = self.viewport.row_count.saturating_sub(usize::from(height));
+        MarkdownAnchor::at(self.top, last, || self.viewport.row_byte(buffer, self.top))
+    }
+
+    /// Moves the viewport to the matching preview position without moving the caret.
+    pub(crate) fn follow_markdown(
+        &mut self,
+        anchor: MarkdownAnchor,
+        buffer: &TextBuffer,
+        height: u16,
+    ) {
+        let last = self
+            .viewport
+            .row_count
+            .saturating_sub(usize::from(height).max(1));
+        self.top = anchor.resolve(last, |byte| self.viewport.row_at_byte(buffer, byte));
+        self.reveal_cursor = false;
+    }
+
     /// Reveals a moved caret without undoing deliberate mouse scrolling.
     pub(crate) fn prepare_view(&mut self, buffer: &TextBuffer, height: usize, width: usize) {
         if !self.reveal_cursor || height == 0 || width == 0 {
@@ -158,6 +178,64 @@ impl App {
     /// Reports whether an editor group shows rendered Markdown instead of source.
     pub(crate) fn editor_is_preview(&self, side: EditorSide) -> bool {
         self.previews[side.slot()].is_some()
+    }
+
+    /// Finds the editable group when both sides display the same Markdown file.
+    pub(crate) fn markdown_source(&self, preview: EditorSide) -> Option<EditorSide> {
+        let source = preview.other();
+        let index = self.editor_tab_index(preview)?;
+        (self.editor_is_preview(preview)
+            && !self.editor_is_preview(source)
+            && self.editor_tab_index(source) == Some(index))
+        .then_some(source)
+    }
+
+    /// Captures the top of the source after wrapping and cursor reveal.
+    pub(crate) fn markdown_source_anchor(
+        &self,
+        side: EditorSide,
+        height: u16,
+    ) -> Option<MarkdownAnchor> {
+        let tab = self.tabs.get(self.editor_tab_index(side)?)?;
+        Some(tab.views[self.editor_view_slot(side)].markdown_anchor(&tab.document.buffer, height))
+    }
+
+    /// Scrolls a Markdown preview and moves its visible source viewport with it.
+    pub(super) fn scroll_markdown(
+        &mut self,
+        side: EditorSide,
+        screen: &Screen,
+        position: impl FnOnce(usize) -> usize,
+    ) {
+        let Some(last) = screen.editor_view(side).and_then(|view| view.preview_last) else {
+            return;
+        };
+        let source = self.markdown_source(side).and_then(|side| {
+            let view = screen.editor_view(side)?;
+            if view.text.is_empty() {
+                return None;
+            }
+            Some((
+                self.editor_tab_index(side)?,
+                self.editor_view_slot(side),
+                view.text.height,
+            ))
+        });
+        let Some(preview) = &mut self.previews[side.slot()] else {
+            return;
+        };
+        let top = position(preview.top).min(last);
+        if top == preview.top {
+            return;
+        }
+        preview.top = top;
+        if let Some((index, slot, height)) = source {
+            let tab = &mut self.tabs[index];
+            let buffer = &tab.document.buffer;
+            let view = &mut tab.views[slot];
+            view.follow_markdown(preview.anchor(last), buffer, height);
+            preview.acknowledge_source(view.markdown_anchor(buffer, height));
+        }
     }
 
     /// Borrows the preview and its source document without duplicating the buffer.

@@ -1,7 +1,7 @@
 //! Exercises Markdown preview through the editor toolbar and keyboard input.
 //!
-//! Source and preview can scroll independently, but the preview must still
-//! reflect both unsaved source edits and clean reloads from disk.
+//! Split panes follow the same Markdown content, including unsaved source edits
+//! and clean reloads from disk.
 
 use std::{fs, io};
 
@@ -104,13 +104,14 @@ fn toggles_between_markdown_source_and_formatted_read_only_text() -> io::Result<
 }
 
 #[test]
-fn updates_a_split_preview_from_unsaved_edits_and_scrolls_independently() -> io::Result<()> {
+fn updates_a_split_preview_from_unsaved_edits_and_scrolls_both_ways() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("notes.markdown");
-    let source = format!(
-        "# First heading\n\n{}Last paragraph.",
-        "Paragraph.\n\n".repeat(35)
-    );
+    let mut source = "# First heading\n\n".to_owned();
+    for section in 1..=35 {
+        source.push_str(&format!("## Section {section:02}\n\n\n\n"));
+    }
+    source.push_str("Last paragraph.");
     fs::write(&path, &source)?;
     let mut app = App::new(folder.path().to_path_buf());
     app.open_startup_path(&path);
@@ -136,6 +137,31 @@ fn updates_a_split_preview_from_unsaved_edits_and_scrolls_independently() -> io:
     assert!(find_text(&terminal, preview_view.area, "Unsaved heading").is_some());
     assert_eq!(fs::read_to_string(&path)?, source);
 
+    for _ in 0..4 {
+        mouse(
+            &mut app,
+            &split,
+            MouseEventKind::ScrollDown,
+            source_view.text.as_position(),
+        );
+    }
+    let split = render(&mut terminal, &mut app);
+    assert_eq!(
+        find_text(&terminal, preview_view.area, "Section 03").map(|p| p.y),
+        Some(preview_view.area.y + 1)
+    );
+    let earlier = app.tabs[0].views[0].top;
+    mouse(
+        &mut app,
+        &split,
+        MouseEventKind::ScrollDown,
+        preview_view.area.as_position(),
+    );
+    let split = render(&mut terminal, &mut app);
+    assert!(app.tabs[0].views[0].top > earlier);
+    let preview_view = split
+        .editor_view(EditorSide::Secondary)
+        .expect("preview pane");
     let bar = preview_view.scroll;
     assert!(!bar.track.is_empty());
     mouse(
@@ -162,12 +188,13 @@ fn updates_a_split_preview_from_unsaved_edits_and_scrolls_independently() -> io:
         .editor_view(EditorSide::Secondary)
         .expect("preview pane");
     assert!(find_text(&terminal, right.area, "Last paragraph.").is_some());
-    assert!(app.tabs[0].views[0].top == 0);
+    assert!(find_text(&terminal, source_view.area, "Last paragraph.").is_some());
     key(&mut app, &scrolled, KeyCode::F(6), KeyModifiers::NONE);
     assert_eq!(app.editor_side, EditorSide::Secondary);
     key(&mut app, &scrolled, KeyCode::Home, KeyModifiers::NONE);
     let top = render(&mut terminal, &mut app);
     assert!(find_text(&terminal, right.area, "Unsaved heading").is_some());
+    assert_eq!(app.tabs[0].views[0].top, 0);
     key(&mut app, &top, KeyCode::Char('w'), KeyModifiers::CONTROL);
     assert_eq!(app.tabs.len(), 1);
     assert!(!app.editor_is_preview(EditorSide::Secondary));

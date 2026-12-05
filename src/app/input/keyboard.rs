@@ -297,16 +297,15 @@ impl App {
             return;
         }
         let side = self.editor_side;
-        if let Some((preview, _)) = self.markdown_preview(side) {
+        if self.editor_is_preview(side) {
             if let Some(view) = screen.editor_view(side)
-                && let Some(last) = view.preview_last
                 && (key.modifiers.is_empty()
                     || (key.modifiers == KeyModifiers::CONTROL
                         && matches!(key.code, KeyCode::Home | KeyCode::End)))
             {
-                preview.top =
-                    scroll_index(preview.top, key.code, view.area.height.saturating_sub(1))
-                        .min(last);
+                self.scroll_markdown(side, screen, |top| {
+                    scroll_index(top, key.code, view.area.height.saturating_sub(1))
+                });
             }
             return;
         }

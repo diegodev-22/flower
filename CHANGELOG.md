@@ -105,6 +105,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Synchronize vertical scrolling between Markdown source and its split preview.
 - Group the refresh, expand, and close buttons in the Git / GitHub toolbar.
 - Expand Rust source and test documentation to explain module responsibilities,
   invariants, and non-obvious behavior for contributors.

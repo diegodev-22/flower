@@ -24,7 +24,10 @@ fn restores_tabs_expanded_folders_split_preview_and_git_panel() -> io::Result<()
     let notes = project.join("docs/niño/notes.md");
     let source = project.join("source.txt");
     fs::create_dir_all(notes.parent().expect("notes are nested"))?;
-    fs::write(&notes, "# Notes")?;
+    fs::write(
+        &notes,
+        format!("# Notes\n\n{}# Last section\n", "Paragraph.\n\n".repeat(40)),
+    )?;
     fs::write(&source, "on disk")?;
     let mut app = start(cwd, Some(&project));
     let screen = Screen::default();
@@ -37,6 +40,13 @@ fn restores_tabs_expanded_folders_split_preview_and_git_panel() -> io::Result<()
     key(&mut app, &screen, KeyCode::F(9), KeyModifiers::SHIFT);
     app.editor_split_width = Some(31);
     app.focus_editor_side(EditorSide::Secondary);
+    let mut terminal = Terminal::new(TestBackend::new(120, 28)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    key(&mut app, &screen, KeyCode::End, KeyModifiers::NONE);
+    render(&mut terminal, &mut app);
+    let preview_top = app.markdown_preview(EditorSide::Secondary).unwrap().0.top;
+    let source_top = app.tabs[1].views[0].top;
+    assert!(preview_top > 0 && source_top > 0);
     app.git_action(GitAction::Toggle);
     app.git.height = Some(9);
     app.checkpoint_workspace();
@@ -59,11 +69,15 @@ fn restores_tabs_expanded_folders_split_preview_and_git_panel() -> io::Result<()
         tree.selected_entry().expect("selection restored").path,
         project.join("docs/niño").canonicalize()?
     );
-    let mut terminal = Terminal::new(TestBackend::new(120, 28)).expect("test backend initializes");
     let screen = render(&mut terminal, &mut app);
     assert!(!screen.git_panel.is_empty());
     assert_eq!(screen.editor_views.len(), 2);
     assert!(screen_contains(&terminal, "Markdown Preview"));
+    assert_eq!(
+        app.markdown_preview(EditorSide::Secondary).unwrap().0.top,
+        preview_top
+    );
+    assert_eq!(app.tabs[1].views[0].top, source_top);
     Ok(())
 }
 
