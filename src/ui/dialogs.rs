@@ -14,10 +14,11 @@ use ratatui::{
 
 use crate::{
     app::{App, Command, DiscardAction, Overlay, file_name, reveal},
-    editor::text::display_width,
+    editor::text::{TextBuffer, display_width},
     i18n::{Language, Message},
 };
 
+use super::status::display_path;
 use super::{
     ACCENT, BAR, INK, MUTED, PANE, Screen, TEXT, WARNING, editing, general, label, menus, pane,
     row, shortcuts, source_control, style, text::TextLine,
@@ -52,31 +53,46 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, border: Color, screen: 
                 style(MUTED, PANE),
             );
             screen.path_input = row(inner, 1);
-            let (_, column) = input.position();
-            if screen.path_input.width > 0 && screen.path_input.height > 0 {
-                *left = reveal(*left, column, usize::from(screen.path_input.width));
-                TextLine {
-                    text: input.as_str(),
-                    start: 0,
-                    line_byte_offset: 0,
-                    column_origin: 0,
-                    has_ending: false,
-                    selection: input.selection().as_ref(),
-                    syntax: &[],
-                    left: *left,
-                    base: style(TEXT, BAR),
-                }
-                .draw(frame, screen.path_input);
-                frame.set_cursor_position((
-                    screen.path_input.x + (column - *left) as u16,
-                    screen.path_input.y,
-                ));
-            }
+            field(frame, screen.path_input, input, left, true);
             path_buttons(
                 frame,
                 row(inner, 3),
                 &language.text("button-open"),
                 &language.text("button-browse"),
+                &language.text("button-cancel"),
+                screen,
+            );
+        }
+        Overlay::CreateEntry {
+            kind,
+            folder,
+            input,
+            left,
+            error,
+        } => {
+            let inner = dialog(frame, (72, 7), &language.text(kind.title()), border);
+            let destination =
+                Message::new("explorer-create-in").with("folder", display_path(folder));
+            label(
+                frame,
+                row(inner, 0),
+                &destination.render(language),
+                style(MUTED, PANE),
+            );
+            screen.path_input = row(inner, 1);
+            field(frame, screen.path_input, input, left, true);
+            if let Some(error) = error {
+                label(
+                    frame,
+                    row(inner, 2),
+                    &error.render(language),
+                    style(WARNING, PANE),
+                );
+            }
+            buttons(
+                frame,
+                row(inner, 3),
+                &language.text("button-create"),
                 &language.text("button-cancel"),
                 screen,
             );
@@ -114,6 +130,36 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, border: Color, screen: 
         }
         Overlay::Git(git) => source_control::draw_dialog(frame, git, language, border, screen),
         Overlay::None => {}
+    }
+}
+
+/// Renders a single-line text field, keeping its caret visible when focused.
+pub(super) fn field(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    input: &TextBuffer,
+    left: &mut usize,
+    focused: bool,
+) {
+    if area.is_empty() {
+        return;
+    }
+    let (_, column) = input.position();
+    *left = reveal(*left, column, usize::from(area.width));
+    TextLine {
+        text: input.as_str(),
+        start: 0,
+        line_byte_offset: 0,
+        column_origin: 0,
+        has_ending: false,
+        selection: input.selection().as_ref(),
+        syntax: &[],
+        left: *left,
+        base: style(TEXT, BAR),
+    }
+    .draw(frame, area);
+    if focused {
+        frame.set_cursor_position((area.x + (column - *left) as u16, area.y));
     }
 }
 

@@ -186,6 +186,13 @@ fn moves_the_collapsed_sidebar_to_the_right_and_restores_both_panels() -> io::Re
     let mut terminal = Terminal::new(TestBackend::new(100, 25)).expect("test backend initializes");
     let left = render(&mut terminal, &mut app);
     assert_eq!(left.explorer.right(), left.editor.x);
+    mouse(
+        &mut app,
+        &left,
+        MouseEventKind::Moved,
+        left.explorer.as_position(),
+    );
+    let left = render(&mut terminal, &mut app);
     click(&mut app, &left, left.explorer_toggle);
 
     open_general(&mut app);
@@ -207,6 +214,13 @@ fn moves_the_collapsed_sidebar_to_the_right_and_restores_both_panels() -> io::Re
 
     let rail = render(&mut terminal, &mut app);
     assert_eq!(rail.editor.right(), rail.explorer_rail.x);
+    mouse(
+        &mut app,
+        &rail,
+        MouseEventKind::Moved,
+        rail.explorer_rail.as_position(),
+    );
+    let rail = render(&mut terminal, &mut app);
     assert_eq!(rail.explorer_toggle.y, left.explorer_toggle.y);
     assert!(rail.git_panel.is_empty());
     assert_eq!(
@@ -248,9 +262,23 @@ fn moves_the_collapsed_sidebar_to_the_right_and_restores_both_panels() -> io::Re
     );
     assert_eq!(resized.explorer.width, right.explorer.width + 8);
     assert_eq!(resized.git_panel.width, resized.explorer.width);
+    mouse(
+        &mut app,
+        &resized,
+        MouseEventKind::Moved,
+        resized.explorer.as_position(),
+    );
+    let resized = render(&mut terminal, &mut app);
     click(&mut app, &resized, resized.explorer_toggle);
     let rail = render(&mut terminal, &mut app);
     assert_eq!(rail.explorer_rail.right(), resized.explorer.right());
+    mouse(
+        &mut app,
+        &rail,
+        MouseEventKind::Moved,
+        rail.explorer_rail.as_position(),
+    );
+    let rail = render(&mut terminal, &mut app);
     assert_eq!(rail.explorer_toggle.y, resized.explorer_toggle.y);
     click(&mut app, &rail, rail.explorer_toggle);
     let restored = render(&mut terminal, &mut app);

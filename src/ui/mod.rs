@@ -114,7 +114,6 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
         } else {
             Rect::ZERO
         },
-        explorer_toggle: explorer::toggle_area(sidebar),
         editor,
         pane_divider: if resizable {
             Rect::new(divider_x - 1, workbench.y, 2, workbench.height)
@@ -137,7 +136,6 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
     editor::draw(frame, app, &mut screen);
     consoles::draw(frame, app, &mut screen);
     source_control::draw(frame, app, &mut screen);
-    explorer::draw_toggle(frame, app, &screen);
     if let Some(point) = app.divider_pointer(screen.pane_divider) {
         screen.resize_pointer = true;
         let highlight = Style::new()

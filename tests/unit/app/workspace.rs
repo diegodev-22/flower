@@ -11,10 +11,108 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crossterm::event::{Event, KeyCode, KeyModifiers};
+use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEventKind};
 use ratatui::{Terminal, backend::TestBackend, style::Color};
 
-use super::{App, Screen, Settings, key, render, screen_contains};
+use super::{App, Screen, Settings, click, key, mouse, render, screen_contains};
+
+#[test]
+fn creates_entries_from_the_hovered_explorer_toolbar_without_overwriting() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let cwd = folder.path();
+    let project = cwd.join("project");
+    fs::create_dir(&project)?;
+    fs::create_dir(project.join("existing"))?;
+    let settings = Settings::at(cwd.join("config"), cwd.join("state"));
+    let mut app = App::start(cwd.to_path_buf(), settings, Some(&project));
+    let mut terminal = Terminal::new(TestBackend::new(110, 25)).expect("test backend initializes");
+
+    let screen = render(&mut terminal, &mut app);
+    assert!(screen.explorer_toggle.is_empty());
+    assert!(screen.explorer_new_file.is_empty());
+    assert!(screen.explorer_new_folder.is_empty());
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Moved,
+        screen.explorer_rows.as_position(),
+    );
+    let screen = render(&mut terminal, &mut app);
+    assert!(!screen.explorer_new_file.is_empty());
+    assert_eq!(
+        screen.explorer_new_file.right(),
+        screen.explorer_new_folder.x
+    );
+    assert_eq!(screen.explorer_new_folder.right(), screen.explorer_toggle.x);
+
+    click(&mut app, &screen, screen.explorer_new_folder);
+    let dialog = render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "New Folder"));
+    app.handle(Event::Paste("../outside".into()), &dialog);
+    key(&mut app, &dialog, KeyCode::Enter, KeyModifiers::NONE);
+    render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "without a path"));
+    assert!(!cwd.join("outside").exists());
+    key(&mut app, &dialog, KeyCode::Char('a'), KeyModifiers::CONTROL);
+    app.handle(Event::Paste("notes ñ".into()), &dialog);
+    click(&mut app, &dialog, dialog.accept);
+    let notes = project.join("notes ñ");
+    assert!(notes.is_dir());
+    assert!(!project.join("existing").join("notes ñ").exists());
+    assert_eq!(
+        app.explorer
+            .as_ref()
+            .and_then(|tree| tree.selected_entry())
+            .map(|entry| entry.path.clone()),
+        Some(notes.canonicalize()?),
+    );
+
+    let screen = render(&mut terminal, &mut app);
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Moved,
+        screen.explorer_rows.as_position(),
+    );
+    let screen = render(&mut terminal, &mut app);
+    click(&mut app, &screen, screen.explorer_new_file);
+    let dialog = render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "New File"));
+    let existing = notes.join("existing.txt");
+    fs::write(&existing, "preserve this")?;
+    app.handle(Event::Paste("existing.txt".into()), &dialog);
+    key(&mut app, &dialog, KeyCode::Enter, KeyModifiers::NONE);
+    render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "already exists"));
+    assert_eq!(fs::read_to_string(&existing)?, "preserve this");
+    key(&mut app, &dialog, KeyCode::Char('a'), KeyModifiers::CONTROL);
+    app.handle(Event::Paste("new file.md".into()), &dialog);
+    key(&mut app, &dialog, KeyCode::Enter, KeyModifiers::NONE);
+    let path = notes.join("new file.md");
+    assert_eq!(fs::read_to_string(&path)?, "");
+    let path = path.canonicalize()?;
+    assert_eq!(app.current_path(), Some(path.as_path()));
+    let screen = render(&mut terminal, &mut app);
+    assert!(
+        app.explorer
+            .as_ref()
+            .unwrap()
+            .rows
+            .iter()
+            .any(|entry| entry.path == path)
+    );
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Moved,
+        screen.editor.as_position(),
+    );
+    let hidden = render(&mut terminal, &mut app);
+    assert!(hidden.explorer_toggle.is_empty());
+    assert!(hidden.explorer_new_file.is_empty());
+    assert!(hidden.explorer_new_folder.is_empty());
+    Ok(())
+}
 
 #[test]
 fn remembers_the_last_folder_and_prefers_an_explicit_startup_path() -> io::Result<()> {

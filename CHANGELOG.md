@@ -9,6 +9,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Create files and folders from the Explorer toolbar, which appears on hover.
 - Collapse the Explorer and Git / GitHub into a slim sidebar and expand them
   again without losing the current panel layout.
 - Choose the left or right edge for the Explorer and Git / GitHub in the

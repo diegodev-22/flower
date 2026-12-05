@@ -10,19 +10,39 @@ mod project_languages;
 use std::{
     collections::HashSet,
     fs, io,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 use crate::{
-    editor::{SAVE_PREFIX, SAVE_SUFFIX, text::display_width_from},
+    editor::{
+        SAVE_PREFIX, SAVE_SUFFIX,
+        text::{TextBuffer, display_width_from},
+    },
     i18n::Message,
 };
 
-use super::{App, Focus, file_name};
+use super::{App, Focus, Overlay, file_name};
 
 pub(crate) const OPEN_FOLDER_ICON: &str = "🗁 ";
 const CLOSED_FOLDER_ICON: &str = "🗀 ";
 const TREE_INDENT: usize = 2;
+
+/// The kind of filesystem entry requested from the Explorer toolbar.
+#[derive(Clone, Copy)]
+pub(crate) enum NewEntryKind {
+    File,
+    Folder,
+}
+
+impl NewEntryKind {
+    /// Returns the translation key for the creation dialog title.
+    pub(crate) fn title(self) -> &'static str {
+        match self {
+            Self::File => "explorer-new-file",
+            Self::Folder => "explorer-new-folder",
+        }
+    }
+}
 
 /// A file or directory in the flattened tree, with its indentation level.
 pub(crate) struct Entry {
@@ -72,6 +92,7 @@ pub(crate) struct Explorer {
     pub(crate) rows: Vec<Entry>,
     pub(crate) languages: Vec<&'static str>,
     expanded: HashSet<PathBuf>,
+    selected_explicitly: bool,
 }
 
 impl Explorer {
@@ -98,6 +119,7 @@ impl Explorer {
             rows: Vec::new(),
             languages: Vec::new(),
             expanded,
+            selected_explicitly: false,
         };
         explorer.refresh()?;
         Ok(explorer)
@@ -160,11 +182,46 @@ impl Explorer {
 
     pub(super) fn select(&mut self, row: usize) {
         self.selected = row.min(self.rows.len().saturating_sub(1));
+        self.selected_explicitly = !self.rows.is_empty();
         self.reveal_selection = true;
     }
 
     pub(super) fn selected_entry(&self) -> Option<&Entry> {
         self.rows.get(self.selected)
+    }
+
+    /// Uses the selected folder or file's parent, falling back to the workspace root.
+    fn creation_parent(&self) -> &Path {
+        if self.selected_explicitly
+            && let Some(entry) = self.selected_entry()
+        {
+            if entry.directory {
+                return &entry.path;
+            }
+            if let Some(parent) = entry.path.parent() {
+                return parent;
+            }
+        }
+        &self.root
+    }
+
+    /// Creates exactly one child without replacing an existing file or directory.
+    fn create_entry(&self, kind: NewEntryKind, parent: &Path, name: &str) -> io::Result<PathBuf> {
+        let parent = parent.canonicalize()?;
+        if !parent.starts_with(&self.root) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let path = parent.join(name);
+        match kind {
+            NewEntryKind::File => {
+                fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&path)?;
+            }
+            NewEntryKind::Folder => fs::create_dir(&path)?,
+        }
+        Ok(path)
     }
 
     /// Updates the selected directory after checking that it can be read.
@@ -195,6 +252,75 @@ impl Explorer {
 }
 
 impl App {
+    /// Opens a name field with the destination fixed to the current tree selection.
+    pub(super) fn prompt_create_entry(&mut self, kind: NewEntryKind) {
+        let Some(explorer) = &self.explorer else {
+            return;
+        };
+        self.focus = Focus::Explorer;
+        self.overlay = Overlay::CreateEntry {
+            kind,
+            folder: explorer.creation_parent().to_path_buf(),
+            input: Box::new(TextBuffer::new(String::new())),
+            left: 0,
+            error: None,
+        };
+    }
+
+    /// Creates the named child and reveals it in the Explorer.
+    pub(super) fn submit_create_entry(&mut self) {
+        let Overlay::CreateEntry {
+            kind,
+            folder,
+            input,
+            error,
+            ..
+        } = &mut self.overlay
+        else {
+            return;
+        };
+        let Some(explorer) = &mut self.explorer else {
+            return;
+        };
+        let name = input.as_str();
+        if !valid_entry_name(name) {
+            *error = Some(Message::new("explorer-invalid-name"));
+            return;
+        }
+        let kind = *kind;
+        let path = match explorer.create_entry(kind, folder, name) {
+            Ok(path) => path,
+            Err(reason) => {
+                *error = Some(if reason.kind() == io::ErrorKind::AlreadyExists {
+                    Message::new("explorer-name-exists")
+                } else {
+                    Message::error("explorer-create-error", reason)
+                });
+                return;
+            }
+        };
+
+        // The entry is on disk now; close the prompt even if revealing or opening it fails.
+        self.overlay = Overlay::None;
+        if let Some(parent) = path.parent().filter(|parent| *parent != explorer.root) {
+            explorer.expanded.insert(parent.to_path_buf());
+        }
+        match explorer.refresh() {
+            Ok(()) => {
+                if let Some(row) = explorer.rows.iter().position(|entry| entry.path == path) {
+                    explorer.select(row);
+                }
+            }
+            Err(error) => self.set_status(Some(Message::error("status-folder-error", error))),
+        }
+        if matches!(kind, NewEntryKind::File)
+            && let Err(error) = path.canonicalize().and_then(|path| self.open_file(path))
+        {
+            self.set_status(Some(Message::error("status-file-error", error)));
+        }
+        self.refresh_source_control(false);
+    }
+
     /// Folds the explorer and Git together without changing either panel's state.
     pub(super) fn set_explorer_collapsed(&mut self, collapsed: bool) {
         if self.explorer_collapsed != collapsed {
@@ -231,6 +357,46 @@ impl App {
     }
 }
 
+/// Rejects paths, hidden internal entries, and names the Windows UI cannot reopen.
+fn valid_entry_name(name: &str) -> bool {
+    if name.trim().is_empty()
+        || name.contains(['/', '\\'])
+        || name.chars().any(char::is_control)
+        || hidden_entry_name(name)
+        || !matches!(
+            Path::new(name).components().next(),
+            Some(Component::Normal(_))
+        )
+    {
+        return false;
+    }
+    if cfg!(windows) {
+        let stem = name
+            .split('.')
+            .next()
+            .unwrap_or_default()
+            .trim_end()
+            .to_ascii_uppercase();
+        let device = matches!(
+            stem.as_str(),
+            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+        ) || matches!(
+            stem.strip_prefix("COM")
+                .or_else(|| stem.strip_prefix("LPT")),
+            Some("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"),
+        );
+        return !device
+            && !name.ends_with(['.', ' '])
+            && !name.contains(['<', '>', ':', '"', '|', '?', '*']);
+    }
+    true
+}
+
+fn hidden_entry_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case(".git")
+        || (name.starts_with(SAVE_PREFIX) && name.ends_with(SAVE_SUFFIX))
+}
+
 /// Returns siblings in reverse display order for a last-in, first-out traversal.
 fn children(root: &Path, depth: usize, expanded: &HashSet<PathBuf>) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
@@ -238,9 +404,7 @@ fn children(root: &Path, depth: usize, expanded: &HashSet<PathBuf>) -> io::Resul
         let Ok(entry) = entry else { continue };
         let name = entry.file_name();
         let name_text = name.to_string_lossy();
-        if name_text.eq_ignore_ascii_case(".git")
-            || (name_text.starts_with(SAVE_PREFIX) && name_text.ends_with(SAVE_SUFFIX))
-        {
+        if hidden_entry_name(&name_text) {
             continue;
         }
         let Ok(kind) = entry.file_type() else {

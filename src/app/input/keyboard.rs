@@ -200,6 +200,10 @@ impl App {
                 KeyCode::Enter if key.modifiers.is_empty() => self.submit_path(),
                 _ => edit_text(input, key, None),
             },
+            Overlay::CreateEntry { input, .. } => match key.code {
+                KeyCode::Enter if key.modifiers.is_empty() => self.submit_create_entry(),
+                _ => edit_text(input, key, None),
+            },
             Overlay::Git(dialog) if matches!(dialog.as_ref(), GitDialog::GithubSetup { .. }) => {
                 if key.modifiers.is_empty() {
                     match key.code {
@@ -427,7 +431,9 @@ impl App {
         let editing_source =
             self.git.comparison.is_none() && !self.editor_is_preview(self.editor_side);
         match &mut self.overlay {
-            Overlay::OpenPath { input, .. } => input.paste_single_line(text),
+            Overlay::OpenPath { input, .. } | Overlay::CreateEntry { input, .. } => {
+                input.paste_single_line(text);
+            }
             Overlay::Git(dialog) => {
                 if let GitDialog::Branch { input, .. } = dialog.as_mut() {
                     input.paste_single_line(text);
@@ -461,7 +467,9 @@ impl App {
         let editing_source =
             self.git.comparison.is_none() && !self.editor_is_preview(self.editor_side);
         let result = match &mut self.overlay {
-            Overlay::OpenPath { input, .. } => action.apply(&mut self.clipboard, input, true),
+            Overlay::OpenPath { input, .. } | Overlay::CreateEntry { input, .. } => {
+                action.apply(&mut self.clipboard, input, true)
+            }
             Overlay::Git(dialog) => match dialog.as_mut() {
                 GitDialog::Branch { input, .. } => action.apply(&mut self.clipboard, input, true),
                 _ => return,

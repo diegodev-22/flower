@@ -11,7 +11,7 @@ use ratatui::layout::Position;
 use crate::{
     app::{
         App, Command, ConsoleAction, DiscardAction, EditorSide, Focus, GitAction, GitDialog,
-        Overlay,
+        NewEntryKind, Overlay,
     },
     ui::Screen,
 };
@@ -28,12 +28,15 @@ impl App {
                 screen.markdown_preview_button.contains(point),
                 screen.markdown_side_button.contains(point),
                 screen.explorer_toggle.contains(point),
+                screen.explorer_new_file.contains(point),
+                screen.explorer_new_folder.contains(point),
             )
         };
         let previous = self.pointer.map(hover_target);
         let panes = |point| {
             (
                 screen.explorer.contains(point),
+                screen.explorer_rail.contains(point),
                 screen.editor.contains(point),
                 screen.pane_divider.contains(point).then_some(point),
                 screen
@@ -302,6 +305,20 @@ impl App {
                 }
                 return;
             }
+            Overlay::CreateEntry { input, left, .. } => {
+                if screen.accept.contains(point) {
+                    self.submit_create_entry();
+                } else if screen.cancel.contains(point) {
+                    self.overlay = Overlay::None;
+                } else if screen.path_input.contains(point) {
+                    input.move_to(
+                        0,
+                        *left + usize::from(point.x - screen.path_input.x),
+                        extend,
+                    );
+                }
+                return;
+            }
             Overlay::ConfirmDiscard(action) => {
                 if screen.accept.contains(point) {
                     let action = *action;
@@ -344,6 +361,10 @@ impl App {
 
         if screen.explorer_toggle.contains(point) {
             self.set_explorer_collapsed(!self.explorer_collapsed);
+        } else if screen.explorer_new_file.contains(point) {
+            self.prompt_create_entry(NewEntryKind::File);
+        } else if screen.explorer_new_folder.contains(point) {
+            self.prompt_create_entry(NewEntryKind::Folder);
         } else if screen.terminal_panel.contains(point) {
             if let Some(&(action, _)) = screen
                 .console_buttons

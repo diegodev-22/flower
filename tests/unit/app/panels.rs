@@ -54,6 +54,14 @@ fn collapses_explorer_and_git_at_the_scrollbar_header() -> std::io::Result<()> {
 
     click(&mut app, &expanded, button);
     let collapsed = render(&mut terminal, &mut app);
+    assert!(collapsed.explorer_toggle.is_empty());
+    mouse(
+        &mut app,
+        &collapsed,
+        MouseEventKind::Moved,
+        collapsed.explorer_rail.as_position(),
+    );
+    let collapsed = render(&mut terminal, &mut app);
     let reopen = collapsed.explorer_toggle;
     assert_eq!(reopen.y, button.y);
     assert_eq!(collapsed.explorer_rail.x, expanded.explorer.x);
@@ -83,19 +91,19 @@ fn collapses_explorer_and_git_at_the_scrollbar_header() -> std::io::Result<()> {
     click(&mut app, &restored, *maximize);
     let maximized = render(&mut terminal, &mut app);
     assert!(maximized.explorer.is_empty());
-    assert_eq!(maximized.explorer_toggle, button);
-    assert!(
-        maximized
-            .git_buttons
-            .iter()
-            .all(|(_, area)| !area.intersects(button))
-    );
-    click(&mut app, &maximized, button);
-    let collapsed = render(&mut terminal, &mut app);
-    click(&mut app, &collapsed, collapsed.explorer_toggle);
+    assert!(maximized.explorer_toggle.is_empty());
+    assert!(maximized.explorer_new_folder.is_empty());
+    assert!(maximized.explorer_new_file.is_empty());
+    let restore = maximized
+        .git_buttons
+        .iter()
+        .find(|(action, _)| *action == GitAction::Expand)
+        .expect("Git restore control is visible")
+        .1;
+    click(&mut app, &maximized, restore);
     assert_eq!(
         render(&mut terminal, &mut app).git_panel,
-        maximized.git_panel
+        expanded.git_panel
     );
     Ok(())
 }

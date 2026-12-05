@@ -104,7 +104,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
 }
 
 /// Shows familiar drive and UNC paths without changing the path used for I/O.
-fn display_path(path: &Path) -> String {
+pub(super) fn display_path(path: &Path) -> String {
     let text = path.to_string_lossy();
     #[cfg(windows)]
     {
