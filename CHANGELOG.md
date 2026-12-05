@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Collapse the Explorer and Git / GitHub into a slim sidebar and expand them
+  again without losing the current panel layout.
 - Offer visual wrapping, line numbers, indentation guides, and bracket pairing
   in Editing settings, using General-style state selectors without row backgrounds.
 - Mark added lines in green and modified lines in yellow with solid bars

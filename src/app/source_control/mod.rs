@@ -534,8 +534,9 @@ impl App {
         self.overlay = Overlay::None;
         match action {
             GitAction::Toggle => {
-                self.git.visible = !self.git.visible;
+                self.git.visible = self.explorer_collapsed || !self.git.visible;
                 if self.git.visible {
+                    self.set_explorer_collapsed(false);
                     self.focus = Focus::Git;
                     self.git.editing_message = false;
                     self.refresh_source_control(true);
@@ -550,6 +551,7 @@ impl App {
             }
             GitAction::Refresh => {
                 self.git.notice = None;
+                self.set_explorer_collapsed(false);
                 self.git.visible = true;
                 self.refresh_source_control(true);
                 return;
@@ -580,6 +582,7 @@ impl App {
             GitAction::Init if self.git.repo.is_none() && !self.git.needs_poll() => Operation::Init,
             _ => {
                 let Some(repo) = &self.git.repo else {
+                    self.set_explorer_collapsed(false);
                     self.git.visible = true;
                     self.refresh_source_control(true);
                     return;

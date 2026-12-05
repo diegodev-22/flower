@@ -116,6 +116,7 @@ impl App {
             .filter(|current| current.root == path)
         {
             explorer.refresh()?;
+            self.set_explorer_collapsed(false);
             self.focus = Focus::Explorer;
             self.status = None;
         } else {
@@ -128,6 +129,7 @@ impl App {
     /// Remembers and displays an accepted workspace.
     pub(super) fn open_workspace(&mut self, explorer: Explorer) {
         self.explorer = Some(explorer);
+        self.set_explorer_collapsed(false);
         self.focus = Focus::Explorer;
         self.status = None;
         self.refresh_source_control(false);

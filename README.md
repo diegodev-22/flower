@@ -234,6 +234,10 @@ branch creation, fetch, pull, push, publish, and sync. Pull and sync use fast-fo
 updates only; sync pushes after a successful pull. Publish lets you choose one
 of the repository's configured remotes.
 
+Use the chevron above the Explorer's vertical scrollbar to collapse the
+Explorer and Git / GitHub together. Click the chevron in the slim sidebar to
+restore both panels.
+
 The account and pull request commands require [GitHub CLI](https://cli.github.com/)
 on `PATH`. If it is missing, Noria shows a two-step setup guide with separate
 copy buttons for installing GitHub CLI and signing in.

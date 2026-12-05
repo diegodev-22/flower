@@ -25,6 +25,7 @@ impl App {
                 screen.editor_split_button.contains(point),
                 screen.markdown_preview_button.contains(point),
                 screen.markdown_side_button.contains(point),
+                screen.explorer_toggle.contains(point),
             )
         };
         let previous = self.pointer.map(hover_target);
@@ -334,7 +335,9 @@ impl App {
             Overlay::None => {}
         }
 
-        if screen.terminal_panel.contains(point) {
+        if screen.explorer_toggle.contains(point) {
+            self.set_explorer_collapsed(!self.explorer_collapsed);
+        } else if screen.terminal_panel.contains(point) {
             if let Some(&(action, _)) = screen
                 .console_buttons
                 .iter()

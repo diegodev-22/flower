@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crossterm::event::{Event, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{
     Terminal,
     backend::TestBackend,
@@ -15,8 +15,87 @@ use ratatui::{
     style::Color,
 };
 
-use super::{App, Settings, click, mouse, render};
-use crate::app::{ConsoleAction, GitAction};
+use super::{App, Settings, click, key, mouse, render};
+use crate::app::{ConsoleAction, Focus, GitAction};
+
+#[test]
+fn collapses_explorer_and_git_at_the_scrollbar_header() -> std::io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let root = folder.path();
+    let project = root.join("project");
+    fs::create_dir(&project)?;
+    for index in 0..30 {
+        fs::write(project.join(format!("file-{index:02}.txt")), "")?;
+    }
+    let settings = Settings::at(root.join("config"), root.join("state"));
+    let mut app = App::start(root.to_path_buf(), settings, Some(&project));
+    app.explorer_width = Some(29);
+    app.git.height = Some(9);
+    app.git_action(GitAction::Toggle);
+    let mut terminal = Terminal::new(TestBackend::new(100, 25)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Moved,
+        screen.explorer_rows.as_position(),
+    );
+    let expanded = render(&mut terminal, &mut app);
+    let button = expanded.explorer_toggle;
+    assert!(button.contains(Position::new(expanded.explorer_scroll.track.x, button.y)));
+    assert_eq!(button.bottom(), expanded.explorer_scroll.track.y);
+    assert_eq!(
+        terminal.backend().buffer()[(button.x + 1, button.y)].symbol(),
+        "‹"
+    );
+
+    click(&mut app, &expanded, button);
+    let collapsed = render(&mut terminal, &mut app);
+    let reopen = collapsed.explorer_toggle;
+    assert_eq!(reopen.y, button.y);
+    assert_eq!(collapsed.explorer_rail.x, expanded.explorer.x);
+    assert!(collapsed.explorer_rail.width < expanded.explorer.width);
+    assert_eq!(collapsed.explorer_rail.right(), collapsed.editor.x);
+    assert!(collapsed.explorer_rows.is_empty());
+    assert!(collapsed.git_panel.is_empty());
+    assert!(collapsed.pane_divider.is_empty());
+    assert!(app.git.visible);
+    assert!(app.focus == Focus::Editor);
+    key(&mut app, &collapsed, KeyCode::F(6), KeyModifiers::NONE);
+    assert!(app.focus == Focus::Editor);
+    assert_eq!(
+        terminal.backend().buffer()[(reopen.x + 1, reopen.y)].symbol(),
+        "›"
+    );
+
+    click(&mut app, &collapsed, reopen);
+    let restored = render(&mut terminal, &mut app);
+    assert_eq!(restored.explorer, expanded.explorer);
+    assert_eq!(restored.git_panel, expanded.git_panel);
+    let (_, maximize) = restored
+        .git_buttons
+        .iter()
+        .find(|(action, _)| *action == GitAction::Expand)
+        .expect("Git expand control is visible");
+    click(&mut app, &restored, *maximize);
+    let maximized = render(&mut terminal, &mut app);
+    assert!(maximized.explorer.is_empty());
+    assert_eq!(maximized.explorer_toggle, button);
+    assert!(
+        maximized
+            .git_buttons
+            .iter()
+            .all(|(_, area)| !area.intersects(button))
+    );
+    click(&mut app, &maximized, button);
+    let collapsed = render(&mut terminal, &mut app);
+    click(&mut app, &collapsed, collapsed.explorer_toggle);
+    assert_eq!(
+        render(&mut terminal, &mut app).git_panel,
+        maximized.git_panel
+    );
+    Ok(())
+}
 
 #[test]
 fn shows_panel_resize_arrows_only_while_hovering_the_top_border() -> std::io::Result<()> {

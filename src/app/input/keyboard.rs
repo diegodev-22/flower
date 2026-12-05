@@ -84,8 +84,18 @@ impl App {
                         Focus::Editor
                     }
                     Focus::Editor if self.consoles.visible => Focus::Terminal,
-                    Focus::Editor | Focus::Terminal if self.git.visible => Focus::Git,
-                    _ => Focus::Explorer,
+                    Focus::Editor | Focus::Terminal
+                        if self.git.visible && !self.explorer_collapsed =>
+                    {
+                        Focus::Git
+                    }
+                    _ if !self.explorer_collapsed => Focus::Explorer,
+                    _ => {
+                        if self.git.comparison.is_none() && screen.editor_views.len() == 2 {
+                            self.focus_editor_side(EditorSide::Primary);
+                        }
+                        Focus::Editor
+                    }
                 };
             }
             KeyCode::F(7) if key.modifiers.is_empty() => self.cycle_tab(false),

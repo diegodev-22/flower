@@ -45,7 +45,11 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     if inner.is_empty() {
         return;
     }
-    draw_controls(frame, row(inner, 0), git.expanded, screen);
+    let mut controls = row(inner, 0);
+    if !screen.explorer_toggle.is_empty() && screen.explorer_toggle.y == controls.y {
+        controls.width = screen.explorer_toggle.x.saturating_sub(controls.x);
+    }
+    draw_controls(frame, controls, git.expanded, screen);
     let line = row(inner, 1);
     if line.is_empty() {
         return;

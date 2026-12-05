@@ -47,6 +47,7 @@ const WARNING: Color = Color::Rgb(245, 192, 101);
 const SCROLL_THUMB: Color = Color::Rgb(130, 130, 130);
 const SCROLL_TRACK: Color = Color::Rgb(74, 74, 74);
 const MIN_EXPLORER_WIDTH: u16 = 10;
+const EXPLORER_RAIL_WIDTH: u16 = 5;
 const MIN_EDITOR_WIDTH: u16 = 16;
 /// Minimum terminal width, in cells, for each side of a split session.
 pub(crate) const MIN_CONSOLE_GRID_WIDTH: u16 = 5;
@@ -71,22 +72,34 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
     } else {
         workbench.width / 3
     };
-    let resizable = workbench.width >= MIN_EXPLORER_WIDTH + MIN_EDITOR_WIDTH + 2;
-    let explorer_width = if resizable {
+    let resizable =
+        !app.explorer_collapsed && workbench.width >= MIN_EXPLORER_WIDTH + MIN_EDITOR_WIDTH + 2;
+    let explorer_width = if app.explorer_collapsed {
+        EXPLORER_RAIL_WIDTH.min(workbench.width.saturating_sub(1))
+    } else if resizable {
         let width = app.explorer_width.unwrap_or(default_explorer_width);
         clamp_explorer_width(i32::from(width), workbench.width)
     } else {
         default_explorer_width
     };
-    let [explorer, editor] =
+    let [sidebar, editor] =
         Layout::horizontal([Constraint::Length(explorer_width), Constraint::Min(0)])
             .areas(workbench);
-    let (explorer, git_panel) =
-        split_panel(explorer, app.git.visible, app.git.expanded, app.git.height);
+    let (explorer, git_panel) = if app.explorer_collapsed {
+        (Rect::ZERO, Rect::ZERO)
+    } else {
+        split_panel(sidebar, app.git.visible, app.git.expanded, app.git.height)
+    };
     let (editor, terminal_panel) =
         split_panel(editor, app.consoles.visible, false, app.consoles.height);
     let mut screen = Screen {
         explorer,
+        explorer_rail: if app.explorer_collapsed {
+            sidebar
+        } else {
+            Rect::ZERO
+        },
+        explorer_toggle: explorer::toggle_area(sidebar),
         editor,
         pane_divider: if resizable {
             Rect::new(editor.x - 1, workbench.y, 2, workbench.height)
@@ -109,6 +122,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
     editor::draw(frame, app, &mut screen);
     consoles::draw(frame, app, &mut screen);
     source_control::draw(frame, app, &mut screen);
+    explorer::draw_toggle(frame, app, &screen);
     if let Some(point) = app.divider_pointer(screen.pane_divider) {
         screen.resize_pointer = true;
         let highlight = Style::new()
