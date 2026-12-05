@@ -5,7 +5,9 @@
 
 use ratatui::layout::{Position, Rect};
 
-use crate::app::{ConsoleAction, EditorSide, GeneralField, GitAction, Menu, MenuItem};
+use crate::app::{
+    ConsoleAction, EditorSide, GeneralField, GitAction, GithubSetupAction, Menu, MenuItem,
+};
 
 use super::ScrollTarget;
 
@@ -57,6 +59,7 @@ pub(crate) struct Screen {
     pub(crate) git_list: Rect,
     pub(crate) git_scroll: ScrollTarget,
     pub(crate) git_choices: Vec<(usize, Rect)>,
+    pub(crate) github_setup_buttons: Vec<(GithubSetupAction, Rect)>,
 }
 
 /// A vertically resizable panel and its enclosing column.

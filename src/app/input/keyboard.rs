@@ -4,8 +4,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
     app::{
-        App, Command, ConsoleAction, EditorSide, Focus, GitAction, GitDialog, Menu, Overlay,
-        clipboard::ClipboardAction, shortcut_count,
+        App, Command, ConsoleAction, EditorSide, Focus, GitAction, GitDialog, GithubSetupAction,
+        Menu, Overlay, clipboard::ClipboardAction, shortcut_count,
     },
     editor::text::{Indentation, Movement, TextBuffer},
     i18n::Message,
@@ -175,6 +175,19 @@ impl App {
                 KeyCode::Enter if key.modifiers.is_empty() => self.submit_path(),
                 _ => edit_text(input, key, None),
             },
+            Overlay::Git(dialog) if matches!(dialog.as_ref(), GitDialog::GithubSetup { .. }) => {
+                if key.modifiers.is_empty() {
+                    match key.code {
+                        KeyCode::Enter | KeyCode::Char('1') => {
+                            self.github_setup_action(GithubSetupAction::CopyInstall);
+                        }
+                        KeyCode::Char('2') => {
+                            self.github_setup_action(GithubSetupAction::CopySignIn);
+                        }
+                        _ => {}
+                    }
+                }
+            }
             Overlay::Git(dialog) => {
                 if key.code == KeyCode::Enter && key.modifiers.is_empty() {
                     self.submit_git_dialog();

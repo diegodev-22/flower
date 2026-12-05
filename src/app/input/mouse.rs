@@ -293,7 +293,15 @@ impl App {
                 return;
             }
             Overlay::Git(dialog) => {
-                if screen.cancel.contains(point) {
+                if matches!(dialog.as_ref(), GitDialog::GithubSetup { .. }) {
+                    if let Some(&(action, _)) = screen
+                        .github_setup_buttons
+                        .iter()
+                        .find(|(_, area)| area.contains(point))
+                    {
+                        self.github_setup_action(action);
+                    }
+                } else if screen.cancel.contains(point) {
                     self.overlay = Overlay::None;
                 } else if screen.accept.contains(point) {
                     self.submit_git_dialog();

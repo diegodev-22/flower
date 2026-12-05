@@ -160,8 +160,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Explain separately when completion is unavailable for the current language
   and when a Rust file has no Cargo project.
 
-- GitHub actions show localized, copyable installation instructions when
-  GitHub CLI is missing, including when starting interactive sign-in.
+- GitHub actions show a localized setup guide when GitHub CLI is missing, with
+  separate copy buttons for installing and signing in and clear steps for
+  finishing setup in PowerShell and the browser.
 - Wrapped lines keep the original line's indentation for their continuations
   without adding spaces to the document.
 - The Git / GitHub panel title appears on its top border, like the Terminal

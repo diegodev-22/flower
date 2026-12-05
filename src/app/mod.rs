@@ -41,7 +41,7 @@ pub(crate) use general::{General, GeneralField};
 pub(crate) use menu::{Menu, MenuItem, ShortcutRow, shortcut_count, shortcuts};
 pub(crate) use source_control::{
     CommitComparison, CommitFile, DiffLine, GITHUB_CLI_INSTALL, GitAction, GitDecoration,
-    GitDialog, HistoryRow, Repository,
+    GitDialog, GithubSetupAction, HistoryRow, Repository, github_login_command,
 };
 
 const STATUS_DURATION: Duration = Duration::from_secs(5);

@@ -4,13 +4,14 @@ use ratatui::{
     Frame,
     layout::{Constraint, Layout, Margin, Rect},
     style::{Color, Modifier},
+    text::Line,
     widgets::{Paragraph, Wrap},
 };
 
 use crate::{
     app::{
-        App, Focus, GITHUB_CLI_INSTALL, GitAction, GitDialog, HistoryRow, Overlay, Repository,
-        reveal,
+        App, Focus, GITHUB_CLI_INSTALL, GitAction, GitDialog, GithubSetupAction, HistoryRow,
+        Overlay, Repository, github_login_command, reveal,
     },
     editor::text::{TextBuffer, clip_line, display_width},
     i18n::{Language, Message},
@@ -546,8 +547,8 @@ pub(super) fn draw_dialog(
     screen: &mut Screen,
 ) {
     let (title, height) = match git {
-        GitDialog::GithubSetup { copy_error } => {
-            draw_github_setup(frame, copy_error.as_ref(), language, border, screen);
+        GitDialog::GithubSetup { feedback } => {
+            draw_github_setup(frame, feedback.as_ref(), language, border, screen);
             return;
         }
         GitDialog::Branch { .. } => (GitAction::CreateBranch.label(), 7),
@@ -631,53 +632,102 @@ pub(super) fn draw_dialog(
     );
 }
 
-/// Gives users a copyable installation step without running an installer.
+/// Shows the ordered installation and sign-in steps with individual copy targets.
 fn draw_github_setup(
     frame: &mut Frame<'_>,
-    copy_error: Option<&Message>,
+    feedback: Option<&Message>,
     language: Language,
     border: Color,
     screen: &mut Screen,
 ) {
-    let (instruction, copy) = if cfg!(windows) {
-        ("github-cli-install-command", "github-cli-copy-command")
+    let (install, paste_install, copy_install, paste_sign_in) = if cfg!(windows) {
+        (
+            "github-cli-install-command",
+            "github-cli-paste-install",
+            "github-cli-copy-install",
+            "github-cli-paste-sign-in",
+        )
     } else {
-        ("github-cli-install-link", "github-cli-copy-link")
+        (
+            "github-cli-install-link",
+            "github-cli-open-guide",
+            "github-cli-copy-link",
+            "github-cli-run-sign-in",
+        )
     };
     let inner = popup_content(dialog(
         frame,
-        (66, 12),
+        (82, 18),
         &language.text("github-cli-setup"),
         border,
     ));
-    let actions = row(inner, inner.height.saturating_sub(1));
+    let actions = [
+        (
+            GithubSetupAction::CopyInstall,
+            format!(" {} [1] ", language.text(copy_install)),
+        ),
+        (
+            GithubSetupAction::CopySignIn,
+            format!(" {} [2] ", language.text("github-cli-copy-sign-in")),
+        ),
+        (
+            GithubSetupAction::Close,
+            format!(" {} [Esc] ", language.text("button-close")),
+        ),
+    ];
+    let [install_width, sign_in_width, close_width] = actions
+        .each_ref()
+        .map(|(_, title)| display_width(title) as u16);
+    let inline = install_width + sign_in_width + close_width + 2 <= inner.width;
+    let actions_start = inner.height.saturating_sub(if inline { 1 } else { 3 });
+    let areas = if inline {
+        let [install, _, sign_in, _, close, _] = Layout::horizontal([
+            Constraint::Length(install_width),
+            Constraint::Length(1),
+            Constraint::Length(sign_in_width),
+            Constraint::Length(1),
+            Constraint::Length(close_width),
+            Constraint::Min(0),
+        ])
+        .areas(row(inner, actions_start));
+        [install, sign_in, close]
+    } else {
+        [0, 1, 2].map(|index| row(inner, actions_start + index))
+    };
+    for (action, area) in actions.into_iter().zip(areas) {
+        buttons_in_row(frame, area, [action], &mut screen.github_setup_buttons);
+    }
+
     let body = Rect {
-        height: inner.height.saturating_sub(1),
+        height: actions_start.saturating_sub(u16::from(feedback.is_some())),
         ..inner
     };
-    let mut text = format!(
-        "{}\n{}\n{GITHUB_CLI_INSTALL}\n{}",
-        language.text("github-cli-missing"),
-        language.text(instruction),
-        language.text("github-cli-restart"),
-    );
-    if let Some(error) = copy_error {
-        use std::fmt::Write as _;
-        let _ = write!(text, "\n{}", error.render(language));
-    }
+    let command_style = style(TEXT, BAR);
     frame.render_widget(
-        Paragraph::new(text)
-            .style(style(TEXT, PANE))
-            .wrap(Wrap { trim: false }),
+        Paragraph::new(vec![
+            Line::from(language.text("github-cli-missing")),
+            Line::default(),
+            Line::from(language.text(install)),
+            Line::styled(GITHUB_CLI_INSTALL, command_style),
+            Line::from(language.text(paste_install)),
+            Line::default(),
+            Line::from(language.text("github-cli-sign-in-step")),
+            Line::styled(github_login_command(), command_style),
+            Line::from(language.text(paste_sign_in)),
+            Line::from(language.text("github-cli-finish-sign-in")),
+        ])
+        .style(style(TEXT, PANE))
+        .wrap(Wrap { trim: true }),
         body,
     );
-    buttons(
-        frame,
-        actions,
-        &language.text(copy),
-        &format!("{} [Esc]", language.text("button-close")),
-        screen,
-    );
+    if let Some(feedback) = feedback.filter(|_| actions_start > 0) {
+        label(
+            frame,
+            row(inner, body.height),
+            &feedback.render(language),
+            style(TEXT, PANE),
+        );
+    }
 }
 
 fn field(frame: &mut Frame<'_>, area: Rect, input: &TextBuffer, left: &mut usize, focused: bool) {
