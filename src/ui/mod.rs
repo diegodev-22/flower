@@ -210,6 +210,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
     }
     status::draw(frame, app, footer);
     editor::draw_completion(frame, app, &screen);
+    source_control::draw_commit_tooltip(frame, app, &mut screen, border);
 
     dialogs::draw(frame, app, border, &mut screen);
     screen

@@ -9,6 +9,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Hover over a commit in Git / GitHub to see its author, date and time, commit
+  message and short hash, and counts for changed files, insertions, and deletions.
+  Long messages wrap, with mouse-wheel scrolling when they exceed the terminal height.
 - Preview new files and folders in the Explorer while typing their names,
   automatically scrolling to the pending entry.
 - Right-click Explorer entries to rename them, move them to the trash, or
@@ -168,6 +171,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Keep the Git commit tooltip next to the mouse pointer and flip it away from
+  the terminal edge when needed.
 - Apply saved General and Editing preferences to other open Noria instances
   without reopening their tabs.
 - Show the full Git history available locally, including commits reachable

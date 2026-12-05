@@ -14,14 +14,13 @@ use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
 };
-use unicode_segmentation::UnicodeSegmentation;
 
-use crate::{
-    editor::text::{TextBuffer, display_width},
-    i18n::Language,
+use crate::{editor::text::TextBuffer, i18n::Language};
+
+use crate::ui::{
+    Axis, EditorViewTarget, MUTED, TERMINAL_STYLE, label, pane_scrollbar, row,
+    text::{append, wrap_line},
 };
-
-use crate::ui::{Axis, EditorViewTarget, MUTED, TERMINAL_STYLE, label, pane_scrollbar, row};
 
 const MAX_PREVIEW_BYTES: usize = 512 * 1024;
 const HEADING: Color = Color::Rgb(139, 217, 232);
@@ -506,60 +505,5 @@ impl MarkdownLines {
         {
             self.lines.push((Line::default(), source.end..source.end));
         }
-    }
-}
-
-fn append(spans: &mut Vec<Span<'static>>, text: &str, style: Style) {
-    if let Some(span) = spans.last_mut().filter(|span| span.style == style) {
-        span.content.to_mut().push_str(text);
-    } else if !text.is_empty() {
-        spans.push(Span::styled(text.to_owned(), style));
-    }
-}
-
-/// Wraps at word boundaries where possible and splits oversized words by grapheme.
-fn wrap_line(line: &Line<'static>, width: usize, rows: &mut Vec<Line<'static>>) {
-    if line
-        .spans
-        .iter()
-        .map(|span| display_width(&span.content))
-        .sum::<usize>()
-        <= width
-    {
-        rows.push(line.clone());
-        return;
-    }
-    let mut column = 0;
-    let mut current = Vec::new();
-    for span in &line.spans {
-        for word in span.content.split_word_bounds() {
-            let cells = display_width(word);
-            if column + cells <= width {
-                append(&mut current, word, span.style);
-                column += cells;
-                continue;
-            }
-            if cells <= width && column > 0 && !word.trim().is_empty() {
-                rows.push(Line::from(std::mem::take(&mut current)));
-                append(&mut current, word, span.style);
-                column = cells;
-                continue;
-            }
-            for grapheme in word.graphemes(true) {
-                let cells = display_width(grapheme);
-                if column + cells > width {
-                    rows.push(Line::from(std::mem::take(&mut current)));
-                    column = 0;
-                    if grapheme == " " {
-                        continue;
-                    }
-                }
-                append(&mut current, grapheme, span.style);
-                column += cells;
-            }
-        }
-    }
-    if !current.is_empty() {
-        rows.push(Line::from(current));
     }
 }

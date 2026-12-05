@@ -22,6 +22,7 @@ pub(super) use history::History;
 pub(crate) use history::{HISTORY_GRAPH_COLUMNS, HistoryRow};
 pub(in crate::app) use line_baseline::{LineBaseline, read_line_baseline};
 pub(crate) use revisions::{CommitComparison, CommitFile, DiffLine};
+pub(super) use revisions::{CommitDetails, read_commit_details};
 use revisions::{compare, read_commit_files};
 
 #[derive(Default)]

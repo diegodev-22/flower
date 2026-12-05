@@ -15,8 +15,13 @@ checkout, local branches, fetched remote branches, and tags. Use **Fetch** to
 update remote-tracking branches. A shallow clone can only show the commits it
 has downloaded.
 
-The Git history can show changed files for a commit. Open a file to compare it
-with the current version in side-by-side editor views.
+Hover over a commit to see its author and timestamp (with time zone), short
+hash, full message, and counts for changed files, insertions, and deletions.
+Long messages wrap; if a tooltip shows `↕`, scroll with the wheel over the
+commit to read the rest. Merge statistics compare against the first parent,
+and binary files count as changed files without adding to the line totals.
+Expand a commit to see its changed files, then open a file for a side-by-side
+comparison with the previous revision.
 
 ## GitHub integration
 

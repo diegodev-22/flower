@@ -6,6 +6,7 @@
 //! the background and publish results for the workbench to consume.
 
 mod git;
+mod hover;
 
 use std::{
     collections::HashMap,
@@ -18,7 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{editor::text::TextBuffer, i18n::Message};
+use crate::{editor::text::TextBuffer, i18n::Message, ui::Screen};
 
 use super::{App, Focus, Overlay};
 use git::{CommandError, Operation, OperationOutput};
@@ -169,6 +170,7 @@ pub(crate) struct SourceControl {
     pub(crate) repo: Option<Repository>,
     pub(crate) notice: Option<Message>,
     pub(crate) comparison: Option<Box<CommitComparison>>,
+    pub(crate) hover: hover::CommitHover,
     expanded_commits: HashMap<String, ExpandedCommit>,
     comparison_requested: bool,
     decorations: HashMap<PathBuf, GitDecoration>,
@@ -211,6 +213,7 @@ impl Default for SourceControl {
             repo: None,
             notice: None,
             comparison: None,
+            hover: hover::CommitHover::default(),
             expanded_commits: HashMap::new(),
             comparison_requested: false,
             decorations: HashMap::new(),
@@ -319,7 +322,10 @@ impl SourceControl {
                             }
                         }
                     }
-                    _ => self.expanded_commits.clear(),
+                    _ => {
+                        self.expanded_commits.clear();
+                        self.hover = hover::CommitHover::default();
+                    }
                 }
                 self.repo = repo;
                 self.scroll(0, 0);
@@ -327,6 +333,7 @@ impl SourceControl {
             Err(error) => {
                 self.repo = None;
                 self.expanded_commits.clear();
+                self.hover = hover::CommitHover::default();
                 self.notice = Some(Message::error("git-error", error));
             }
         }
@@ -351,6 +358,7 @@ impl SourceControl {
             self.context = Some(context.to_path_buf());
             self.repo = None;
             self.expanded_commits.clear();
+            self.hover = hover::CommitHover::default();
             self.close_comparison();
             self.notice = None;
             self.decorations.clear();
@@ -470,6 +478,16 @@ impl SourceControl {
 }
 
 impl App {
+    /// Updates the tooltip request from the latest rendered commit targets.
+    pub(crate) fn update_commit_hover(&mut self, screen: &Screen) {
+        let target = self.hovered_git_commit(screen).and_then(|(index, _)| {
+            let repo = self.git.repo.as_ref()?;
+            let commit = repo.history.rows.get(index)?.commit.as_ref()?;
+            Some((repo.root.as_path(), commit.hash.as_str()))
+        });
+        self.git.hover.update(target);
+    }
+
     /// Uses the open project, then the active file's folder, then the launch directory.
     pub(super) fn workspace_directory(&self) -> &Path {
         self.explorer
@@ -631,6 +649,7 @@ impl App {
             }
             GitAction::Refresh => {
                 self.git.notice = None;
+                self.git.hover = hover::CommitHover::default();
                 self.set_explorer_collapsed(false);
                 self.git.visible = true;
                 self.refresh_source_control(true);

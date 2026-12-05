@@ -173,7 +173,10 @@ fn loads_all_reachable_commits_and_reuses_unchanged_history()
         .collect();
     assert_eq!(commits.len(), 58);
     assert!(commits.contains_key("History 01"));
-    assert!(commits.contains_key("Fetched branch"));
+    assert_eq!(
+        commits["Fetched branch"].author_date,
+        "2023-11-15 00:43:20 +0230"
+    );
     assert!(commits.contains_key("Tagged commit"));
     assert!(commits.contains_key("Detached commit"));
 
@@ -183,5 +186,45 @@ fn loads_all_reachable_commits_and_reuses_unchanged_history()
     let changed = read_repository(root.to_path_buf(), Vec::new(), Some(&repo.history))?;
     assert!(!Arc::ptr_eq(&repo.history, &changed.history));
     assert!(changed.branches.iter().any(|branch| branch == "retained"));
+    Ok(())
+}
+
+#[test]
+fn reads_full_commit_messages_and_first_parent_statistics() -> Result<(), Box<dyn std::error::Error>>
+{
+    let directory = tempdir()?;
+    let root = directory.path();
+    git_text(root, ["init", "--initial-branch=main"])?;
+    git_text(root, ["config", "user.name", "Noria Test"])?;
+    git_text(root, ["config", "user.email", "test@example.invalid"])?;
+    git_text(root, ["config", "commit.gpgsign", "false"])?;
+    std::fs::write(root.join("before.txt"), "first\nsecond\n")?;
+    git_text(root, ["add", "--all"])?;
+    git_text(root, ["commit", "-m", "Root"])?;
+    let stats = read_commit_details(root, "HEAD")?;
+    assert_eq!((stats.files, stats.insertions, stats.deletions), (1, 2, 0));
+
+    git_text(root, ["switch", "-c", "feature"])?;
+    git_text(root, ["mv", "before.txt", "after.txt"])?;
+    std::fs::write(root.join("binary"), [0, 1, 2])?;
+    git_text(root, ["add", "--all"])?;
+    git_text(
+        root,
+        ["commit", "-m", "Rename", "-m", "First line\nSecond line"],
+    )?;
+    let stats = read_commit_details(root, "HEAD")?;
+    assert_eq!(stats.message, "Rename\n\nFirst line\nSecond line");
+    assert_eq!((stats.files, stats.insertions, stats.deletions), (2, 0, 0));
+
+    git_text(root, ["switch", "main"])?;
+    std::fs::write(root.join("main-only.txt"), "main\n")?;
+    git_text(root, ["add", "--all"])?;
+    git_text(root, ["commit", "-m", "Main-only change"])?;
+    git_text(root, ["merge", "--no-ff", "-m", "Merge feature", "feature"])?;
+    let stats = read_commit_details(root, "HEAD")?;
+    assert_eq!((stats.files, stats.insertions, stats.deletions), (2, 0, 0));
+    git_text(root, ["commit", "--allow-empty", "-m", "Empty"])?;
+    let stats = read_commit_details(root, "HEAD")?;
+    assert_eq!((stats.files, stats.insertions, stats.deletions), (0, 0, 0));
     Ok(())
 }

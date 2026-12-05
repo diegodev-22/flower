@@ -12,6 +12,8 @@ pub(crate) struct Commit {
     pub(crate) hash: String,
     pub(crate) summary: String,
     pub(crate) author: String,
+    /// The author's recorded time, including its original UTC offset.
+    pub(crate) author_date: String,
     pub(crate) merge: bool,
 }
 
@@ -76,7 +78,7 @@ impl History {
             "--no-decorate",
             "--no-show-signature",
             "--encoding=UTF-8",
-            "--format=tformat:%x09%H%x00%P%x00%an%x00%s",
+            "--format=tformat:%x09%H%x00%P%x00%an%x00%ai%x00%s",
             "--branches",
             "--remotes",
             "--tags",
@@ -110,13 +112,14 @@ fn parse_graph(log: &str) -> Vec<HistoryRow> {
         .map(|line| {
             let (graph, fields) = line.split_once('\t').unwrap_or((line, ""));
             let commit = (|| {
-                let mut fields = fields.splitn(4, '\0');
+                let mut fields = fields.splitn(5, '\0');
                 let hash = fields.next()?;
                 let parents = fields.next()?;
                 Some(Commit {
                     hash: hash.to_owned(),
                     merge: parents.contains(' '),
                     author: fields.next()?.to_owned(),
+                    author_date: fields.next()?.to_owned(),
                     summary: fields.next()?.to_owned(),
                 })
             })();

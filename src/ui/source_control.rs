@@ -6,9 +6,9 @@
 
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Margin, Rect},
+    layout::{Constraint, Layout, Margin, Position, Rect},
     style::{Color, Modifier},
-    text::Line,
+    text::{Line, Span},
     widgets::{Paragraph, Wrap},
 };
 
@@ -20,12 +20,13 @@ use crate::{
     },
     editor::text::{clip_line, display_width},
     i18n::{Language, Message},
+    settings::ExplorerSide,
 };
 
 use super::{
     ACCENT, Axis, BAR, INK, MUTED, PANE, Screen, TERMINAL_STYLE, TEXT, WARNING, buttons,
-    buttons_in_row, dialog, dialogs::field, label, pane, pane_scrollbar, popup_content, row, style,
-    workbench_border,
+    buttons_in_row, dialog, dialogs::field, label, pane, pane_scrollbar, popup, popup_content, row,
+    style, text::wrap_line, workbench_border,
 };
 
 pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
@@ -126,6 +127,165 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         screen.git_scroll = pane_scrollbar(frame, track, Axis::Vertical, git.top, last);
     }
     draw_entries(frame, repo, language, git, screen);
+}
+
+/// Shows commit metadata beside the pointer without changing the row's click target.
+pub(super) fn draw_commit_tooltip(
+    frame: &mut Frame<'_>,
+    app: &App,
+    screen: &mut Screen,
+    border: Color,
+) {
+    let Some((index, point)) = app.hovered_git_commit(screen) else {
+        return;
+    };
+    let Some(commit) = app
+        .git
+        .repo
+        .as_ref()
+        .and_then(|repo| repo.history.rows.get(index))
+        .and_then(|row| row.commit.as_ref())
+    else {
+        return;
+    };
+    let bounds = frame.area();
+    if bounds.height < 3 {
+        return;
+    }
+    let language = app.language();
+    let short_hash = commit.hash.get(..12).unwrap_or(&commit.hash);
+    let title = format!("{} · {short_hash}", language.text("git-commit-details"));
+    let details = app.git.hover.details(&commit.hash);
+    let message = details
+        .flatten()
+        .map_or(commit.summary.as_str(), |details| &details.message);
+    let muted = style(MUTED, PANE);
+    let text = |value: &str| clip_line(value, 0, display_width(value));
+    let metadata = format!("{} · {}", commit.author, commit.author_date);
+    let header = Line::from(Span::styled(text(&metadata), muted));
+    let body: Vec<_> = message
+        .lines()
+        .map(|line| Line::from(Span::styled(text(line), style(TEXT, PANE))))
+        .collect();
+    let footer = match details {
+        Some(Some(details)) => {
+            let count = |id, count: u64| Message::new(id).with("count", count).render(language);
+            Line::from(vec![
+                Span::styled(
+                    count("git-commit-files-changed", details.files as u64),
+                    muted,
+                ),
+                Span::styled(", ", muted),
+                Span::styled(
+                    count("git-commit-insertions", details.insertions),
+                    style(Color::Green, PANE),
+                ),
+                Span::styled(", ", muted),
+                Span::styled(
+                    count("git-commit-deletions", details.deletions),
+                    style(Color::Red, PANE),
+                ),
+            ])
+        }
+        Some(None) => Line::from(Span::styled(
+            language.text("git-commit-stats-unavailable"),
+            muted,
+        )),
+        None => Line::from(Span::styled(
+            language.text("git-commit-stats-loading"),
+            muted,
+        )),
+    };
+    let content_width = body.iter().map(Line::width).fold(
+        header
+            .width()
+            .max(footer.width())
+            .max(display_width(&title)),
+        usize::max,
+    );
+    let width = (content_width + 6).min(82) as u16;
+    let Some((x, width)) =
+        commit_tooltip_columns(bounds, point, width, app.settings.preferences.explorer_side)
+    else {
+        return;
+    };
+    let mut area = Rect::new(x, bounds.y, width, bounds.height);
+    let content = popup_content(area.inner(Margin::new(1, 1)));
+    let columns = usize::from(content.width);
+    let mut rows = Vec::new();
+    wrap_line(&header, columns, &mut rows);
+    let header_rows = rows.len();
+    for line in &body {
+        wrap_line(line, columns, &mut rows);
+    }
+    let footer_start = rows.len();
+    rows.push(Line::default());
+    wrap_line(&footer, columns, &mut rows);
+    let visible = rows.len().min(usize::from(content.height));
+    area.height = visible as u16 + 2;
+    area.y = point
+        .y
+        .saturating_sub(1)
+        .clamp(bounds.top(), bounds.bottom() - area.height);
+    let last = rows.len() - visible;
+    screen.git_tooltip_last = last;
+    let title = if last > 0 {
+        format!("↕ {title}")
+    } else {
+        title
+    };
+    let inner = popup_content(popup(frame, area, &title, border));
+    let top = app.git.hover.top(&commit.hash).min(last);
+    // Keep author and statistics in view whenever there's room for both and
+    // at least one message row. On tiny terminals, scroll the entire tooltip.
+    let fixed_rows = header_rows + rows.len() - footer_start;
+    let scroll = if fixed_rows < visible {
+        header_rows..footer_start
+    } else {
+        0..rows.len()
+    };
+    let displayed = rows[..scroll.start]
+        .iter()
+        .chain(&rows[scroll.start + top..scroll.end - (last - top)])
+        .chain(&rows[scroll.end..]);
+    for (offset, line) in displayed.enumerate() {
+        frame
+            .buffer_mut()
+            .set_line(inner.x, inner.y + offset as u16, line, inner.width);
+    }
+}
+
+/// Opens toward the editor when possible, flipping or clipping within the terminal.
+fn commit_tooltip_columns(
+    bounds: Rect,
+    point: Position,
+    desired_width: u16,
+    sidebar: ExplorerSide,
+) -> Option<(u16, u16)> {
+    if !bounds.contains(point) {
+        return None;
+    }
+    let left = point.x - bounds.left();
+    let right = bounds.right() - point.x - 1;
+    let prefer_right = sidebar == ExplorerSide::Left;
+    let (preferred, opposite) = if prefer_right {
+        (right, left)
+    } else {
+        (left, right)
+    };
+    let use_preferred = preferred >= desired_width || preferred >= opposite;
+    let show_right = if use_preferred {
+        prefer_right
+    } else {
+        !prefer_right
+    };
+    let (x, width) = if show_right {
+        (point.x + 1, desired_width.min(right))
+    } else {
+        let width = desired_width.min(left);
+        (point.x - width, width)
+    };
+    (width >= 4).then_some((x, width))
 }
 
 fn draw_controls(frame: &mut Frame<'_>, area: Rect, expanded: bool, screen: &mut Screen) {

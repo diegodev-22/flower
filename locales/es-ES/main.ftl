@@ -196,6 +196,15 @@ git-diff = Diferencias del archivo
 git-commit-details = Detalles del commit
 git-changes = Cambios
 git-history = Historial
+git-commit-files-changed =
+    { $count ->
+        [one] { $count } archivo modificado
+       *[other] { $count } archivos modificados
+    }
+git-commit-insertions = { $count } (+)
+git-commit-deletions = { $count } (-)
+git-commit-stats-loading = Cargando las estadísticas del commit…
+git-commit-stats-unavailable = Estadísticas del commit no disponibles
 git-no-changes = No hay cambios
 git-no-commits = Aún no hay commits
 git-no-commit-files = Sin cambios de archivos

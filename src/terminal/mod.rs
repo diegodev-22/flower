@@ -86,6 +86,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
     while !app.should_exit {
         let now = Instant::now();
         redraw |= app.consoles.drain() | app.poll_source_control();
+        redraw |= app.git.hover.poll();
         redraw |= app.poll_completion();
         if now >= next_refresh {
             app.refresh();
@@ -116,6 +117,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
             active_terminal.draw(|frame| {
                 screen = ui::draw(frame, app, session.pointer_reset.is_none());
             })?;
+            app.update_commit_hover(&screen);
             session.set_resize_pointer(active_terminal.backend_mut(), screen.resize_pointer)?;
             redraw = false;
         }
@@ -134,6 +136,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
             app.status_deadline(),
             (!app.consoles.sessions.is_empty()
                 || app.git.needs_poll()
+                || app.git.hover.needs_poll()
                 || app.completion_busy()
                 || app.line_markers_busy())
             .then(|| now + PANEL_POLL_INTERVAL),

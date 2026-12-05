@@ -17,6 +17,19 @@ use crate::{
 };
 
 impl App {
+    /// Returns the commit beneath the pointer when no modal or drag owns input.
+    pub(crate) fn hovered_git_commit(&self, screen: &Screen) -> Option<(usize, Position)> {
+        if !self.pointer_hover
+            || !matches!(self.overlay, Overlay::None)
+            || self.scroll_drag.is_some()
+            || self.selecting_text
+        {
+            return None;
+        }
+        let point = self.pointer?;
+        Some((screen.git_commit_at(point)?, point))
+    }
+
     /// Updates hover state and reports whether a different target is highlighted.
     pub(super) fn mouse_moved(&mut self, point: Position, screen: &Screen) -> bool {
         let hover_target = |point| {
@@ -46,6 +59,7 @@ impl App {
             *selected = screen.explorer_actions[index].0;
         }
         let previous = self.pointer.map(hover_target);
+        let previous_commit = self.hovered_git_commit(screen);
         let panes = |point| {
             (
                 screen.explorer.contains(point),
@@ -65,15 +79,33 @@ impl App {
         };
         let previous_panes = self.pointer.map(panes).unwrap_or_default();
         self.pointer = Some(point);
+        self.pointer_hover = true;
         previous != Some(hover_target(point))
             || previous_panes != panes(point)
             || previous_context != context
+            || previous_commit != self.hovered_git_commit(screen)
     }
 
     /// Handles pointer input other than ordinary hover movement.
     pub(super) fn mouse(&mut self, mouse: MouseEvent, screen: &Screen) {
         let point = Position::new(mouse.column, mouse.row);
+        if screen.git_tooltip_last > 0
+            && let Some((index, _)) = self.hovered_git_commit(screen)
+            && screen.git_commit_at(point) == Some(index)
+        {
+            let delta = match mouse.kind {
+                MouseEventKind::ScrollUp => -3,
+                MouseEventKind::ScrollDown => 3,
+                _ => 0,
+            };
+            if delta != 0 {
+                self.pointer = Some(point);
+                self.git.hover.scroll(delta, screen.git_tooltip_last);
+                return;
+            }
+        }
         let previous = self.pointer.replace(point);
+        self.pointer_hover = false;
         if mouse.kind == MouseEventKind::Down(MouseButton::Right) {
             self.right_click(point, screen);
             return;
@@ -129,14 +161,7 @@ impl App {
         {
             return;
         }
-        if let Some(index) = screen
-            .git_buttons
-            .iter()
-            .find_map(|(action, area)| match action {
-                GitAction::ShowCommit(index) if area.contains(point) => Some(*index),
-                _ => None,
-            })
-        {
+        if let Some(index) = screen.git_commit_at(point) {
             self.git_action(GitAction::CommitDetails(index));
         }
     }

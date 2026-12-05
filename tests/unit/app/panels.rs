@@ -18,8 +18,9 @@ use ratatui::{
     style::Color,
 };
 
-use super::{App, Settings, click, key, mouse, render};
+use super::{App, Settings, click, key, mouse, render, screen_contains};
 use crate::app::{ConsoleAction, Focus, GitAction};
+use crate::settings::ExplorerSide;
 
 #[test]
 fn collapses_explorer_and_git_at_the_scrollbar_header() -> std::io::Result<()> {
@@ -488,14 +489,30 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     git(&["config", "user.email", "noria-test@example.invalid"])?;
     git(&["config", "commit.gpgsign", "false"])?;
     let subject = "Fix 表示 and keep the complete subject available in commit details";
+    fs::write(root.join("base.txt"), "remove this\n")?;
+    git(&["add", "base.txt"])?;
     git(&["commit", "--allow-empty", "-m", "Initial commit"])?;
     git(&["branch", "feature/a-very-long-branch-name"])?;
     git(&["switch", "-c", "review"])?;
-    git(&["commit", "--allow-empty", "-m", "Review"])?;
+    fs::write(root.join("base.txt"), "add this\nadd another\n")?;
+    git(&[
+        "commit",
+        "-a",
+        "--date=2024-02-29T12:34:56-05:00",
+        "-m",
+        "Review",
+        "-m",
+        "This paragraph includes a deliberately long sentence that is wrapped in the tooltip and includes the full message marker.",
+    ])?;
+    let review_hash = git(&["rev-parse", "--short=12", "HEAD"])?;
     git(&["switch", "main"])?;
     git(&["merge", "--no-ff", "-m", subject, "review"])?;
     let hash = git(&["rev-parse", "--short", "HEAD"])?;
-    git(&["commit", "--allow-empty", "-m", "Polish"])?;
+    let long_body = (1..=50)
+        .map(|line| format!("Message detail {line:02}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    git(&["commit", "--allow-empty", "-m", "Polish", "-m", &long_body])?;
     fs::write(root.join("draft.txt"), "uncommitted")?;
     let settings = Settings::at(folder.path().join("config"), folder.path().join("state"));
     let mut app = App::start(root.to_path_buf(), settings, None);
@@ -577,6 +594,81 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     assert_eq!(author.bg, Color::Reset);
     assert!(screen.git_scroll.track.is_empty());
 
+    assert!(!screen_contains(&terminal, "Commit Details"));
+    let move_to = |app: &mut App, screen: &crate::ui::Screen, point: Position| {
+        app.handle(
+            Event::Mouse(MouseEvent {
+                kind: MouseEventKind::Moved,
+                column: point.x,
+                row: point.y,
+                modifiers: KeyModifiers::NONE,
+            }),
+            screen,
+        )
+    };
+    assert!(move_to(&mut app, &screen, review.as_position()));
+    let hovered = finish_commit_hover(&mut terminal, &mut app);
+    let buffer = terminal.backend().buffer();
+    let lines: Vec<String> = buffer
+        .content
+        .chunks(usize::from(buffer.area.width))
+        .map(|cells| cells.iter().map(|cell| cell.symbol()).collect())
+        .collect();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains(&format!("Commit Details · {review_hash}")))
+    );
+    assert!(lines.windows(2).any(|rows| {
+        rows[0].contains("Noria Test · 2024-02-29 12:34:56 -0500") && rows[1].contains("Review")
+    }));
+    assert!(screen_contains(&terminal, "full message marker."));
+    assert!(screen_contains(&terminal, "1 file changed, 2 (+), 1 (-)"));
+    let move_inside_row = Position::new(review.x + 4, review.y);
+    assert!(move_to(&mut app, &hovered, move_inside_row));
+    let hovered = render(&mut terminal, &mut app);
+    assert!(
+        (0..36)
+            .any(|y| { terminal.backend().buffer()[(move_inside_row.x + 1, y)].symbol() == "╭" }),
+        "the tooltip follows horizontal movement within a commit"
+    );
+    assert!(move_to(&mut app, &hovered, latest.as_position()));
+    let mut hovered = finish_commit_hover(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "0 files changed, 0 (+), 0 (-)"));
+    assert!(!screen_contains(&terminal, "full message marker."));
+    assert!(screen_contains(&terminal, "Message detail 01"));
+    assert!(!screen_contains(&terminal, "Message detail 50"));
+    assert!(hovered.git_tooltip_last > 0);
+    let original_top = app.git.top;
+    for _ in 0..hovered.git_tooltip_last.div_ceil(3) {
+        mouse(
+            &mut app,
+            &hovered,
+            MouseEventKind::ScrollDown,
+            latest.as_position(),
+        );
+        hovered = render(&mut terminal, &mut app);
+    }
+    assert!(screen_contains(&terminal, "Message detail 50"));
+    assert!(screen_contains(&terminal, "0 files changed, 0 (+), 0 (-)"));
+    assert_eq!(app.git.top, original_top);
+    assert!(move_to(&mut app, &hovered, list.as_position()));
+    let unhovered = render(&mut terminal, &mut app);
+    assert!(!screen_contains(&terminal, "Commit Details"));
+
+    let collapsed_rows = app.git.list_len();
+    click(&mut app, &unhovered, latest);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.git.needs_poll() {
+        assert!(
+            Instant::now() < deadline,
+            "expanding the commit did not finish"
+        );
+        if !app.poll_source_control() {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+    assert_eq!(app.git.list_len(), collapsed_rows + 1);
     app.git.height = Some(10);
     let compact = render(&mut terminal, &mut app);
     let bar = compact.git_scroll;
@@ -620,7 +712,51 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     );
     mouse(&mut app, &scrolled, MouseEventKind::ScrollUp, bottom);
     assert_eq!(app.git.top, last.saturating_sub(3));
+
+    app.git.height = None;
+    app.settings.preferences.explorer_side = ExplorerSide::Right;
+    let right = render(&mut terminal, &mut app);
+    let review_row = |screen: &crate::ui::Screen| {
+        screen
+            .git_buttons
+            .iter()
+            .find_map(|(action, area)| (*action == GitAction::ShowCommit(2)).then_some(*area))
+            .expect("review commit is visible")
+    };
+    let commit = review_row(&right);
+    let point = Position::new(commit.x + 4, commit.y);
+    assert!(move_to(&mut app, &right, point));
+    render(&mut terminal, &mut app);
+    assert!(
+        (0..36).any(|y| terminal.backend().buffer()[(point.x - 1, y)].symbol() == "╮"),
+        "a right sidebar opens the tooltip immediately to the left of the pointer"
+    );
+
+    app.settings.preferences.explorer_side = ExplorerSide::Left;
+    app.explorer_width = Some(70);
+    let wide_sidebar = render(&mut terminal, &mut app);
+    let commit = review_row(&wide_sidebar);
+    let point = Position::new(commit.right() - 3, commit.y);
+    assert!(move_to(&mut app, &wide_sidebar, point));
+    render(&mut terminal, &mut app);
+    assert!(
+        (0..36).any(|y| terminal.backend().buffer()[(point.x - 1, y)].symbol() == "╮"),
+        "a left sidebar flips the tooltip when the pointer is too close to the right edge"
+    );
     Ok(())
+}
+
+fn finish_commit_hover(terminal: &mut Terminal<TestBackend>, app: &mut App) -> crate::ui::Screen {
+    let screen = render(terminal, app);
+    app.update_commit_hover(&screen);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.git.hover.needs_poll() {
+        assert!(Instant::now() < deadline, "commit tooltip did not finish");
+        if !app.git.hover.poll() {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+    render(terminal, app)
 }
 
 #[test]

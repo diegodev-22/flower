@@ -1,4 +1,4 @@
-//! Renders editable text with selection and per-grapheme foreground colors.
+//! Renders editable text and wraps styled display text in terminal cells.
 //!
 //! Selection uses document byte offsets, whereas syntax runs use byte
 //! offsets within a logical line. Clipping works in terminal cells, so a
@@ -12,10 +12,11 @@ use ratatui::{
     style::{Color, Style},
     text::{Line, Span},
 };
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::editor::{
     syntax::SyntaxRun,
-    text::{display_width_from, single_cell_ascii, visible_graphemes},
+    text::{display_width, display_width_from, single_cell_ascii, visible_graphemes},
 };
 
 use super::{TEXT, style};
@@ -110,10 +111,57 @@ impl TextLine<'_> {
     }
 }
 
-fn append(spans: &mut Vec<Span<'static>>, text: &str, style: Style) {
+pub(super) fn append(spans: &mut Vec<Span<'static>>, text: &str, style: Style) {
     if let Some(last) = spans.last_mut().filter(|last| last.style == style) {
         last.content.to_mut().push_str(text);
-    } else {
+    } else if !text.is_empty() {
         spans.push(Span::styled(text.to_owned(), style));
+    }
+}
+
+/// Wraps sanitized text at word boundaries, splitting oversized words by grapheme.
+pub(super) fn wrap_line(line: &Line<'static>, width: usize, rows: &mut Vec<Line<'static>>) {
+    if line
+        .spans
+        .iter()
+        .map(|span| display_width(&span.content))
+        .sum::<usize>()
+        <= width
+    {
+        rows.push(line.clone());
+        return;
+    }
+    let mut column = 0;
+    let mut current = Vec::new();
+    for span in &line.spans {
+        for word in span.content.split_word_bounds() {
+            let cells = display_width(word);
+            if column + cells <= width {
+                append(&mut current, word, span.style);
+                column += cells;
+                continue;
+            }
+            if cells <= width && column > 0 && !word.trim().is_empty() {
+                rows.push(Line::from(std::mem::take(&mut current)));
+                append(&mut current, word, span.style);
+                column = cells;
+                continue;
+            }
+            for grapheme in word.graphemes(true) {
+                let cells = display_width(grapheme);
+                if column + cells > width {
+                    rows.push(Line::from(std::mem::take(&mut current)));
+                    column = 0;
+                    if grapheme == " " {
+                        continue;
+                    }
+                }
+                append(&mut current, grapheme, span.style);
+                column += cells;
+            }
+        }
+    }
+    if !current.is_empty() {
+        rows.push(Line::from(current));
     }
 }
