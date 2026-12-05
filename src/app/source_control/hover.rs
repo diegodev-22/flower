@@ -15,7 +15,7 @@ use std::{
 use super::git::{CommitDetails, read_commit_details};
 
 const CACHE_SIZE: usize = 32;
-const HOVER_DELAY: Duration = Duration::from_millis(1500);
+const HOVER_DELAY: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 pub(crate) struct CommitHover {

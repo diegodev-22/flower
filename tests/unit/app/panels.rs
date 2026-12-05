@@ -609,7 +609,7 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     assert!(move_to(&mut app, &screen, review.as_position()));
     let hover_started = Instant::now();
     app.update_commit_hover(&screen, hover_started);
-    let reveal_at = hover_started + Duration::from_millis(1500);
+    let reveal_at = hover_started + Duration::from_secs(1);
     assert_eq!(app.git.hover.deadline(), Some(reveal_at));
     assert!(!app.git.hover.poll(reveal_at - Duration::from_millis(1)));
     assert!(!app.git.hover.needs_poll());
