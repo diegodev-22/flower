@@ -7,6 +7,7 @@ mod commit_comparison;
 mod completion;
 mod editing;
 mod editor_split;
+mod explorer;
 mod general;
 mod line_markers;
 mod markdown;

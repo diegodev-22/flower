@@ -1,8 +1,8 @@
 //! Renders the project tree and its Git decorations without mutating documents.
 //!
 //! The renderer clips the prepared tree snapshot to the current viewport.
-//! The sidebar toggle is drawn for both the expanded view and the collapsed
-//! strip, even when the tree has no entries.
+//! The explorer toolbar is visible on hover. The collapsed strip only offers
+//! the control to reopen the sidebar.
 
 use ratatui::{
     Frame,
@@ -13,8 +13,11 @@ use ratatui::{
 };
 
 use crate::{
-    app::{App, Entry, Focus, GitDecoration, OPEN_FOLDER_ICON, file_name},
-    editor::text::{display_width_from, visible_graphemes},
+    app::{
+        App, Entry, EntryNameAction, Focus, GitDecoration, NewEntryKind, OPEN_FOLDER_ICON, Overlay,
+        file_name, reveal,
+    },
+    editor::text::{clip_line, display_width_from, visible_graphemes},
     settings::ExplorerSide,
 };
 
@@ -29,7 +32,10 @@ const TREE_GUIDE: Color = Color::Rgb(79, 85, 95);
 pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     if !screen.explorer_rail.is_empty() {
         let border = workbench_border(app.settings.preferences.border_color, false);
-        frame.render_widget(pane("", border, TERMINAL_STYLE), screen.explorer_rail);
+        let block = pane("", border, TERMINAL_STYLE);
+        let header = row(block.inner(screen.explorer_rail), 0);
+        frame.render_widget(block, screen.explorer_rail);
+        draw_toolbar(frame, app, screen.explorer_rail, header, screen);
         return;
     }
     if screen.explorer.is_empty() {
@@ -43,10 +49,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let block = pane(&title, border, TERMINAL_STYLE);
     let inner = block.inner(screen.explorer);
     frame.render_widget(block, screen.explorer);
-    let mut title_area = row(inner, 0);
-    if screen.explorer_toggle.y == title_area.y && !screen.explorer_toggle.is_empty() {
-        title_area.width = screen.explorer_toggle.x.saturating_sub(title_area.x);
-    }
+    let title_area = draw_toolbar(frame, app, screen.explorer, row(inner, 0), screen);
     screen.explorer_rows = Rect::new(
         inner.x,
         inner.y.saturating_add(1),
@@ -91,8 +94,45 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     explorer.left = explorer.left.min(left_limit);
     let area = screen.explorer_rows;
     let height = usize::from(area.height);
-    explorer.prepare_view(height);
-    let last = explorer.rows.len().saturating_sub(height.max(1));
+    let preview = match &app.overlay {
+        Overlay::EntryName {
+            action: EntryNameAction::Create { kind, folder },
+            input,
+            ..
+        } => {
+            let name = input.as_str();
+            let directory = matches!(kind, NewEntryKind::Folder);
+            explorer
+                .creation_row(folder, directory, name)
+                .map(|(index, depth)| {
+                    let (chevron, icon) = Entry::markers_for(directory, false);
+                    let mut text = format!("{}{chevron}{icon}", Entry::tree_prefix(depth));
+                    let column = display_width_from(&text, 0);
+                    let name = if name.is_empty() {
+                        language.text(kind.title())
+                    } else {
+                        name.into()
+                    };
+                    text.push_str(&name);
+                    (index, text, column)
+                })
+        }
+        _ => None,
+    };
+    let total = explorer.rows.len() + usize::from(preview.is_some());
+    // Leave room for the provisional name even when a deep folder's guides
+    // would otherwise fill the entire viewport.
+    let left = preview.as_ref().map_or(explorer.left, |(_, _, column)| {
+        explorer.left.max(column.saturating_sub(width / 2))
+    });
+    let last = total.saturating_sub(height.max(1));
+    if let Some((index, ..)) = preview.as_ref().filter(|_| height > 0) {
+        explorer.top = reveal(explorer.top, *index, height).min(last);
+        // Return to the actual selection if the provisional entry is cancelled.
+        explorer.reveal_selection = true;
+    } else {
+        explorer.prepare_view(height);
+    }
     if show_scrollbars && last > 0 && height >= 2 && vertical_space > 0 {
         screen.explorer_scroll = pane_scrollbar(
             frame,
@@ -111,7 +151,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
             left_limit,
         );
     }
-    if explorer.rows.is_empty() {
+    if total == 0 {
         label(
             frame,
             row(area, 0),
@@ -120,21 +160,30 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         );
         return;
     }
-    for (line, entry) in explorer
-        .rows
-        .iter()
-        .skip(explorer.top)
-        .take(height)
-        .enumerate()
-    {
-        let selected = focused && explorer.top + line == explorer.selected;
+    for (line, index) in (explorer.top..total).take(height).enumerate() {
         let row = row(area, line as u16);
+        let mut tree_index = index;
+        if let Some((preview_row, text, _)) = &preview {
+            if index == *preview_row {
+                let text = clip_line(text, left, width);
+                label(
+                    frame,
+                    row,
+                    &text,
+                    style(MUTED, BAR).add_modifier(Modifier::ITALIC),
+                );
+                continue;
+            }
+            tree_index -= usize::from(index > *preview_row);
+        }
+        let entry = &explorer.rows[tree_index];
+        let selected = focused && tree_index == explorer.selected;
         let decoration = app.git.decoration(&entry.path);
         draw_explorer_entry(
             frame,
             row,
             entry,
-            explorer.left,
+            left,
             selected,
             decoration,
             folder_icon_color,
@@ -161,39 +210,56 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     }
 }
 
-/// Anchors the toggle in the header row above the tree's vertical track.
-pub(super) fn toggle_area(sidebar: Rect) -> Rect {
-    let width = sidebar.width.saturating_sub(2).min(3);
-    if width == 0 || sidebar.height < 3 {
-        return Rect::ZERO;
+/// Places the hovered toolbar at the right of the header and returns the remaining title area.
+fn draw_toolbar(
+    frame: &mut Frame<'_>,
+    app: &App,
+    pane: Rect,
+    mut header: Rect,
+    screen: &mut Screen,
+) -> Rect {
+    if header.is_empty() || !matches!(app.overlay, Overlay::None) {
+        return header;
     }
-    Rect::new(sidebar.right() - 1 - width, sidebar.y + 1, width, 1)
-}
-
-/// Draws the shared sidebar button on the explorer header, rail, or expanded Git toolbar.
-pub(super) fn draw_toggle(frame: &mut Frame<'_>, app: &App, screen: &Screen) {
-    let area = screen.explorer_toggle;
-    if area.is_empty() {
-        return;
-    }
-    let symbol = match (
+    let Some(point) = app.pointer.filter(|&point| pane.contains(point)) else {
+        return header;
+    };
+    let has_creation = !app.explorer_collapsed && app.explorer.is_some();
+    let width = if has_creation && header.width < 9 {
+        1
+    } else {
+        header.width.min(3)
+    };
+    let (symbol, compact) = match (
         app.settings.preferences.explorer_side,
         app.explorer_collapsed,
     ) {
-        (ExplorerSide::Left, false) | (ExplorerSide::Right, true) => "‹",
-        (ExplorerSide::Left, true) | (ExplorerSide::Right, false) => "›",
+        (ExplorerSide::Left, false) | (ExplorerSide::Right, true) => (" ‹ ", "‹"),
+        (ExplorerSide::Left, true) | (ExplorerSide::Right, false) => (" › ", "›"),
     };
-    let text = if area.width == 3 {
-        format!(" {symbol} ")
-    } else {
-        symbol.to_owned()
+    let can_create = has_creation && header.width >= width * 3;
+    let mut button = |symbol, compact| {
+        header.width -= width;
+        let area = Rect::new(header.right(), header.y, width, 1);
+        let colors = if area.contains(point) {
+            style(INK, MUTED)
+        } else {
+            style(TEXT, BAR)
+        };
+        label(
+            frame,
+            area,
+            if width == 1 { compact } else { symbol },
+            colors,
+        );
+        area
     };
-    let colors = if app.pointer.is_some_and(|point| area.contains(point)) {
-        style(INK, MUTED)
-    } else {
-        style(TEXT, BAR)
-    };
-    label(frame, area, &text, colors);
+    screen.explorer_toggle = button(symbol, compact);
+    if can_create {
+        screen.explorer_new_folder = button(" 🗀+", "🗀");
+        screen.explorer_new_file = button(" ▤+", "▤");
+    }
+    header
 }
 
 /// Renders clipped tree segments separately so guides, icons, and Git colors stay distinct.
@@ -220,7 +286,7 @@ fn draw_explorer_entry(
     let tree_style = base.fg(if selected { MUTED } else { TREE_GUIDE });
     let marker_style = base.fg(MUTED);
     let icon_style = base.fg(folder_icon_color);
-    let prefix = entry.tree_prefix();
+    let prefix = Entry::tree_prefix(entry.depth);
     let (chevron, icon) = entry.markers();
     let name = file_name(&entry.path);
     let mut column = 0_usize;

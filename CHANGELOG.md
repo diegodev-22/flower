@@ -9,6 +9,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Preview new files and folders in the Explorer while typing their names,
+  automatically scrolling to the pending entry.
+- Right-click Explorer entries to rename them, move them to the trash, or
+  create a file inside a folder.
+- Create files and folders from the Explorer toolbar, which appears on hover.
 - Collapse the Explorer and Git / GitHub into a slim sidebar and expand them
   again without losing the current panel layout.
 - Choose the left or right edge for the Explorer and Git / GitHub in the
@@ -105,6 +110,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Synchronize vertical scrolling between Markdown source and its split preview.
+- Group the refresh, expand, and close buttons in the Git / GitHub toolbar.
 - Expand Rust source and test documentation to explain module responsibilities,
   invariants, and non-obvious behavior for contributors.
 - Keep the README focused on Noria's essentials and move detailed user and

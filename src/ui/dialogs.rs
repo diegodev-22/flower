@@ -13,11 +13,12 @@ use ratatui::{
 };
 
 use crate::{
-    app::{App, Command, DiscardAction, Overlay, file_name, reveal},
-    editor::text::display_width,
+    app::{App, Command, DiscardAction, EntryNameAction, Overlay, file_name, reveal},
+    editor::text::{TextBuffer, display_width},
     i18n::{Language, Message},
 };
 
+use super::status::display_path;
 use super::{
     ACCENT, BAR, INK, MUTED, PANE, Screen, TEXT, WARNING, editing, general, label, menus, pane,
     row, shortcuts, source_control, style, text::TextLine,
@@ -52,31 +53,124 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, border: Color, screen: 
                 style(MUTED, PANE),
             );
             screen.path_input = row(inner, 1);
-            let (_, column) = input.position();
-            if screen.path_input.width > 0 && screen.path_input.height > 0 {
-                *left = reveal(*left, column, usize::from(screen.path_input.width));
-                TextLine {
-                    text: input.as_str(),
-                    start: 0,
-                    line_byte_offset: 0,
-                    column_origin: 0,
-                    has_ending: false,
-                    selection: input.selection().as_ref(),
-                    syntax: &[],
-                    left: *left,
-                    base: style(TEXT, BAR),
-                }
-                .draw(frame, screen.path_input);
-                frame.set_cursor_position((
-                    screen.path_input.x + (column - *left) as u16,
-                    screen.path_input.y,
-                ));
-            }
+            field(frame, screen.path_input, input, left, true);
             path_buttons(
                 frame,
                 row(inner, 3),
                 &language.text("button-open"),
                 &language.text("button-browse"),
+                &language.text("button-cancel"),
+                screen,
+            );
+        }
+        Overlay::ExplorerMenu {
+            target,
+            anchor,
+            selected,
+        } => {
+            menus::explorer_menu(frame, target, *anchor, *selected, language, border, screen);
+        }
+        Overlay::EntryName {
+            action,
+            input,
+            left,
+            error,
+        } => {
+            let (title, hint, accept) = match action {
+                EntryNameAction::Create { kind, folder } => (
+                    kind.title(),
+                    Message::new("explorer-create-in").with("folder", display_path(folder)),
+                    "button-create",
+                ),
+                EntryNameAction::Rename(target) => (
+                    "explorer-rename",
+                    Message::new("explorer-rename-hint")
+                        .with("name", file_name(&target.path).into_owned()),
+                    "explorer-rename",
+                ),
+            };
+            // Center the creation form over the editor so the pending tree row stays visible.
+            let bounds = if matches!(action, EntryNameAction::Create { .. })
+                && screen.editor.width >= 17
+                && screen.editor.height >= 7
+            {
+                screen.editor
+            } else {
+                frame.area()
+            };
+            let inner = dialog_in(frame, bounds, (72, 7), &language.text(title), border);
+            label(
+                frame,
+                row(inner, 0),
+                &hint.render(language),
+                style(MUTED, PANE),
+            );
+            screen.path_input = row(inner, 1);
+            field(frame, screen.path_input, input, left, true);
+            if let Some(error) = error {
+                label(
+                    frame,
+                    row(inner, 2),
+                    &error.render(language),
+                    style(WARNING, PANE),
+                );
+            }
+            buttons(
+                frame,
+                row(inner, 3),
+                &language.text(accept),
+                &language.text("button-cancel"),
+                screen,
+            );
+        }
+        Overlay::DeleteEntry {
+            target,
+            dirty,
+            error,
+        } => {
+            let title = language.text("explorer-delete");
+            let inner = dialog(frame, (76, 7), &title, border);
+            let question = Message::new(if target.directory {
+                "explorer-delete-folder"
+            } else {
+                "explorer-delete-file"
+            })
+            .with("name", file_name(&target.path).into_owned());
+            label(
+                frame,
+                row(inner, 0),
+                &question.render(language),
+                style(WARNING, PANE),
+            );
+            if *dirty {
+                label(
+                    frame,
+                    row(inner, 1),
+                    &language.text("explorer-delete-unsaved"),
+                    style(WARNING, PANE),
+                );
+            }
+            if let Some(error) = error {
+                label(
+                    frame,
+                    row(inner, 2),
+                    &error.render(language),
+                    style(WARNING, PANE),
+                );
+            } else {
+                let key = language.yes_key().to_ascii_uppercase().to_string();
+                let hint = Message::new("explorer-delete-hint").with("key", key);
+                label(
+                    frame,
+                    row(inner, 2),
+                    &hint.render(language),
+                    style(MUTED, PANE),
+                );
+            }
+            buttons(
+                frame,
+                row(inner, 3),
+                &title,
                 &language.text("button-cancel"),
                 screen,
             );
@@ -117,9 +211,48 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, border: Color, screen: 
     }
 }
 
+/// Renders a single-line text field, keeping its caret visible when focused.
+pub(super) fn field(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    input: &TextBuffer,
+    left: &mut usize,
+    focused: bool,
+) {
+    if area.is_empty() {
+        return;
+    }
+    let (_, column) = input.position();
+    *left = reveal(*left, column, usize::from(area.width));
+    TextLine {
+        text: input.as_str(),
+        start: 0,
+        line_byte_offset: 0,
+        column_origin: 0,
+        has_ending: false,
+        selection: input.selection().as_ref(),
+        syntax: &[],
+        left: *left,
+        base: style(TEXT, BAR),
+    }
+    .draw(frame, area);
+    if focused {
+        frame.set_cursor_position((area.x + (column - *left) as u16, area.y));
+    }
+}
+
 /// Centers a dialog of the requested cell size and returns its inner area.
 pub(super) fn dialog(frame: &mut Frame<'_>, size: (u16, u16), title: &str, border: Color) -> Rect {
-    let bounds = frame.area();
+    dialog_in(frame, frame.area(), size, title, border)
+}
+
+fn dialog_in(
+    frame: &mut Frame<'_>,
+    bounds: Rect,
+    size: (u16, u16),
+    title: &str,
+    border: Color,
+) -> Rect {
     let width = bounds.width.min(size.0);
     let height = bounds.height.min(size.1);
     let area = Rect::new(

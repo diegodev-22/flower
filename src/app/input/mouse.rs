@@ -10,8 +10,8 @@ use ratatui::layout::Position;
 
 use crate::{
     app::{
-        App, Command, ConsoleAction, DiscardAction, EditorSide, Focus, GitAction, GitDialog,
-        Overlay,
+        App, Command, ConsoleAction, DiscardAction, EditorSide, ExplorerAction, Focus, GitAction,
+        GitDialog, NewEntryKind, Overlay,
     },
     ui::Screen,
 };
@@ -28,12 +28,28 @@ impl App {
                 screen.markdown_preview_button.contains(point),
                 screen.markdown_side_button.contains(point),
                 screen.explorer_toggle.contains(point),
+                screen.explorer_new_file.contains(point),
+                screen.explorer_new_folder.contains(point),
             )
         };
+        let context_at = |point| {
+            screen
+                .explorer_actions
+                .iter()
+                .position(|(_, area)| area.contains(point))
+        };
+        let previous_context = self.pointer.and_then(context_at);
+        let context = context_at(point);
+        if let Overlay::ExplorerMenu { selected, .. } = &mut self.overlay
+            && let Some(index) = context
+        {
+            *selected = screen.explorer_actions[index].0;
+        }
         let previous = self.pointer.map(hover_target);
         let panes = |point| {
             (
                 screen.explorer.contains(point),
+                screen.explorer_rail.contains(point),
                 screen.editor.contains(point),
                 screen.pane_divider.contains(point).then_some(point),
                 screen
@@ -49,24 +65,17 @@ impl App {
         };
         let previous_panes = self.pointer.map(panes).unwrap_or_default();
         self.pointer = Some(point);
-        previous != Some(hover_target(point)) || previous_panes != panes(point)
+        previous != Some(hover_target(point))
+            || previous_panes != panes(point)
+            || previous_context != context
     }
 
     /// Handles pointer input other than ordinary hover movement.
     pub(super) fn mouse(&mut self, mouse: MouseEvent, screen: &Screen) {
         let point = Position::new(mouse.column, mouse.row);
         let previous = self.pointer.replace(point);
-        if mouse.kind == MouseEventKind::Down(MouseButton::Right)
-            && matches!(self.overlay, Overlay::None)
-            && let Some(index) = screen
-                .git_buttons
-                .iter()
-                .find_map(|(action, area)| match action {
-                    GitAction::ShowCommit(index) if area.contains(point) => Some(*index),
-                    _ => None,
-                })
-        {
-            self.git_action(GitAction::CommitDetails(index));
+        if mouse.kind == MouseEventKind::Down(MouseButton::Right) {
+            self.right_click(point, screen);
             return;
         }
         if matches!(
@@ -106,6 +115,29 @@ impl App {
             && mouse.kind == MouseEventKind::Down(MouseButton::Left)
         {
             self.click(point, screen, mouse.modifiers.contains(KeyModifiers::SHIFT));
+        }
+    }
+
+    fn right_click(&mut self, point: Position, screen: &Screen) {
+        if matches!(self.overlay, Overlay::ExplorerMenu { .. }) {
+            self.cancel_overlay();
+        } else if !matches!(self.overlay, Overlay::None) {
+            return;
+        }
+        if screen.explorer_rows.contains(point)
+            && self.explorer_menu(usize::from(point.y - screen.explorer_rows.y), point)
+        {
+            return;
+        }
+        if let Some(index) = screen
+            .git_buttons
+            .iter()
+            .find_map(|(action, area)| match action {
+                GitAction::ShowCommit(index) if area.contains(point) => Some(*index),
+                _ => None,
+            })
+        {
+            self.git_action(GitAction::CommitDetails(index));
         }
     }
 
@@ -302,6 +334,41 @@ impl App {
                 }
                 return;
             }
+            Overlay::EntryName { input, left, .. } => {
+                if screen.accept.contains(point) {
+                    self.submit_entry_name();
+                } else if screen.cancel.contains(point) {
+                    self.overlay = Overlay::None;
+                } else if screen.path_input.contains(point) {
+                    input.move_to(
+                        0,
+                        *left + usize::from(point.x - screen.path_input.x),
+                        extend,
+                    );
+                }
+                return;
+            }
+            Overlay::ExplorerMenu { target, .. } => {
+                if let Some(&(index, _)) = screen
+                    .explorer_actions
+                    .iter()
+                    .find(|(_, area)| area.contains(point))
+                {
+                    let action = ExplorerAction::items(target.directory)[index];
+                    self.choose_explorer_action(action);
+                } else {
+                    self.cancel_overlay();
+                }
+                return;
+            }
+            Overlay::DeleteEntry { .. } => {
+                if screen.accept.contains(point) {
+                    self.submit_delete_entry();
+                } else if screen.cancel.contains(point) {
+                    self.cancel_overlay();
+                }
+                return;
+            }
             Overlay::ConfirmDiscard(action) => {
                 if screen.accept.contains(point) {
                     let action = *action;
@@ -344,6 +411,10 @@ impl App {
 
         if screen.explorer_toggle.contains(point) {
             self.set_explorer_collapsed(!self.explorer_collapsed);
+        } else if screen.explorer_new_file.contains(point) {
+            self.prompt_create_entry(NewEntryKind::File);
+        } else if screen.explorer_new_folder.contains(point) {
+            self.prompt_create_entry(NewEntryKind::Folder);
         } else if screen.terminal_panel.contains(point) {
             if let Some(&(action, _)) = screen
                 .console_buttons

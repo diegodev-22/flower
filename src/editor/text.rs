@@ -211,7 +211,7 @@ impl TextBuffer {
         }
     }
 
-    fn line(&self, row: usize) -> (usize, &str) {
+    pub(super) fn line(&self, row: usize) -> (usize, &str) {
         let start = self.line_starts[row];
         let line = if let Some(next) = self.line_starts.get(row + 1) {
             let raw = &self.text[start..next - 1];

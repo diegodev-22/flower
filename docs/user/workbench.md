@@ -22,9 +22,18 @@ Use `F6` to cycle focus between the Explorer, editor, and open panels. `F7` and
 ## Explorer and panels
 
 In **Settings > General**, choose whether the Explorer and Git / GitHub appear
-on the left or right. Use the chevron above the Explorer's vertical scrollbar
-to collapse both panels into a narrow rail; click the rail's chevron to restore
-them. The collapse button is currently operated with the mouse.
+on the left or right. Hover over the Explorer to reveal its toolbar. Use the
+file and folder buttons to create an entry in the selected folder, next to the
+selected file, or at the project root when no item has been selected. While
+you type a name, the tree opens the destination and scrolls to the provisional
+row. A new file opens in the editor after you confirm.
+
+Right-click a file or folder to rename it or move it to the trash. Right-click
+a folder and choose **New File** to create a file directly inside it. Renaming
+keeps open tabs and unsaved edits attached to their new paths.
+
+Click the toolbar chevron to collapse both panels into a narrow rail. Hover
+over the rail and click its chevron to restore them.
 
 Drag a divider to resize adjacent panels. Scroll long views with the arrow or
 page keys, the mouse wheel, or the scrollbar. The Explorer shows Git status

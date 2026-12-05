@@ -14,7 +14,7 @@ use ratatui::{
 };
 
 use crate::{
-    app::{Command, Menu, MenuItem, Overlay},
+    app::{Command, ExplorerAction, ExplorerTarget, Menu, MenuItem, Overlay, file_name},
     editor::text::{clip_line, display_width},
     i18n::Language,
 };
@@ -124,6 +124,49 @@ pub(super) fn dropdown(
         let text = columns(&title, shortcut, target.width, 16);
         label(frame, target, &text, option_style(selected == index));
         screen.menu_rows.push((item, target));
+    }
+}
+
+/// Draws the Explorer popup beside the pointer, clamped to the terminal edges.
+pub(super) fn explorer_menu(
+    frame: &mut Frame<'_>,
+    target: &ExplorerTarget,
+    anchor: ratatui::layout::Position,
+    selected: usize,
+    language: Language,
+    border: Color,
+    screen: &mut Screen,
+) {
+    let items = ExplorerAction::items(target.directory);
+    let name = file_name(&target.path);
+    let width = items
+        .iter()
+        .map(|item| display_width(&language.text(item.label())) + 4)
+        .max()
+        .unwrap_or_default()
+        .max(display_width(&name).min(30) + 4);
+    let bounds = frame.area();
+    let width = (width as u16).min(bounds.width);
+    let height = (items.len() as u16 + 2).min(bounds.height);
+    let area = Rect::new(
+        anchor.x.min(bounds.right() - width).max(bounds.x),
+        anchor.y.min(bounds.bottom() - height).max(bounds.y),
+        width,
+        height,
+    );
+    let title = clip_line(&name, 0, usize::from(width.saturating_sub(4)));
+    let inner = popup(frame, area, &title, border);
+    let start = (selected + 1).saturating_sub(usize::from(inner.height));
+    for (index, item) in items
+        .iter()
+        .enumerate()
+        .skip(start)
+        .take(usize::from(inner.height))
+    {
+        let rect = row(inner, (index - start) as u16);
+        let title = format!(" {}", language.text(item.label()));
+        label(frame, rect, &title, option_style(selected == index));
+        screen.explorer_actions.push((index, rect));
     }
 }
 

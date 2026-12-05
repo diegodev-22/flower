@@ -39,9 +39,10 @@ two views have independent active files and scroll positions.
 ## Markdown preview
 
 For Markdown files up to 512 KiB, `F9` toggles between source and preview.
-`Shift+F9` shows the preview beside the source. The preview follows unsaved
-edits and supports common Markdown elements, including headings, lists, task
-lists, tables, and code blocks.
+`Shift+F9` shows the preview beside the source. Scroll either pane to keep both
+on the same part of the document. The preview follows unsaved edits and
+supports common Markdown elements, including headings, lists, task lists,
+tables, and code blocks.
 
 ## Syntax and external changes
 

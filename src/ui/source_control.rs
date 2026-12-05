@@ -15,15 +15,15 @@ use ratatui::{
 use crate::{
     app::{
         App, Focus, GITHUB_CLI_INSTALL, GitAction, GitDialog, GithubSetupAction, HistoryRow,
-        Overlay, Repository, github_login_command, reveal,
+        Overlay, Repository, github_login_command,
     },
-    editor::text::{TextBuffer, clip_line, display_width},
+    editor::text::{clip_line, display_width},
     i18n::{Language, Message},
 };
 
 use super::{
     ACCENT, Axis, BAR, INK, MUTED, PANE, Screen, TERMINAL_STYLE, TEXT, WARNING, buttons,
-    buttons_in_row, dialog, label, pane, pane_scrollbar, popup_content, row, style, text::TextLine,
+    buttons_in_row, dialog, dialogs::field, label, pane, pane_scrollbar, popup_content, row, style,
     workbench_border,
 };
 
@@ -49,11 +49,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     if inner.is_empty() {
         return;
     }
-    let mut controls = row(inner, 0);
-    if !screen.explorer_toggle.is_empty() && screen.explorer_toggle.y == controls.y {
-        controls.width = screen.explorer_toggle.x.saturating_sub(controls.x);
-    }
-    draw_controls(frame, controls, git.expanded, screen);
+    draw_controls(frame, row(inner, 0), git.expanded, screen);
     let line = row(inner, 1);
     if line.is_empty() {
         return;
@@ -144,21 +140,21 @@ fn draw_controls(frame: &mut Frame<'_>, area: Rect, expanded: bool, screen: &mut
         (GitAction::Expand, if expanded { "↘" } else { "↗" }),
         (GitAction::Refresh, "↻"),
     ];
-    let (button_width, gap) = if area.width >= 12 { (3, 1) } else { (1, 0) };
+    let button_width = if area.width >= 9 { 3 } else { 1 };
     let mut x = area.right();
     for (action, symbol) in controls {
         if x - area.x < button_width {
             break;
         }
         let button = Rect::new(x - button_width, area.y, button_width, 1);
-        let text = if gap == 0 {
-            symbol.to_owned()
-        } else {
+        let text = if button_width == 3 {
             format!(" {symbol} ")
+        } else {
+            symbol.to_owned()
         };
         label(frame, button, &text, style(TEXT, BAR));
         screen.git_buttons.push((action, button));
-        x = button.x - gap;
+        x = button.x;
     }
 }
 
@@ -735,28 +731,5 @@ fn draw_github_setup(
             &feedback.render(language),
             style(TEXT, PANE),
         );
-    }
-}
-
-fn field(frame: &mut Frame<'_>, area: Rect, input: &TextBuffer, left: &mut usize, focused: bool) {
-    if area.is_empty() {
-        return;
-    }
-    let (_, column) = input.position();
-    *left = reveal(*left, column, usize::from(area.width));
-    TextLine {
-        text: input.as_str(),
-        start: 0,
-        line_byte_offset: 0,
-        column_origin: 0,
-        has_ending: false,
-        selection: input.selection().as_ref(),
-        syntax: &[],
-        left: *left,
-        base: style(TEXT, BAR),
-    }
-    .draw(frame, area);
-    if focused {
-        frame.set_cursor_position((area.x + (column - *left) as u16, area.y));
     }
 }

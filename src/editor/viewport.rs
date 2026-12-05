@@ -165,6 +165,23 @@ impl Viewport {
         }
     }
 
+    /// Returns the document byte offset of the first cell of a visual row.
+    pub(crate) fn row_byte(&self, buffer: &TextBuffer, row: usize) -> usize {
+        let visual = self.row(row);
+        let (start, _) = buffer.line(visual.line);
+        start + visual.byte_start
+    }
+
+    /// Finds the visual row containing a document byte, including wrap continuations.
+    pub(crate) fn row_at_byte(&self, buffer: &TextBuffer, byte: usize) -> usize {
+        let line = buffer.row_at(byte);
+        let (start, _) = buffer.line(line);
+        let breaks = self
+            .breaks
+            .partition_point(|entry| (entry.line, entry.byte) <= (line, byte - start));
+        line + breaks
+    }
+
     /// Maps a logical caret to its display row and the column within that row.
     pub(crate) fn caret(&self, line: usize, column: usize) -> (usize, usize) {
         let count = self
