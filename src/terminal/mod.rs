@@ -34,6 +34,7 @@ use crate::{
 };
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
+const PREFERENCES_POLL_INTERVAL: Duration = Duration::from_millis(80);
 const EDIT_IDLE: Duration = Duration::from_millis(45);
 const SYNTAX_POLL_INTERVAL: Duration = Duration::from_millis(12);
 const SELECTION_SCROLL_INTERVAL: Duration = Duration::from_millis(45);
@@ -77,6 +78,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
         .size()?
         .height;
     let mut next_refresh = Instant::now() + REFRESH_INTERVAL;
+    let mut next_preferences_sync = Instant::now() + PREFERENCES_POLL_INTERVAL;
     let mut edit_idle_until = Instant::now();
     let mut selection_scroll = None;
     let mut screen = ui::Screen::default();
@@ -90,6 +92,10 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
             app.checkpoint_workspace();
             next_refresh = Instant::now() + REFRESH_INTERVAL;
             redraw = true;
+        }
+        if now >= next_preferences_sync {
+            redraw |= app.sync_preferences(false);
+            next_preferences_sync = now + PREFERENCES_POLL_INTERVAL;
         }
         if selection_scroll.is_some_and(|deadline| now >= deadline) {
             redraw |= app.scroll_text_selection(&screen);
@@ -120,6 +126,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
         }
         let deadline = [
             Some(next_refresh),
+            Some(next_preferences_sync),
             app.syntax_busy().then(|| now + SYNTAX_POLL_INTERVAL),
             (!edits_ready).then_some(edit_idle_until),
             selection_scroll,

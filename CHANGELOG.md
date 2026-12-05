@@ -168,6 +168,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Apply saved General and Editing preferences to other open Noria instances
+  without reopening their tabs.
 - Enclose every status-bar notice between matching vertical bars.
 - Dismiss temporary status-bar messages after five seconds.
 - Place filenames directly after their explorer guides and color folder icons

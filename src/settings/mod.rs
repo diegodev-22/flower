@@ -14,6 +14,7 @@ use std::{
     fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 use directories::ProjectDirs;
@@ -35,12 +36,89 @@ pub(crate) struct Preferences {
     pub(crate) editing: EditingPreferences,
 }
 
+impl Preferences {
+    fn load(folder: &Path, previous: Self) -> Self {
+        let language = read_choice(
+            folder,
+            "language",
+            previous.language,
+            Language::English,
+            |text| {
+                Language::ALL
+                    .into_iter()
+                    .find(|language| language.id() == text)
+            },
+        );
+        let border_color = read_choice(
+            folder,
+            "border-color",
+            previous.border_color,
+            BorderColor::Gray,
+            |text| {
+                BorderColor::ALL
+                    .into_iter()
+                    .find(|color| color.details().0 == text)
+            },
+        );
+        let explorer_side = read_choice(
+            folder,
+            "explorer-side",
+            previous.explorer_side,
+            ExplorerSide::Left,
+            |text| {
+                ExplorerSide::ALL
+                    .into_iter()
+                    .find(|side| side.details().0 == text)
+            },
+        );
+        let mut editing = EditingPreferences::default();
+        for option in EditingOption::ALL {
+            let enabled = read_choice(
+                folder,
+                option.file_name(),
+                previous.editing.enabled(option),
+                true,
+                |text| Some(text != "false"),
+            );
+            editing.set(option, enabled);
+        }
+        Self {
+            language,
+            border_color,
+            explorer_side,
+            editing,
+        }
+    }
+
+    /// Incorporates incoming values for fields that have no local edit against the baseline.
+    pub(crate) fn rebase(self, baseline: Self, incoming: Self) -> Self {
+        let mut updated = incoming;
+        if self.language != baseline.language {
+            updated.language = self.language;
+        }
+        if self.border_color != baseline.border_color {
+            updated.border_color = self.border_color;
+        }
+        if self.explorer_side != baseline.explorer_side {
+            updated.explorer_side = self.explorer_side;
+        }
+        for option in EditingOption::ALL {
+            let enabled = self.editing.enabled(option);
+            if enabled != baseline.editing.enabled(option) {
+                updated.editing.set(option, enabled);
+            }
+        }
+        updated
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Settings {
     pub(crate) preferences: Preferences,
     saved_preferences: Preferences,
     pub(crate) explorer_width: Option<u16>,
     config_dir: Option<PathBuf>,
+    config_modified: Option<SystemTime>,
     state_dir: Option<PathBuf>,
 }
 
@@ -56,48 +134,35 @@ impl Settings {
     }
 
     pub(crate) fn at(config_dir: PathBuf, state_dir: PathBuf) -> Self {
-        let language = read_preference(&config_dir, "language")
-            .and_then(|text| {
-                Language::ALL
-                    .into_iter()
-                    .find(|language| language.id() == text.trim())
-            })
-            .unwrap_or_default();
-        let border_color = read_preference(&config_dir, "border-color")
-            .and_then(|text| {
-                BorderColor::ALL
-                    .into_iter()
-                    .find(|color| color.details().0 == text.trim())
-            })
-            .unwrap_or_default();
-        let explorer_side = read_preference(&config_dir, "explorer-side")
-            .and_then(|text| {
-                ExplorerSide::ALL
-                    .into_iter()
-                    .find(|side| side.details().0 == text.trim())
-            })
-            .unwrap_or_default();
-        let mut editing = EditingPreferences::default();
-        for option in EditingOption::ALL {
-            let enabled = read_preference(&config_dir, option.file_name())
-                .as_deref()
-                .map(str::trim)
-                != Some("false");
-            editing.set(option, enabled);
-        }
-        let preferences = Preferences {
-            language,
-            border_color,
-            explorer_side,
-            editing,
-        };
+        let config_modified = config_modified(&config_dir);
+        let preferences = Preferences::load(&config_dir, Preferences::default());
         Self {
             preferences,
             saved_preferences: preferences,
             explorer_width: interface::load_explorer_width(&state_dir),
             config_dir: Some(config_dir),
+            config_modified,
             state_dir: Some(state_dir),
         }
+    }
+
+    /// Reads shared preferences without discarding settings that failed to save locally.
+    ///
+    /// The fast check uses the directory timestamp because Noria replaces files
+    /// atomically. Periodic forced reads also catch in-place edits and filesystems
+    /// with coarse timestamps.
+    pub(crate) fn sync_preferences(&mut self, force: bool) {
+        let Some(folder) = &self.config_dir else {
+            return;
+        };
+        let modified = config_modified(folder);
+        if !force && modified == self.config_modified {
+            return;
+        }
+        self.config_modified = modified;
+        let saved = Preferences::load(folder, self.saved_preferences);
+        self.preferences = self.preferences.rebase(self.saved_preferences, saved);
+        self.saved_preferences = saved;
     }
 
     /// Applies the choices immediately and saves each changed preference.
@@ -107,6 +172,11 @@ impl Settings {
     /// Returns the first write error after attempting the changed preferences.
     /// Unwritten choices still apply and are retried on the next Apply.
     pub(crate) fn apply(&mut self, preferences: Preferences) -> io::Result<()> {
+        // Re-read before saving so a dialog cannot overwrite settings another
+        // instance applied while it was open.
+        let previous = self.preferences;
+        self.sync_preferences(true);
+        let preferences = preferences.rebase(previous, self.preferences);
         self.preferences = preferences;
         let language = if preferences.language != self.saved_preferences.language {
             self.write_preference("language", preferences.language.id())
@@ -174,14 +244,26 @@ impl Settings {
     }
 }
 
-fn read_preference(folder: &Path, name: &str) -> Option<String> {
+fn config_modified(folder: &Path) -> Option<SystemTime> {
+    fs::metadata(folder)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+}
+
+fn read_choice<T>(
+    folder: &Path,
+    name: &str,
+    previous: T,
+    default: T,
+    parse: impl FnOnce(&str) -> Option<T>,
+) -> T {
     let mut text = String::new();
-    fs::File::open(folder.join(name))
-        .ok()?
-        .take(64)
-        .read_to_string(&mut text)
-        .ok()?;
-    Some(text)
+    match fs::File::open(folder.join(name)).and_then(|file| file.take(64).read_to_string(&mut text))
+    {
+        Ok(_) => parse(text.trim()).unwrap_or(default),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => default,
+        Err(_) => previous,
+    }
 }
 
 /// Replaces a settings file only after its full contents have been written.

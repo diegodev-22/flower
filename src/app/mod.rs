@@ -281,6 +281,7 @@ impl App {
     /// Only the active file is polled. Other tabs are checked on activation
     /// and before saving, so background tabs need no repeated disk reads.
     pub(crate) fn refresh(&mut self) {
+        self.sync_preferences(true);
         if let Some(explorer) = &mut self.explorer {
             let _ = explorer.refresh();
         }

@@ -17,8 +17,8 @@ use ratatui::{
 };
 
 use crate::{
-    app::{GeneralField, GitAction},
-    settings::{BorderColor, ExplorerSide, Preferences},
+    app::{GeneralField, GitAction, MenuItem},
+    settings::{BorderColor, EditingOption, ExplorerSide, Preferences},
 };
 
 use super::{App, Language, Overlay, Screen, Settings, click, key, mouse, render, screen_contains};
@@ -373,6 +373,68 @@ fn retries_an_unsaved_preference_without_losing_the_other_choice() -> io::Result
     fs::write(border_file, "unknown")?;
     assert_eq!(load().preferences.language, Language::Spanish);
     assert_eq!(load().preferences.border_color, BorderColor::Gray);
+    Ok(())
+}
+
+#[test]
+fn shares_applied_preferences_across_instances_and_preserves_open_drafts() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let root = folder.path();
+    let project = root.join("project");
+    fs::create_dir(&project)?;
+    let start = || {
+        App::start(
+            root.to_path_buf(),
+            Settings::at(root.join("config"), root.join("state")),
+            Some(&project),
+        )
+    };
+    let mut first = start();
+    let mut second = start();
+    let mut third = start();
+    let screen = Screen::default();
+    let mut terminal = Terminal::new(TestBackend::new(100, 24)).expect("test backend initializes");
+
+    open_general(&mut second);
+    key(&mut second, &screen, KeyCode::Down, KeyModifiers::NONE);
+    key(&mut second, &screen, KeyCode::Right, KeyModifiers::NONE);
+    assert!(!first.sync_preferences(true));
+    assert_eq!(first.settings.preferences.border_color, BorderColor::Gray);
+
+    open_general(&mut first);
+    for code in [KeyCode::Right, KeyCode::Up, KeyCode::Right, KeyCode::Enter] {
+        key(&mut first, &screen, code, KeyModifiers::NONE);
+    }
+    assert!(second.sync_preferences(false));
+    assert!(third.sync_preferences(false));
+    let right = render(&mut terminal, &mut third);
+    assert_eq!(right.editor.right(), right.explorer.x);
+    assert_eq!(third.language(), Language::Spanish);
+    assert!(matches!(
+        &second.overlay,
+        Overlay::General(draft)
+            if draft.preferences.border_color == BorderColor::Pink
+                && draft.preferences.explorer_side == ExplorerSide::Right
+                && draft.preferences.language == Language::Spanish
+    ));
+    assert_eq!(second.settings.preferences.border_color, BorderColor::Gray);
+
+    third.choose_menu_item(MenuItem::Editing);
+    for code in [KeyCode::Down, KeyCode::Char(' '), KeyCode::Enter] {
+        key(&mut third, &screen, code, KeyModifiers::NONE);
+    }
+    // Apply the older dialog before its automatic refresh. It must not reset
+    // the line-number preference just saved by the third instance.
+    key(&mut second, &screen, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(first.sync_preferences(true));
+    assert!(third.sync_preferences(true));
+    for app in [&first, &second, &third, &start()] {
+        let settings = app.settings.preferences;
+        assert_eq!(settings.language, Language::Spanish);
+        assert_eq!(settings.explorer_side, ExplorerSide::Right);
+        assert_eq!(settings.border_color, BorderColor::Pink);
+        assert!(!settings.editing.enabled(EditingOption::LineNumbers));
+    }
     Ok(())
 }
 

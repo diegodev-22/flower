@@ -27,10 +27,12 @@ impl App {
         match item {
             MenuItem::File(command) => self.command(command),
             MenuItem::General => {
+                self.sync_preferences(true);
                 self.overlay = Overlay::General(General::new(self.settings.preferences));
             }
             MenuItem::Shortcuts => self.overlay = Overlay::Shortcuts { top: 0 },
             MenuItem::Editing => {
+                self.sync_preferences(true);
                 self.overlay = Overlay::Editing(Editing::new(self.settings.preferences));
             }
             MenuItem::Terminal(action) => self.console_action(action),

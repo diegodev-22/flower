@@ -12,26 +12,56 @@ use crate::{
 use super::{App, Overlay};
 
 impl App {
+    /// Adopts settings saved by another instance and rebases any open dialog.
+    pub(crate) fn sync_preferences(&mut self, force: bool) -> bool {
+        let previous = self.settings.preferences;
+        self.settings.sync_preferences(force);
+        let current = self.settings.preferences;
+        if current == previous {
+            return false;
+        }
+        match &mut self.overlay {
+            Overlay::General(draft) => {
+                draft.preferences = draft.preferences.rebase(previous, current)
+            }
+            Overlay::Editing(draft) => {
+                draft.preferences = draft.preferences.rebase(previous, current)
+            }
+            _ => {}
+        }
+        self.update_preference_layout(previous);
+        true
+    }
+
     /// Applies the preferences and reports whether they could be persisted.
+    pub(super) fn apply_preferences(&mut self, preferences: Preferences) {
+        let previous = self.settings.preferences;
+        let message = match self.settings.apply(preferences) {
+            Ok(()) => Message::new("status-settings-saved"),
+            Err(error) => Message::error("status-settings-not-saved", error),
+        };
+        self.update_preference_layout(previous);
+        self.set_status(Some(message));
+        self.overlay = Overlay::None;
+    }
+
+    /// Invalidates geometry tied to the old layout and reveals carets in reflowed views.
     ///
     /// Wrapping and gutter changes can move the caret's visual position, so
     /// affected views reveal their carets using the new layout.
-    pub(super) fn apply_preferences(&mut self, preferences: Preferences) {
-        let previous = self.settings.preferences.editing;
+    fn update_preference_layout(&mut self, previous: Preferences) {
+        let current = self.settings.preferences;
+        if previous.explorer_side != current.explorer_side {
+            self.scroll_drag = None;
+        }
         if [EditingOption::WrapLines, EditingOption::LineNumbers]
             .into_iter()
-            .any(|option| previous.enabled(option) != preferences.editing.enabled(option))
+            .any(|option| previous.editing.enabled(option) != current.editing.enabled(option))
         {
             for view in self.tabs.iter_mut().flat_map(|tab| &mut tab.views) {
                 view.reveal_cursor = true;
             }
         }
-        let message = match self.settings.apply(preferences) {
-            Ok(()) => Message::new("status-settings-saved"),
-            Err(error) => Message::error("status-settings-not-saved", error),
-        };
-        self.set_status(Some(message));
-        self.overlay = Overlay::None;
     }
 }
 
