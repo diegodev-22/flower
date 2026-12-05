@@ -17,8 +17,8 @@ use crate::{
 };
 
 use super::{
-    ACCENT, BAR, INK, MUTED, PANE, Screen, TEXT, WARNING, general, label, menus, pane, row,
-    shortcuts, source_control, style, text::TextLine,
+    ACCENT, BAR, INK, MUTED, PANE, Screen, TEXT, WARNING, editing, general, label, menus, pane,
+    row, shortcuts, source_control, style, text::TextLine,
 };
 
 /// Draws the open overlay and updates its interactive regions.
@@ -29,27 +29,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, border: Color, screen: 
             menus::dropdown(frame, *menu, *selected, language, border, screen)
         }
         Overlay::General(general) => general::draw(frame, language, general, screen),
-        Overlay::Editing { wrap_lines } => {
-            let inner = settings_dialog(frame, (50, 7), language, "settings-editing", border);
-            let toggle = row(inner, u16::from(inner.height >= 4));
-            let mark = if *wrap_lines { "[x]" } else { "[ ]" };
-            let text = format!(" {mark} {} ", language.text("settings-wrap-lines"));
-            let toggle = Rect {
-                width: toggle.width.min(display_width(&text) as u16),
-                ..toggle
-            };
-            label(frame, toggle, &text, style(TEXT, BAR));
-            screen.wrap_toggle = toggle;
-            if inner.height >= 2 {
-                buttons(
-                    frame,
-                    row(inner, inner.height - 1 - u16::from(inner.height >= 4)),
-                    &language.text("button-apply"),
-                    &format!("{} [Esc]", language.text("button-cancel")),
-                    screen,
-                );
-            }
-        }
+        Overlay::Editing(editing) => editing::draw(frame, language, editing, screen),
         Overlay::Shortcuts { top } => shortcuts::draw(frame, language, border, top, screen),
         Overlay::OpenPath {
             command,

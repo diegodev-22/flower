@@ -54,7 +54,7 @@ fn selects_between_paragraphs_and_collapses_toward_the_arrow() {
 fn wraps_selected_text_with_a_pair_and_undo_restores_the_selection() {
     let mut buffer = TextBuffer::new(String::from("selected"));
     buffer.select_all();
-    buffer.type_code_character('(', Indentation::Plain);
+    buffer.type_code_character('(', Indentation::Plain, true);
     assert_eq!(buffer.as_str(), "(selected)");
     assert_eq!(buffer.selected_text(), Some("selected"));
 

@@ -4,6 +4,7 @@
 //! machine-local state because an absolute path may not exist elsewhere.
 
 mod border_color;
+mod editing;
 mod interface;
 mod workspace;
 
@@ -17,26 +18,17 @@ use directories::ProjectDirs;
 
 use crate::i18n::Language;
 pub(crate) use border_color::BorderColor;
+pub(crate) use editing::{EditingOption, EditingPreferences};
 pub(crate) use workspace::{
     PanelSession, ProjectSession, SessionFocus, WorkspaceSession, WorkspaceStore,
 };
 
 /// The editable choices shown in Settings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Preferences {
     pub(crate) language: Language,
     pub(crate) border_color: BorderColor,
-    pub(crate) wrap_lines: bool,
-}
-
-impl Default for Preferences {
-    fn default() -> Self {
-        Self {
-            language: Language::default(),
-            border_color: BorderColor::default(),
-            wrap_lines: true,
-        }
-    }
+    pub(crate) editing: EditingPreferences,
 }
 
 #[derive(Default)]
@@ -74,13 +66,18 @@ impl Settings {
                     .find(|color| color.details().0 == text.trim())
             })
             .unwrap_or_default();
+        let mut editing = EditingPreferences::default();
+        for option in EditingOption::ALL {
+            let enabled = read_preference(&config_dir, option.file_name())
+                .as_deref()
+                .map(str::trim)
+                != Some("false");
+            editing.set(option, enabled);
+        }
         let preferences = Preferences {
             language,
             border_color,
-            wrap_lines: read_preference(&config_dir, "wrap-lines")
-                .as_deref()
-                .map(str::trim)
-                != Some("false"),
+            editing,
         };
         Self {
             preferences,
@@ -111,18 +108,17 @@ impl Settings {
         } else {
             Ok(())
         };
-        let wrap = if preferences.wrap_lines != self.saved_preferences.wrap_lines {
-            let value = if preferences.wrap_lines {
-                "true"
-            } else {
-                "false"
-            };
-            self.write_preference("wrap-lines", value)
-                .map(|()| self.saved_preferences.wrap_lines = preferences.wrap_lines)
-        } else {
-            Ok(())
-        };
-        language.and(border).and(wrap)
+        let mut result = language.and(border);
+        for option in EditingOption::ALL {
+            let enabled = preferences.editing.enabled(option);
+            if self.saved_preferences.editing.enabled(option) != enabled {
+                let write = self
+                    .write_preference(option.file_name(), if enabled { "true" } else { "false" })
+                    .map(|()| self.saved_preferences.editing.set(option, enabled));
+                result = result.and(write);
+            }
+        }
+        result
     }
 
     fn write_preference(&self, name: &str, value: &str) -> io::Result<()> {

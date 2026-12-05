@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Toggle line numbers, indentation guides, and automatic bracket and quote
+  pairing from Settings > Editing.
 - Mark added lines in green and modified lines in yellow with solid bars
   beside the line numbers and in the vertical scrollbar. Marks compare to the
   last Git commit and include unsaved edits and new files.

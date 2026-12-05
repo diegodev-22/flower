@@ -5,7 +5,7 @@
 
 use crate::i18n::Language;
 
-use super::{App, Command, ConsoleAction, General, GitAction, Overlay};
+use super::{App, Command, ConsoleAction, Editing, General, GitAction, Overlay};
 
 impl App {
     /// Opens the requested menu, or closes it if it is already open.
@@ -29,9 +29,7 @@ impl App {
             }
             MenuItem::Shortcuts => self.overlay = Overlay::Shortcuts { top: 0 },
             MenuItem::Editing => {
-                self.overlay = Overlay::Editing {
-                    wrap_lines: self.settings.preferences.wrap_lines,
-                };
+                self.overlay = Overlay::Editing(Editing::new(self.settings.preferences));
             }
             MenuItem::Terminal(action) => self.console_action(action),
             MenuItem::Git(action) => self.git_action(action),

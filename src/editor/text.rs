@@ -388,9 +388,17 @@ impl TextBuffer {
         self.insert_text(character.encode_utf8(&mut [0; 4]), true);
     }
 
-    /// Inserts a source character and keeps matching delimiters balanced.
-    pub(crate) fn type_code_character(&mut self, character: char, indentation: Indentation) {
-        if self.selection().is_none()
+    /// Inserts a source character, optionally pairing and skipping matching delimiters.
+    ///
+    /// Closing braces still outdent according to the active language when pairing is off.
+    pub(crate) fn type_code_character(
+        &mut self,
+        character: char,
+        indentation: Indentation,
+        auto_close: bool,
+    ) {
+        if auto_close
+            && self.selection().is_none()
             && is_closing_delimiter(character)
             && self.text[self.cursor_byte..].starts_with(character)
         {
@@ -402,7 +410,8 @@ impl TextBuffer {
             return;
         }
 
-        if let Some(closing) = opening_delimiter(character)
+        if auto_close
+            && let Some(closing) = opening_delimiter(character)
             && !(matches!(character, '\'' | '"' | '`') && self.is_escaped(self.cursor_byte))
         {
             let range = self

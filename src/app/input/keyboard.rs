@@ -9,6 +9,7 @@ use crate::{
     },
     editor::text::{Indentation, Movement, TextBuffer},
     i18n::Message,
+    settings::EditingOption,
     ui::Screen,
 };
 
@@ -138,14 +139,21 @@ impl App {
             {
                 general.switch_field(false);
             }
-            Overlay::Editing { wrap_lines } if key.modifiers.is_empty() => match key.code {
-                KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right => *wrap_lines = !*wrap_lines,
+            Overlay::Editing(editing) if key.modifiers.is_empty() => match key.code {
+                KeyCode::Up => editing.switch_field(false),
+                KeyCode::Down | KeyCode::Tab => editing.switch_field(true),
+                KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right => editing.toggle(),
                 KeyCode::Enter => {
-                    let wrap_lines = *wrap_lines;
-                    self.apply_editing(wrap_lines);
+                    let preferences = editing.preferences;
+                    self.apply_preferences(preferences);
                 }
                 _ => {}
             },
+            Overlay::Editing(editing)
+                if key.code == KeyCode::BackTab && key.modifiers == KeyModifiers::SHIFT =>
+            {
+                editing.switch_field(false);
+            }
             Overlay::Shortcuts { top } if key.modifiers.is_empty() => {
                 let page = usize::from(screen.shortcut_rows.height).max(1);
                 let last = shortcut_count().saturating_sub(page);
@@ -291,6 +299,11 @@ impl App {
             Some(_) => Indentation::Braces,
             None => Indentation::Plain,
         };
+        let auto_close = self
+            .settings
+            .preferences
+            .editing
+            .enabled(EditingOption::AutoCloseDelimiters);
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
@@ -325,13 +338,13 @@ impl App {
             match key.code {
                 KeyCode::Enter => buffer.insert_newline(indentation),
                 KeyCode::Tab => buffer.insert_indent(indentation),
-                KeyCode::Backspace if indentation != Indentation::Plain => {
+                KeyCode::Backspace if auto_close && indentation != Indentation::Plain => {
                     buffer.backspace_code();
                 }
                 KeyCode::Char(character)
                     if !character.is_control() && indentation != Indentation::Plain =>
                 {
-                    buffer.type_code_character(character, indentation);
+                    buffer.type_code_character(character, indentation, auto_close);
                 }
                 _ => edit_text(buffer, key, Some(page)),
             }

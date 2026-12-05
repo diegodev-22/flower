@@ -9,7 +9,7 @@ use ratatui::{
     layout::Position,
 };
 
-use crate::{app::shortcut_count, ui::ScrollTarget};
+use crate::{app::shortcut_count, settings::EditingOption, ui::ScrollTarget};
 
 use super::{App, Overlay, Screen, Settings, key, mouse, render, screen_contains};
 
@@ -241,7 +241,12 @@ fn wraps_visually_and_persists_turning_wrap_off() -> io::Result<()> {
     let mut app = App::start(cwd.to_path_buf(), settings(), Some(&path));
     let mut terminal = Terminal::new(TestBackend::new(60, 14)).expect("test backend initializes");
     let screen = render(&mut terminal, &mut app);
-    assert!(app.settings.preferences.wrap_lines);
+    assert!(
+        app.settings
+            .preferences
+            .editing
+            .enabled(EditingOption::WrapLines)
+    );
     assert!(screen_contains(&terminal, "tail"));
     assert_eq!(
         app.active_tab().expect("file is open").views[0]
@@ -272,15 +277,25 @@ fn wraps_visually_and_persists_turning_wrap_off() -> io::Result<()> {
     }
     let screen = render(&mut terminal, &mut app);
     assert!(screen_contains(&terminal, "[x] Wrap long lines"));
+    let &(_, wrap_toggle) = screen
+        .editing_fields
+        .iter()
+        .find(|(option, _)| *option == EditingOption::WrapLines)
+        .expect("wrap toggle is visible");
     mouse(
         &mut app,
         &screen,
         MouseEventKind::Down(MouseButton::Left),
-        screen.wrap_toggle.as_position(),
+        wrap_toggle.as_position(),
     );
     key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
     let screen = render(&mut terminal, &mut app);
-    assert!(!settings().preferences.wrap_lines);
+    assert!(
+        !settings()
+            .preferences
+            .editing
+            .enabled(EditingOption::WrapLines)
+    );
     assert!(screen.editor_horizontal.track.is_empty());
     mouse(
         &mut app,

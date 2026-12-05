@@ -5,8 +5,9 @@
 
 use ratatui::layout::{Position, Rect};
 
-use crate::app::{
-    ConsoleAction, EditorSide, GeneralField, GitAction, GithubSetupAction, Menu, MenuItem,
+use crate::{
+    app::{ConsoleAction, EditorSide, GeneralField, GitAction, GithubSetupAction, Menu, MenuItem},
+    settings::EditingOption,
 };
 
 use super::ScrollTarget;
@@ -44,7 +45,7 @@ pub(crate) struct Screen {
     pub(crate) accept: Rect,
     pub(crate) browse: Rect,
     pub(crate) cancel: Rect,
-    pub(crate) wrap_toggle: Rect,
+    pub(crate) editing_fields: Vec<(EditingOption, Rect)>,
     pub(crate) terminal_panel: Rect,
     pub(crate) console_grid_divider: Rect,
     pub(crate) console_split_divider: Rect,

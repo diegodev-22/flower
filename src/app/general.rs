@@ -4,7 +4,7 @@
 
 use crate::{
     i18n::{Language, Message},
-    settings::{BorderColor, Preferences},
+    settings::{BorderColor, EditingOption, Preferences},
 };
 
 use super::{App, Overlay};
@@ -12,7 +12,11 @@ use super::{App, Overlay};
 impl App {
     /// Applies the preferences even if the user config directory is unavailable.
     pub(super) fn apply_preferences(&mut self, preferences: Preferences) {
-        if self.settings.preferences.wrap_lines != preferences.wrap_lines {
+        let previous = self.settings.preferences.editing;
+        if [EditingOption::WrapLines, EditingOption::LineNumbers]
+            .into_iter()
+            .any(|option| previous.enabled(option) != preferences.editing.enabled(option))
+        {
             for view in self.tabs.iter_mut().flat_map(|tab| &mut tab.views) {
                 view.reveal_cursor = true;
             }
@@ -24,13 +28,28 @@ impl App {
         self.set_status(Some(message));
         self.overlay = Overlay::None;
     }
+}
 
-    /// Updates wrapping without changing the other preferences.
-    pub(super) fn apply_editing(&mut self, wrap_lines: bool) {
-        self.apply_preferences(Preferences {
-            wrap_lines,
-            ..self.settings.preferences
-        });
+/// The Editing dialog's unconfirmed preferences and focused checkbox.
+pub(crate) struct Editing {
+    pub(crate) preferences: Preferences,
+    pub(crate) field: EditingOption,
+}
+
+impl Editing {
+    pub(super) fn new(preferences: Preferences) -> Self {
+        Self {
+            preferences,
+            field: EditingOption::WrapLines,
+        }
+    }
+
+    pub(super) fn switch_field(&mut self, forward: bool) {
+        self.field = cycle(&EditingOption::ALL, self.field, forward);
+    }
+
+    pub(super) fn toggle(&mut self) {
+        self.preferences.editing.toggle(self.field);
     }
 }
 

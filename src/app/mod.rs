@@ -37,7 +37,7 @@ pub(crate) use consoles::{ConsoleAction, Consoles};
 pub(crate) use editor_tabs::{EditorSide, Tab};
 use explorer::Explorer;
 pub(crate) use explorer::{Entry, OPEN_FOLDER_ICON};
-pub(crate) use general::{General, GeneralField};
+pub(crate) use general::{Editing, General, GeneralField};
 pub(crate) use menu::{Menu, MenuItem, ShortcutRow, shortcut_count, shortcuts};
 pub(crate) use source_control::{
     CommitComparison, CommitFile, DiffLine, GITHUB_CLI_INSTALL, GitAction, GitDecoration,
@@ -99,9 +99,7 @@ pub(crate) enum Overlay {
         selected: usize,
     },
     General(General),
-    Editing {
-        wrap_lines: bool,
-    },
+    Editing(Editing),
     Shortcuts {
         top: usize,
     },

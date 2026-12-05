@@ -17,7 +17,7 @@ use ratatui::{
 };
 
 use super::{App, key, mouse, render};
-use crate::settings::BorderColor;
+use crate::settings::{BorderColor, EditingOption};
 
 const GREEN: Color = Color::Rgb(115, 201, 145);
 const YELLOW: Color = Color::Rgb(246, 214, 113);
@@ -106,6 +106,17 @@ fn keeps_a_solid_yellow_track_mark_when_changes_share_the_scroll_thumb_cell() ->
     assert_eq!(track.symbol(), "┃");
     assert_eq!(track.fg, YELLOW);
     assert!(!track.modifier.contains(Modifier::REVERSED));
+    assert_eq!(buffer[(text.x - 1, text.y)].fg, YELLOW);
+    assert_eq!(buffer[(text.x - 1, text.y + 1)].fg, GREEN);
+
+    app.settings
+        .preferences
+        .editing
+        .toggle(EditingOption::LineNumbers);
+    let screen = render(&mut terminal, &mut app);
+    let text = screen.editor_text;
+    let buffer = terminal.backend().buffer();
+    assert_eq!(buffer[(text.x - 1, text.y)].symbol(), "┃");
     assert_eq!(buffer[(text.x - 1, text.y)].fg, YELLOW);
     assert_eq!(buffer[(text.x - 1, text.y + 1)].fg, GREEN);
     Ok(())

@@ -245,14 +245,19 @@ impl App {
                 }
                 return;
             }
-            Overlay::Editing { wrap_lines } => {
+            Overlay::Editing(editing) => {
                 if screen.accept.contains(point) {
-                    let wrap_lines = *wrap_lines;
-                    self.apply_editing(wrap_lines);
+                    let preferences = editing.preferences;
+                    self.apply_preferences(preferences);
                 } else if screen.cancel.contains(point) {
                     self.overlay = Overlay::None;
-                } else if screen.wrap_toggle.contains(point) {
-                    *wrap_lines = !*wrap_lines;
+                } else if let Some(&(option, _)) = screen
+                    .editing_fields
+                    .iter()
+                    .find(|(_, area)| area.contains(point))
+                {
+                    editing.field = option;
+                    editing.toggle();
                 }
                 return;
             }

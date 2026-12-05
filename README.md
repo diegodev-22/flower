@@ -252,8 +252,10 @@ Credentials for Git**.
   including any transparency configured there.
 - **Keyboard Shortcuts** groups commands by task. Scroll with the arrow keys,
   `Page Up` / `Page Down`, the mouse wheel, or the scrollbar. Press `Esc` to close.
-- **Editing** controls **Wrap long lines**. It is enabled by default and wraps
-  lines visually without inserting line breaks into the file.
+- **Editing** lets you toggle visual line wrapping, line numbers, indentation
+  guides, and automatic pairing of brackets and quotes. Use `↑` / `↓` to choose
+  an option and `Space` to toggle it, or click its checkbox. Select **Apply** or
+  press `Enter` to save. All options are enabled by default.
 
 ## Contributing
 

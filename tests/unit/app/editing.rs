@@ -1,13 +1,125 @@
-//! Exercises edit history and mouse selection through workbench input.
+//! Exercises editor commands, preferences, and mouse selection through workbench input.
 
 use std::{fs, io};
 
 use crossterm::event::{KeyCode, KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::{Terminal, backend::TestBackend, layout::Position, style::Color};
 
+use crate::settings::EditingOption;
+
 use super::{
-    App, Command, Menu, MenuItem, active_selection, click, key, menu_target, mouse, render,
+    App, Command, Menu, MenuItem, Screen, Settings, active_selection, click, key, menu_target,
+    mouse, render, screen_contains,
 };
+
+#[test]
+fn applies_and_restores_editing_options_without_changing_the_document() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let root = folder.path();
+    let path = root.join("main.rs");
+    let source = "fn main() {\n    run();\n}\n";
+    fs::write(&path, source)?;
+    let settings = || Settings::at(root.join("config"), root.join("state"));
+    let mut app = App::start(root.to_path_buf(), settings(), Some(&path));
+    let mut terminal = Terminal::new(TestBackend::new(80, 20)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    let (x, y) = (screen.editor_text.x, screen.editor_text.y);
+    let buffer = terminal.backend().buffer();
+    assert_eq!(buffer[(x - 3, y)].symbol(), "1");
+    assert_eq!(buffer[(x, y + 1)].symbol(), "│");
+
+    let open_editing = |app: &mut App| {
+        for code in [KeyCode::F(10), KeyCode::Right, KeyCode::Up, KeyCode::Enter] {
+            key(app, &Screen::default(), code, KeyModifiers::NONE);
+        }
+    };
+    open_editing(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Char(' '), KeyModifiers::NONE);
+    render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "[ ] Show line numbers"));
+    key(&mut app, &screen, KeyCode::Esc, KeyModifiers::NONE);
+    assert!(
+        app.settings
+            .preferences
+            .editing
+            .enabled(EditingOption::LineNumbers)
+    );
+    assert!(
+        settings()
+            .preferences
+            .editing
+            .enabled(EditingOption::LineNumbers)
+    );
+
+    open_editing(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Char(' '), KeyModifiers::NONE);
+    let &(_, guides) = screen
+        .editing_fields
+        .iter()
+        .find(|(option, _)| *option == EditingOption::IndentGuides)
+        .expect("indentation guides checkbox is visible");
+    click(&mut app, &screen, guides);
+    key(&mut app, &screen, KeyCode::Tab, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Char(' '), KeyModifiers::NONE);
+    let screen = render(&mut terminal, &mut app);
+    assert!(screen_contains(
+        &terminal,
+        "[ ] Auto-close brackets and quotes"
+    ));
+    click(&mut app, &screen, screen.accept);
+    let saved = settings().preferences.editing;
+    assert!(saved.enabled(EditingOption::WrapLines));
+    for option in [
+        EditingOption::LineNumbers,
+        EditingOption::IndentGuides,
+        EditingOption::AutoCloseDelimiters,
+    ] {
+        assert!(!saved.enabled(option));
+    }
+    let screen = render(&mut terminal, &mut app);
+    assert_eq!(screen.editor_text.x + 2, x);
+    let buffer = terminal.backend().buffer();
+    assert_eq!(buffer[(screen.editor_text.x - 1, y)].symbol(), " ");
+    assert_eq!(buffer[(screen.editor_text.x, y + 1)].symbol(), " ");
+    let document = &app.active_tab().expect("open source").document;
+    assert_eq!(document.buffer.as_str(), source);
+    assert!(!document.is_dirty());
+    drop(app);
+
+    let mut reopened = App::start(root.to_path_buf(), settings(), Some(&path));
+    let screen = render(&mut terminal, &mut reopened);
+    key(&mut reopened, &screen, KeyCode::End, KeyModifiers::CONTROL);
+    key(
+        &mut reopened,
+        &screen,
+        KeyCode::Char('('),
+        KeyModifiers::NONE,
+    );
+    let open_source = |app: &App| {
+        app.active_tab()
+            .expect("open source")
+            .document
+            .buffer
+            .as_str()
+            .to_owned()
+    };
+    assert_eq!(open_source(&reopened), format!("{source}("));
+    for code in [KeyCode::Char(')'), KeyCode::Left, KeyCode::Backspace] {
+        key(&mut reopened, &screen, code, KeyModifiers::NONE);
+    }
+    assert_eq!(open_source(&reopened), format!("{source})"));
+
+    key(&mut reopened, &screen, KeyCode::Home, KeyModifiers::CONTROL);
+    for code in [KeyCode::End, KeyCode::Enter, KeyCode::Char('}')] {
+        key(&mut reopened, &screen, code, KeyModifiers::NONE);
+    }
+    assert!(open_source(&reopened).starts_with("fn main() {\n}\n"));
+    Ok(())
+}
 
 #[test]
 fn indents_rust_with_enter_tab_and_closing_braces() -> io::Result<()> {

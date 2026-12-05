@@ -4,6 +4,7 @@
 
 mod consoles;
 mod dialogs;
+mod editing;
 mod editor;
 mod explorer;
 mod general;
