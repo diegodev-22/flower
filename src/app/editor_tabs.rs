@@ -18,7 +18,7 @@ use crate::{
     ui::{MarkdownAnchor, MarkdownPreview, Screen},
 };
 
-use super::{App, Focus, file_name, line_markers, reveal};
+use super::{App, Focus, explorer::relocated_path, file_name, line_markers, reveal};
 
 /// Selects the editor group whose document receives keyboard and mouse input.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -492,6 +492,25 @@ impl App {
             Focus::Editor
         };
         self.refresh_source_control(false);
+    }
+
+    /// Keeps open buffers and their edits attached to a renamed file or folder.
+    pub(super) fn relocate_open_tabs(&mut self, from: &Path, to: &Path) {
+        self.dismiss_completion();
+        for tab in &mut self.tabs {
+            if let Some(path) = relocated_path(&tab.document.path, from, to) {
+                tab.document.path = path;
+                tab.syntax = SyntaxDocument::default();
+                tab.line_markers = line_markers::DocumentMarkers::default();
+            }
+        }
+        for side in [EditorSide::Primary, EditorSide::Secondary] {
+            if let Some(index) = self.editor_tab_index(side)
+                && !self.tabs[index].is_markdown()
+            {
+                self.previews[side.slot()] = None;
+            }
+        }
     }
 
     /// Reuses a tab for an already open canonical path to keep edits together.

@@ -8,8 +8,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
     app::{
-        App, Command, ConsoleAction, EditorSide, Focus, GitAction, GitDialog, GithubSetupAction,
-        Menu, Overlay, clipboard::ClipboardAction, shortcut_count,
+        App, Command, ConsoleAction, EditorSide, ExplorerAction, Focus, GitAction, GitDialog,
+        GithubSetupAction, Menu, Overlay, clipboard::ClipboardAction, shortcut_count,
     },
     editor::text::{Indentation, Movement, TextBuffer},
     i18n::Message,
@@ -200,9 +200,33 @@ impl App {
                 KeyCode::Enter if key.modifiers.is_empty() => self.submit_path(),
                 _ => edit_text(input, key, None),
             },
-            Overlay::CreateEntry { input, .. } => match key.code {
-                KeyCode::Enter if key.modifiers.is_empty() => self.submit_create_entry(),
+            Overlay::EntryName { input, .. } => match key.code {
+                KeyCode::Enter if key.modifiers.is_empty() => self.submit_entry_name(),
                 _ => edit_text(input, key, None),
+            },
+            Overlay::ExplorerMenu {
+                target, selected, ..
+            } if key.modifiers.is_empty() => {
+                let items = ExplorerAction::items(target.directory);
+                match key.code {
+                    KeyCode::Enter => {
+                        let action = items[*selected];
+                        self.choose_explorer_action(action);
+                    }
+                    KeyCode::Up => *selected = (*selected + items.len() - 1) % items.len(),
+                    KeyCode::Down => *selected = (*selected + 1) % items.len(),
+                    _ => {}
+                }
+            }
+            Overlay::DeleteEntry { .. } if is_text_input(key.modifiers) => match key.code {
+                KeyCode::Char(character)
+                    if character.eq_ignore_ascii_case(&yes)
+                        || character.eq_ignore_ascii_case(&'y') =>
+                {
+                    self.submit_delete_entry();
+                }
+                KeyCode::Char('n' | 'N') | KeyCode::Enter => self.cancel_overlay(),
+                _ => {}
             },
             Overlay::Git(dialog) if matches!(dialog.as_ref(), GitDialog::GithubSetup { .. }) => {
                 if key.modifiers.is_empty() {
@@ -431,7 +455,7 @@ impl App {
         let editing_source =
             self.git.comparison.is_none() && !self.editor_is_preview(self.editor_side);
         match &mut self.overlay {
-            Overlay::OpenPath { input, .. } | Overlay::CreateEntry { input, .. } => {
+            Overlay::OpenPath { input, .. } | Overlay::EntryName { input, .. } => {
                 input.paste_single_line(text);
             }
             Overlay::Git(dialog) => {
@@ -467,7 +491,7 @@ impl App {
         let editing_source =
             self.git.comparison.is_none() && !self.editor_is_preview(self.editor_side);
         let result = match &mut self.overlay {
-            Overlay::OpenPath { input, .. } | Overlay::CreateEntry { input, .. } => {
+            Overlay::OpenPath { input, .. } | Overlay::EntryName { input, .. } => {
                 action.apply(&mut self.clipboard, input, true)
             }
             Overlay::Git(dialog) => match dialog.as_mut() {

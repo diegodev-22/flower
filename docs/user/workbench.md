@@ -27,6 +27,10 @@ file and folder buttons to create an entry in the selected folder, next to the
 selected file, or at the project root when no item has been selected. A new
 file opens in the editor.
 
+Right-click a file or folder to rename it or move it to the trash. Right-click
+a folder and choose **New File** to create a file directly inside it. Renaming
+keeps open tabs and unsaved edits attached to their new paths.
+
 Click the toolbar chevron to collapse both panels into a narrow rail. Hover
 over the rail and click its chevron to restore them.
 

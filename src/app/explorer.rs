@@ -7,6 +7,8 @@
 
 mod project_languages;
 
+use ratatui::layout::Position;
+
 use std::{
     collections::HashSet,
     fs, io,
@@ -42,6 +44,47 @@ impl NewEntryKind {
             Self::Folder => "explorer-new-folder",
         }
     }
+}
+
+/// A tree entry captured when its context menu is opened.
+#[derive(Clone)]
+pub(crate) struct ExplorerTarget {
+    pub(crate) path: PathBuf,
+    pub(crate) directory: bool,
+}
+
+/// Options in the Explorer context menu.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExplorerAction {
+    NewFile,
+    Rename,
+    Delete,
+}
+
+impl ExplorerAction {
+    /// Lists the commands available for the selected entry type.
+    pub(crate) fn items(directory: bool) -> &'static [Self] {
+        if directory {
+            &[Self::NewFile, Self::Rename, Self::Delete]
+        } else {
+            &[Self::Rename, Self::Delete]
+        }
+    }
+
+    /// Returns the menu label's translation key.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::NewFile => "explorer-new-file",
+            Self::Rename => "explorer-rename",
+            Self::Delete => "explorer-delete",
+        }
+    }
+}
+
+/// The operation that will use the text entered in the Explorer name field.
+pub(crate) enum EntryNameAction {
+    Create { kind: NewEntryKind, folder: PathBuf },
+    Rename(ExplorerTarget),
 }
 
 /// A file or directory in the flattened tree, with its indentation level.
@@ -224,6 +267,39 @@ impl Explorer {
         Ok(path)
     }
 
+    /// Verifies that the captured entry is still a regular file or directory in this workspace.
+    fn check_target(&self, target: &ExplorerTarget) -> io::Result<()> {
+        let path = &target.path;
+        let parent = path
+            .parent()
+            .filter(|parent| parent.starts_with(&self.root));
+        let Some(parent) = parent else {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        };
+        if parent.canonicalize()? != parent {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let metadata = fs::symlink_metadata(path)?;
+        let kind = metadata.file_type();
+        if !(if target.directory {
+            kind.is_dir()
+        } else {
+            kind.is_file()
+        }) || is_reparse_point(&metadata)
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(())
+    }
+
+    fn refresh_and_select(&mut self, path: &Path) -> io::Result<()> {
+        self.refresh()?;
+        if let Some(row) = self.rows.iter().position(|entry| entry.path == path) {
+            self.select(row);
+        }
+        Ok(())
+    }
+
     /// Updates the selected directory after checking that it can be read.
     pub(super) fn set_expanded(&mut self, expand: bool) -> io::Result<()> {
         let Some(entry) = self.rows.get(self.selected).filter(|entry| entry.directory) else {
@@ -252,26 +328,83 @@ impl Explorer {
 }
 
 impl App {
+    /// Opens the context menu on a tree row without opening or expanding the entry.
+    pub(super) fn explorer_menu(&mut self, offset: usize, anchor: Position) -> bool {
+        let Some(explorer) = &mut self.explorer else {
+            return false;
+        };
+        let row = explorer.top + offset;
+        let Some(entry) = explorer.rows.get(row) else {
+            return false;
+        };
+        let target = ExplorerTarget {
+            path: entry.path.clone(),
+            directory: entry.directory,
+        };
+        explorer.select(row);
+        self.dismiss_completion();
+        self.selecting_text = false;
+        self.scroll_drag = None;
+        self.focus = Focus::Explorer;
+        self.overlay = Overlay::ExplorerMenu {
+            target,
+            anchor,
+            selected: 0,
+        };
+        true
+    }
+
+    /// Opens the dialog for the menu item on the captured path.
+    pub(super) fn choose_explorer_action(&mut self, action: ExplorerAction) {
+        let Overlay::ExplorerMenu { target, .. } = &self.overlay else {
+            return;
+        };
+        let target = target.clone();
+        self.overlay = match action {
+            ExplorerAction::NewFile if target.directory => entry_name_prompt(
+                EntryNameAction::Create {
+                    kind: NewEntryKind::File,
+                    folder: target.path,
+                },
+                String::new(),
+            ),
+            ExplorerAction::NewFile => return,
+            ExplorerAction::Rename => {
+                let name = file_name(&target.path).into_owned();
+                entry_name_prompt(EntryNameAction::Rename(target), name)
+            }
+            ExplorerAction::Delete => {
+                let dirty = self.tabs.iter().any(|tab| {
+                    tab.document.path.starts_with(&target.path) && tab.document.is_dirty()
+                });
+                Overlay::DeleteEntry {
+                    target,
+                    dirty,
+                    error: None,
+                }
+            }
+        };
+    }
+
     /// Opens a name field with the destination fixed to the current tree selection.
     pub(super) fn prompt_create_entry(&mut self, kind: NewEntryKind) {
         let Some(explorer) = &self.explorer else {
             return;
         };
         self.focus = Focus::Explorer;
-        self.overlay = Overlay::CreateEntry {
-            kind,
-            folder: explorer.creation_parent().to_path_buf(),
-            input: Box::new(TextBuffer::new(String::new())),
-            left: 0,
-            error: None,
-        };
+        self.overlay = entry_name_prompt(
+            EntryNameAction::Create {
+                kind,
+                folder: explorer.creation_parent().to_path_buf(),
+            },
+            String::new(),
+        );
     }
 
-    /// Creates the named child and reveals it in the Explorer.
-    pub(super) fn submit_create_entry(&mut self) {
-        let Overlay::CreateEntry {
-            kind,
-            folder,
+    /// Validates the name once for both creation and rename.
+    pub(super) fn submit_entry_name(&mut self) {
+        let Overlay::EntryName {
+            action,
             input,
             error,
             ..
@@ -279,23 +412,32 @@ impl App {
         else {
             return;
         };
-        let Some(explorer) = &mut self.explorer else {
-            return;
-        };
         let name = input.as_str();
         if !valid_entry_name(name) {
             *error = Some(Message::new("explorer-invalid-name"));
             return;
         }
-        let kind = *kind;
+        let name = name.to_owned();
+        match action {
+            EntryNameAction::Create { kind, folder } => {
+                let (kind, folder) = (*kind, folder.clone());
+                self.create_entry(kind, &folder, &name);
+            }
+            EntryNameAction::Rename(target) => {
+                let target = target.clone();
+                self.rename_entry(&target, &name);
+            }
+        }
+    }
+
+    fn create_entry(&mut self, kind: NewEntryKind, folder: &Path, name: &str) {
+        let Some(explorer) = &mut self.explorer else {
+            return;
+        };
         let path = match explorer.create_entry(kind, folder, name) {
             Ok(path) => path,
             Err(reason) => {
-                *error = Some(if reason.kind() == io::ErrorKind::AlreadyExists {
-                    Message::new("explorer-name-exists")
-                } else {
-                    Message::error("explorer-create-error", reason)
-                });
+                self.entry_name_error("explorer-create-error", reason);
                 return;
             }
         };
@@ -305,13 +447,8 @@ impl App {
         if let Some(parent) = path.parent().filter(|parent| *parent != explorer.root) {
             explorer.expanded.insert(parent.to_path_buf());
         }
-        match explorer.refresh() {
-            Ok(()) => {
-                if let Some(row) = explorer.rows.iter().position(|entry| entry.path == path) {
-                    explorer.select(row);
-                }
-            }
-            Err(error) => self.set_status(Some(Message::error("status-folder-error", error))),
+        if let Err(error) = explorer.refresh_and_select(&path) {
+            self.set_status(Some(Message::error("status-folder-error", error)));
         }
         if matches!(kind, NewEntryKind::File)
             && let Err(error) = path.canonicalize().and_then(|path| self.open_file(path))
@@ -319,6 +456,80 @@ impl App {
             self.set_status(Some(Message::error("status-file-error", error)));
         }
         self.refresh_source_control(false);
+    }
+
+    fn entry_name_error(&mut self, message: &'static str, reason: io::Error) {
+        if let Overlay::EntryName { error, .. } = &mut self.overlay {
+            *error = Some(if reason.kind() == io::ErrorKind::AlreadyExists {
+                Message::new("explorer-name-exists")
+            } else {
+                Message::error(message, reason)
+            });
+        }
+    }
+
+    /// Renames in place without overwriting and moves open buffers to the new path.
+    fn rename_entry(&mut self, target: &ExplorerTarget, name: &str) {
+        let Some(explorer) = &mut self.explorer else {
+            return;
+        };
+        let path = target.path.with_file_name(name);
+        if path.as_os_str() == target.path.as_os_str() {
+            self.overlay = Overlay::None;
+            return;
+        }
+        if let Err(reason) = explorer
+            .check_target(target)
+            .and_then(|()| renamest::rename_exclusive(&target.path, &path))
+        {
+            self.entry_name_error("explorer-rename-error", reason);
+            return;
+        }
+        self.overlay = Overlay::None;
+        explorer.expanded = explorer
+            .expanded
+            .drain()
+            .map(|folder| relocated_path(&folder, &target.path, &path).unwrap_or(folder))
+            .collect();
+        let result = explorer.refresh_and_select(&path);
+        self.relocate_open_tabs(&target.path, &path);
+        if let Err(error) = result {
+            self.set_status(Some(Message::error("status-folder-error", error)));
+        }
+        self.refresh_source_control(true);
+        self.checkpoint_workspace();
+    }
+
+    /// Sends the confirmed entry to the system trash, then closes affected tabs.
+    pub(super) fn submit_delete_entry(&mut self) {
+        let Overlay::DeleteEntry { target, error, .. } = &mut self.overlay else {
+            return;
+        };
+        let Some(explorer) = &mut self.explorer else {
+            return;
+        };
+        let removal = explorer
+            .check_target(target)
+            .map_err(io::Error::other)
+            .and_then(|()| trash::delete(&target.path).map_err(io::Error::other));
+        if let Err(reason) = removal {
+            *error = Some(Message::error("explorer-delete-error", reason));
+            return;
+        }
+        let path = target.path.clone();
+        self.overlay = Overlay::None;
+        let result = explorer.refresh();
+        for index in (0..self.tabs.len()).rev() {
+            if self.tabs[index].document.path.starts_with(&path) {
+                self.close_tab(index);
+            }
+        }
+        self.focus = Focus::Explorer;
+        if let Err(error) = result {
+            self.set_status(Some(Message::error("status-folder-error", error)));
+        }
+        self.refresh_source_control(true);
+        self.checkpoint_workspace();
     }
 
     /// Folds the explorer and Git together without changing either panel's state.
@@ -355,6 +566,27 @@ impl App {
             }
         }
     }
+}
+
+fn entry_name_prompt(action: EntryNameAction, name: String) -> Overlay {
+    let mut input = Box::new(TextBuffer::new(name));
+    input.select_all();
+    Overlay::EntryName {
+        action,
+        input,
+        left: 0,
+        error: None,
+    }
+}
+
+/// Rebases a path inside a renamed entry, preserving its relative suffix.
+pub(super) fn relocated_path(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
+    let suffix = path.strip_prefix(from).ok()?;
+    Some(if suffix.as_os_str().is_empty() {
+        to.to_path_buf()
+    } else {
+        to.join(suffix)
+    })
 }
 
 /// Rejects paths, hidden internal entries, and names the Windows UI cannot reopen.
@@ -410,7 +642,12 @@ fn children(root: &Path, depth: usize, expanded: &HashSet<PathBuf>) -> io::Resul
         let Ok(kind) = entry.file_type() else {
             continue;
         };
-        if !(kind.is_dir() || kind.is_file()) || is_reparse_point(&entry) {
+        if !(kind.is_dir() || kind.is_file())
+            || cfg!(windows)
+                && entry
+                    .metadata()
+                    .is_ok_and(|metadata| is_reparse_point(&metadata))
+        {
             continue;
         }
         let path = entry.path();
@@ -435,16 +672,14 @@ fn children(root: &Path, depth: usize, expanded: &HashSet<PathBuf>) -> io::Resul
 }
 
 #[cfg(windows)]
-fn is_reparse_point(entry: &fs::DirEntry) -> bool {
+fn is_reparse_point(metadata: &fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
 
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
-    entry
-        .metadata()
-        .is_ok_and(|metadata| metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0)
+    metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
 
 #[cfg(not(windows))]
-fn is_reparse_point(_: &fs::DirEntry) -> bool {
+fn is_reparse_point(_: &fs::Metadata) -> bool {
     false
 }

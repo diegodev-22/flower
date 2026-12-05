@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Right-click Explorer entries to rename them, move them to the trash, or
+  create a file inside a folder.
 - Create files and folders from the Explorer toolbar, which appears on hover.
 - Collapse the Explorer and Git / GitHub into a slim sidebar and expand them
   again without losing the current panel layout.

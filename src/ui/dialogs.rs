@@ -13,7 +13,7 @@ use ratatui::{
 };
 
 use crate::{
-    app::{App, Command, DiscardAction, Overlay, file_name, reveal},
+    app::{App, Command, DiscardAction, EntryNameAction, Overlay, file_name, reveal},
     editor::text::{TextBuffer, display_width},
     i18n::{Language, Message},
 };
@@ -63,20 +63,37 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, border: Color, screen: 
                 screen,
             );
         }
-        Overlay::CreateEntry {
-            kind,
-            folder,
+        Overlay::ExplorerMenu {
+            target,
+            anchor,
+            selected,
+        } => {
+            menus::explorer_menu(frame, target, *anchor, *selected, language, border, screen);
+        }
+        Overlay::EntryName {
+            action,
             input,
             left,
             error,
         } => {
-            let inner = dialog(frame, (72, 7), &language.text(kind.title()), border);
-            let destination =
-                Message::new("explorer-create-in").with("folder", display_path(folder));
+            let (title, hint, accept) = match action {
+                EntryNameAction::Create { kind, folder } => (
+                    kind.title(),
+                    Message::new("explorer-create-in").with("folder", display_path(folder)),
+                    "button-create",
+                ),
+                EntryNameAction::Rename(target) => (
+                    "explorer-rename",
+                    Message::new("explorer-rename-hint")
+                        .with("name", file_name(&target.path).into_owned()),
+                    "explorer-rename",
+                ),
+            };
+            let inner = dialog(frame, (72, 7), &language.text(title), border);
             label(
                 frame,
                 row(inner, 0),
-                &destination.render(language),
+                &hint.render(language),
                 style(MUTED, PANE),
             );
             screen.path_input = row(inner, 1);
@@ -92,7 +109,59 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, border: Color, screen: 
             buttons(
                 frame,
                 row(inner, 3),
-                &language.text("button-create"),
+                &language.text(accept),
+                &language.text("button-cancel"),
+                screen,
+            );
+        }
+        Overlay::DeleteEntry {
+            target,
+            dirty,
+            error,
+        } => {
+            let title = language.text("explorer-delete");
+            let inner = dialog(frame, (76, 7), &title, border);
+            let question = Message::new(if target.directory {
+                "explorer-delete-folder"
+            } else {
+                "explorer-delete-file"
+            })
+            .with("name", file_name(&target.path).into_owned());
+            label(
+                frame,
+                row(inner, 0),
+                &question.render(language),
+                style(WARNING, PANE),
+            );
+            if *dirty {
+                label(
+                    frame,
+                    row(inner, 1),
+                    &language.text("explorer-delete-unsaved"),
+                    style(WARNING, PANE),
+                );
+            }
+            if let Some(error) = error {
+                label(
+                    frame,
+                    row(inner, 2),
+                    &error.render(language),
+                    style(WARNING, PANE),
+                );
+            } else {
+                let key = language.yes_key().to_ascii_uppercase().to_string();
+                let hint = Message::new("explorer-delete-hint").with("key", key);
+                label(
+                    frame,
+                    row(inner, 2),
+                    &hint.render(language),
+                    style(MUTED, PANE),
+                );
+            }
+            buttons(
+                frame,
+                row(inner, 3),
+                &title,
                 &language.text("button-cancel"),
                 screen,
             );

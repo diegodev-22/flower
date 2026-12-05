@@ -24,6 +24,7 @@ pub(crate) struct Screen {
     pub(crate) explorer_toggle: Rect,
     pub(crate) explorer_new_file: Rect,
     pub(crate) explorer_new_folder: Rect,
+    pub(crate) explorer_actions: Vec<(usize, Rect)>,
     pub(crate) explorer_rows: Rect,
     pub(crate) explorer_scroll: ScrollTarget,
     pub(crate) explorer_horizontal: ScrollTarget,

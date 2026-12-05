@@ -38,7 +38,9 @@ use clipboard::Clipboard;
 pub(crate) use consoles::{ConsoleAction, Consoles};
 pub(crate) use editor_tabs::{EditorSide, Tab};
 use explorer::Explorer;
-pub(crate) use explorer::{Entry, NewEntryKind, OPEN_FOLDER_ICON};
+pub(crate) use explorer::{
+    Entry, EntryNameAction, ExplorerAction, ExplorerTarget, NewEntryKind, OPEN_FOLDER_ICON,
+};
 pub(crate) use general::{Editing, General, GeneralField};
 pub(crate) use menu::{Menu, MenuItem, ShortcutRow, shortcut_count, shortcuts};
 pub(crate) use source_control::{
@@ -111,11 +113,20 @@ pub(crate) enum Overlay {
         left: usize,
         browse_requested: bool,
     },
-    CreateEntry {
-        kind: NewEntryKind,
-        folder: PathBuf,
+    ExplorerMenu {
+        target: ExplorerTarget,
+        anchor: Position,
+        selected: usize,
+    },
+    EntryName {
+        action: EntryNameAction,
         input: Box<TextBuffer>,
         left: usize,
+        error: Option<Message>,
+    },
+    DeleteEntry {
+        target: ExplorerTarget,
+        dirty: bool,
         error: Option<Message>,
     },
     ConfirmDiscard(DiscardAction),
