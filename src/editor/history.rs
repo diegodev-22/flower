@@ -1,4 +1,8 @@
-//! Keeps bounded, reversible edits for one buffer without copying the document.
+//! Stores undo and redo history for a single text buffer.
+//!
+//! Entries contain only the replaced text and the selection on either side of
+//! the change. The text buffer replays those replacements and restores the
+//! saved selection; history itself does not modify the document.
 
 use std::{
     collections::VecDeque,
@@ -9,10 +13,14 @@ const MAX_EDITS: usize = 512;
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 const TYPING_PAUSE: Duration = Duration::from_millis(600);
 
-/// A caret and selection anchor, both measured in document bytes.
+/// A caret offset and an optional selection anchor, both in UTF-8 bytes.
 pub(super) type Selection = (usize, Option<usize>);
 
-/// A replacement and the selection on either side of it.
+/// A text replacement together with the selection before and after it.
+///
+/// For redo, `start` and the length of `before` identify the range to replace.
+/// For undo, the range starts at the same byte offset and uses the length of
+/// `after` instead.
 pub(super) struct Edit {
     pub(super) start: usize,
     pub(super) before: String,
@@ -27,6 +35,10 @@ impl Edit {
     }
 }
 
+/// Tracks reversible edits and the text-byte cost of the undo stack.
+///
+/// The byte budget counts the lengths of the stored strings, not their
+/// allocation capacity. Undo and redo transfer entries between stacks.
 #[derive(Default)]
 pub(super) struct History {
     undo: VecDeque<Edit>,
@@ -36,12 +48,24 @@ pub(super) struct History {
 }
 
 impl History {
-    /// Starts a new undo step even if the next character is typed immediately.
+    /// Ends the current typing group without adding an undo entry.
+    ///
+    /// Call this after navigation or a selection change that should separate
+    /// two otherwise adjacent insertions.
     pub(super) fn break_typing(&mut self) {
         self.last_typed = None;
     }
 
-    /// Records an edit; consecutive ordinary insertions may form one typing step.
+    /// Records an edit and discards the redo branch.
+    ///
+    /// `typed` marks edits eligible for grouping. An insertion can join the
+    /// latest entry if it replaces no text, has no anchor before the edit,
+    /// follows the last recorded typed insertion by less than [`TYPING_PAUSE`],
+    /// and starts immediately after the text already recorded in that entry.
+    /// The merged entry keeps the original pre-edit selection.
+    ///
+    /// Evicts the oldest undo entries to satisfy the entry and byte limits,
+    /// retaining the newest entry even if it alone exceeds the byte budget.
     pub(super) fn record(&mut self, edit: Edit, typed: bool) {
         self.redo.clear();
         self.undo_bytes += edit.size();
@@ -70,7 +94,11 @@ impl History {
         }
     }
 
-    /// Moves an edit to the opposite stack and returns it for replay.
+    /// Transfers the latest entry from the selected stack and borrows it for replay.
+    ///
+    /// `redo` takes an entry from redo; otherwise it takes one from undo.
+    /// Returns `None` if that stack is empty. Either direction ends the current
+    /// typing group, including when there is nothing to replay.
     pub(super) fn step(&mut self, redo: bool) -> Option<&Edit> {
         self.break_typing();
         if redo {

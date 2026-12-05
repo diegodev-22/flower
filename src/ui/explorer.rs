@@ -1,4 +1,8 @@
 //! Renders the project tree and its Git decorations without mutating documents.
+//!
+//! The renderer clips the prepared tree snapshot to the current viewport.
+//! The sidebar toggle is drawn for both the expanded view and the collapsed
+//! strip, even when the tree has no entries.
 
 use ratatui::{
     Frame,

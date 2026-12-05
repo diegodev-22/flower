@@ -2,6 +2,8 @@
 //!
 //! Launchers use absolute executable paths and never evaluate a project file as
 //! a shell command. Process discovery and startup happen on the LSP worker.
+//! Server selection is based on the source extension; project discovery
+//! separately decides which files can share a server session.
 
 use std::{
     env,

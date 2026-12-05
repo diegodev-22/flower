@@ -1,4 +1,7 @@
 //! Renders an aligned, read-only comparison in the editor's content area.
+//!
+//! Both revisions use the same scroll origins so corresponding diff rows
+//! stay aligned. Narrow layouts stack the revisions instead of hiding one.
 
 use ratatui::{
     Frame,
@@ -18,6 +21,10 @@ use crate::ui::{
     source_control::truncate_end, style, text::TextLine,
 };
 
+/// Draws both revisions and records their scroll targets and close button.
+///
+/// Scroll offsets are clamped to the area available after titles, gutters,
+/// and scrollbar space have been reserved.
 pub(super) fn draw(
     frame: &mut Frame<'_>,
     diff: &mut CommitComparison,

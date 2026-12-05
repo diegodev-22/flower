@@ -1,4 +1,7 @@
 //! Owns a Windows child process tree until its owning session closes.
+//!
+//! The job is configured before assigning the process. Releasing the job
+//! handle then handles descendants as well as the initial child.
 
 use std::{
     io, mem,
@@ -18,7 +21,12 @@ pub(crate) struct Job {
 }
 
 impl Job {
-    /// Closing the last job handle terminates the shell and all its descendants.
+    /// Attaches a pseudoterminal child to a kill-on-close job.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the child has no process handle or the job cannot
+    /// be configured or assigned.
     pub(super) fn attach(child: &dyn Child) -> io::Result<Self> {
         let process = child
             .as_raw_handle()

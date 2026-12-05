@@ -1,4 +1,7 @@
 //! Checks that LSP frames preserve UTF-8 byte lengths and message boundaries.
+//!
+//! In-memory streams exercise consecutive, oversized, and truncated frames
+//! without launching a language server.
 
 use super::{read_message, write_message};
 use serde_json::json;

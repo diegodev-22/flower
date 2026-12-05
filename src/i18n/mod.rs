@@ -2,6 +2,8 @@
 //!
 //! English is the default and the fallback for missing or malformed Spanish
 //! messages. Keep file contents, filenames, and typed text outside the catalogs.
+//! Message identifiers stay stable across languages; runtime arguments are
+//! passed to Fluent for formatting when the message is displayed.
 
 use std::{borrow::Cow, sync::LazyLock};
 

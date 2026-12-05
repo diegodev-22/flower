@@ -2,6 +2,8 @@
 //!
 //! Interface preferences use stable identifiers. The last project is
 //! machine-local state because an absolute path may not exist elsewhere.
+//! Live preferences and successfully saved preferences are tracked separately
+//! so a failed write can be retried without reverting the user's choices.
 
 mod border_color;
 mod editing;
@@ -183,6 +185,11 @@ fn read_preference(folder: &Path, name: &str) -> Option<String> {
 }
 
 /// Replaces a settings file only after its full contents have been written.
+///
+/// # Errors
+///
+/// Returns an error if the settings directory or temporary file cannot be
+/// created, the contents cannot be written and synced, or replacement fails.
 fn write_atomically(folder: &Path, name: &str, contents: &[u8]) -> io::Result<()> {
     fs::create_dir_all(folder)?;
     let mut pending = tempfile::NamedTempFile::new_in(folder)?;

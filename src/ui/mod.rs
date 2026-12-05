@@ -1,6 +1,8 @@
 //! Renders the workbench and returns the hit targets for the current frame.
+//!
 //! Layout and input share the same rectangles, including when terminals are
-//! resized or the explorer, tab strip, and editor are scrolled.
+//! resized or the explorer, tab strip, and editor are scrolled. Overlays are
+//! drawn over the panes and take precedence over their input targets.
 
 mod consoles;
 mod dialogs;

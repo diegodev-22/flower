@@ -1,6 +1,8 @@
 //! Tracks preference drafts and applies changes from the settings dialogs.
 //!
 //! The draft is applied only when the user confirms the dialog.
+//! Keyboard and mouse actions operate on the same draft so cancelling a
+//! dialog discards changes regardless of how they were made.
 
 use crate::{
     i18n::{Language, Message},
@@ -10,7 +12,10 @@ use crate::{
 use super::{App, Overlay};
 
 impl App {
-    /// Applies the preferences even if the user config directory is unavailable.
+    /// Applies the preferences and reports whether they could be persisted.
+    ///
+    /// Wrapping and gutter changes can move the caret's visual position, so
+    /// affected views reveal their carets using the new layout.
     pub(super) fn apply_preferences(&mut self, preferences: Preferences) {
         let previous = self.settings.preferences.editing;
         if [EditingOption::WrapLines, EditingOption::LineNumbers]
@@ -30,7 +35,7 @@ impl App {
     }
 }
 
-/// The Editing dialog's unconfirmed preferences and focused checkbox.
+/// The Editing dialog's unconfirmed preferences and focused selector.
 pub(crate) struct Editing {
     pub(crate) preferences: Preferences,
     pub(crate) field: EditingOption,

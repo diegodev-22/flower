@@ -2,6 +2,8 @@
 //!
 //! Renderers fill this snapshot as they draw; input uses the same terminal
 //! cell coordinates without having to reconstruct the layout.
+//! Rebuild the snapshot each frame so hidden panes and clipped controls do
+//! not keep mouse targets from an earlier layout.
 
 use ratatui::layout::{Position, Rect};
 

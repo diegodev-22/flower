@@ -1,4 +1,8 @@
 //! Routes mouse-wheel and scrollbar input to the visible scrollable view.
+//!
+//! Hit tests use the last frame's terminal-cell rectangles. Drag state keeps
+//! the chosen target and grab position between frames, even when the pointer
+//! moves outside the original rectangle.
 
 use crossterm::event::{KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::layout::{Position, Rect};
@@ -14,6 +18,7 @@ use super::{App, EditorSide, Focus, Overlay, shortcut_count};
 
 const SCROLL_LINES: isize = 3;
 
+/// Identifies the view whose scroll origin can change independently.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pane {
     Explorer,
@@ -46,7 +51,7 @@ impl Pane {
     }
 }
 
-/// Keeps the mouse attached to one thumb until the left button is released.
+/// Captures a scrollbar thumb or pane divider until the left button is released.
 #[derive(Clone, Copy)]
 pub(super) enum ScrollDrag {
     Bar {
@@ -130,6 +135,9 @@ impl App {
     }
 
     /// Handles mouse scrolling and resizing before clicks can select content.
+    ///
+    /// Returns `true` when a scrollbar, view, or divider consumed the event.
+    /// The caller can route an unconsumed button press to an ordinary control.
     pub(super) fn handle_scroll(
         &mut self,
         kind: MouseEventKind,

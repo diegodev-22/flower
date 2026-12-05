@@ -2,6 +2,8 @@
 //!
 //! Files must be UTF-8 text. Existing line endings are stored verbatim, and
 //! each document remembers which line ending to insert when typing.
+//! The last synchronized file contents are the baseline for detecting
+//! external changes and deciding whether it is safe to replace the file.
 
 mod history;
 pub(crate) mod line_changes;

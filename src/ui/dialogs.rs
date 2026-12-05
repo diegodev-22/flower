@@ -2,6 +2,8 @@
 //!
 //! Each overlay records the same hit targets used by its input handlers.
 //! Dialog helpers share framing, buttons, and placement across overlays.
+//! Callers use the returned content rectangle to lay out fields inside the
+//! border without repeating the terminal-size constraints.
 
 use ratatui::{
     Frame,
@@ -143,7 +145,10 @@ pub(super) fn settings_dialog(
     popup_content(dialog(frame, size, &title, border))
 }
 
-/// Keeps a settings label on the left and its fixed-width selector on the right.
+/// Divides a settings row into a label, previous arrow, value, and next arrow.
+///
+/// Selector widths are capped in terminal cells and shrink together on
+/// narrow dialogs, leaving the remaining space for the label.
 pub(super) fn settings_selector(area: Rect) -> [Rect; 4] {
     let arrow_width = (area.width / 6).min(3);
     let value_width = (area.width / 2).min(16);

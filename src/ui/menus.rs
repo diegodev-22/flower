@@ -3,6 +3,8 @@
 //! Hit targets are recorded from actual terminal cells after localization
 //! and clipping. Keyboard navigation remains available in narrow terminals
 //! where the complete menu bar cannot fit.
+//! Labels and shortcut text share a row, but the application's menu state
+//! supplies the selected item independently of what fits on screen.
 
 use ratatui::{
     Frame,

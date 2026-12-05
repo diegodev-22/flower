@@ -1,4 +1,7 @@
 //! Exercises source-control commands against a temporary local repository.
+//!
+//! Path and staging cases verify that an operation affects the intended
+//! index entry and that parsing preserves each path's boundaries.
 
 use tempfile::tempdir;
 

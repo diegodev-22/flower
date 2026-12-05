@@ -1,4 +1,7 @@
 //! Checks grapheme-aware editing, selection, and terminal cell alignment.
+//!
+//! Combining characters, line endings, tabs, and wide graphemes exercise
+//! cases where byte offsets, editing units, and display columns differ.
 
 use super::{Indentation, Movement, TextBuffer, clip_line};
 

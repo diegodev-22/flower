@@ -1,4 +1,7 @@
 //! Checks the localized recovery path after a GitHub CLI launch fails.
+//!
+//! The setup overlay and copy actions are checked without installing GitHub
+//! CLI or signing in to an account.
 
 use crossterm::event::{
     Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,

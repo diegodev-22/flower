@@ -105,6 +105,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Expand Rust source and test documentation to explain module responsibilities,
+  invariants, and non-obvious behavior for contributors.
 - Keep the README focused on Noria's essentials and move detailed user and
   developer guidance into organized documentation under `docs/`.
 - License Noria under MIT only and place the license text in the repository

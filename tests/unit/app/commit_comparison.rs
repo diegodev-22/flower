@@ -1,4 +1,7 @@
 //! Exercises history expansion and the split comparison through mouse input.
+//!
+//! The temporary repository supplies real commit data; the rendered targets
+//! drive the same expand and open actions used in the workbench.
 
 use std::{
     fs, io,

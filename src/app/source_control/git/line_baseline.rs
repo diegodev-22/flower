@@ -3,6 +3,8 @@
 //! HEAD is the baseline for staged, unstaged, and unsaved edits alike.
 //! Untracked or staged new files compare against empty text; ignored files
 //! without a committed version do not get change marks.
+//! Baseline lookup follows the open file's worktree, which can differ from
+//! the repository shown in the source control panel.
 
 use std::{
     ffi::{OsStr, OsString},

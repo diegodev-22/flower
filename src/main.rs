@@ -1,4 +1,8 @@
 //! Starts the Noria terminal editor and reports startup or session failures.
+//!
+//! Argument handling stays here so help can be shown without an interactive
+//! terminal. The application owns workspace state, and the terminal module
+//! owns the input and rendering session.
 
 mod app;
 mod editor;
@@ -46,6 +50,11 @@ fn main() -> ExitCode {
 }
 
 /// Prepares the workspace before taking control of the terminal.
+///
+/// # Errors
+///
+/// Returns an error if standard input or output is not interactive, the
+/// working directory cannot be resolved, or the terminal session fails.
 fn run(path: Option<PathBuf>, settings: settings::Settings) -> io::Result<()> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err(io::Error::other(

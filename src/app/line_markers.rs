@@ -1,8 +1,9 @@
 //! Schedules Git baseline reads and editor line comparisons off the UI thread.
 //!
 //! Only source tabs selected in an editor group request work, with at most one
-//! job in flight.
-//! Buffer revisions prevent old marks from shifting onto unrelated lines.
+//! job in flight. Baseline reads and text comparisons are separate stages.
+//! Buffer revisions prevent a comparison from marking unrelated lines after
+//! a subsequent edit.
 
 use std::{
     path::{Path, PathBuf},

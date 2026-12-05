@@ -3,6 +3,8 @@
 //! Wrap boundaries preserve graphemes and use the original logical tab stops,
 //! so cursor movement, mouse input, highlighting, and rendering agree. Wrapped
 //! continuations can add visual padding to match the logical line's indentation.
+//! A viewport belongs to one editor view; another view of the same buffer
+//! can have different measurements without invalidating this cache.
 
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -53,7 +55,11 @@ struct WrapBreak {
 }
 
 impl Viewport {
-    /// Remeasures the edited logical lines when the viewport width is unchanged.
+    /// Updates the row map for the current buffer revision and wrap width.
+    ///
+    /// `wrap` is measured in terminal cells; `None` measures unwrapped
+    /// widths instead. The incremental path is available only when the width
+    /// is unchanged and the buffer still has the preceding revision's edit.
     pub(crate) fn update(&mut self, buffer: &TextBuffer, wrap: Option<usize>) {
         let key = (buffer.revision(), wrap);
         if self.key == Some(key) {
@@ -135,6 +141,10 @@ impl Viewport {
         };
     }
 
+    /// Maps a zero-based visual row to its logical line and wrap boundaries.
+    ///
+    /// A row without a following wrap break has no explicit end byte; the
+    /// caller can use the logical line's end from the buffer.
     pub(crate) fn row(&self, index: usize) -> VisualRow {
         let count = self.breaks.partition_point(|entry| entry.row <= index);
         let start = self.breaks[..count]

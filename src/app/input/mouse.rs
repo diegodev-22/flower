@@ -2,6 +2,8 @@
 //!
 //! Text drags use visual rows and display columns. Scrollbars and pane
 //! dividers are handled before ordinary clicks.
+//! The captured editor side remains the selection target even when a drag
+//! leaves its text area, so scrolling can extend that selection predictably.
 
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
@@ -178,6 +180,10 @@ impl App {
         self.move_editor_pointer_in(point, screen.editor_text, self.editor_side, extend);
     }
 
+    /// Resolves terminal cells to a caret location in the requested editor side.
+    ///
+    /// The viewport accounts for wrapping and continuation indentation before
+    /// the buffer converts the logical column to a grapheme boundary.
     fn move_editor_pointer_in(
         &mut self,
         point: Position,
@@ -203,6 +209,7 @@ impl App {
         view.reveal_cursor = true;
     }
 
+    /// Dispatches a left click, giving menus and dialogs priority over panes.
     fn click(&mut self, point: Position, screen: &Screen, extend: bool) {
         if matches!(self.overlay, Overlay::None | Overlay::Menu { .. })
             && let Some((menu, _)) = screen

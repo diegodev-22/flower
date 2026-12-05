@@ -2,6 +2,8 @@
 //!
 //! Process I/O and JSON parsing stay off the editor thread. Synchronization is
 //! demand-driven: send the current buffer before requesting completion.
+//! The workbench submits document snapshots and polls results; it does not
+//! wait for the server to start, index a project, or answer a request.
 
 pub(crate) mod completion;
 mod protocol;
@@ -111,11 +113,16 @@ impl Client {
     }
 
     /// Queues a request without waiting for the server or writing to its pipe.
+    ///
+    /// Returns `false` if the worker has stopped or its queue is full.
     pub(crate) fn request(&self, request: Request) -> bool {
         self.requests.try_send(request).is_ok()
     }
 
     /// Takes a response without blocking the editor event loop.
+    ///
+    /// `None` means no result is ready; a disconnected worker is returned as
+    /// a connection failure so callers can clear pending requests.
     pub(crate) fn poll(&self) -> Option<Result<Vec<Suggestion>, Failure>> {
         match self.replies.try_recv() {
             Ok(response) => Some(response),
@@ -133,6 +140,7 @@ impl Drop for Client {
     }
 }
 
+/// Worker-owned server process and the state last synchronized with it.
 struct Session<'a> {
     child: Child,
     #[cfg(windows)]
@@ -238,6 +246,15 @@ impl<'a> Session<'a> {
         Ok(())
     }
 
+    /// Synchronizes the requested document before asking for completions.
+    ///
+    /// Only one document is open on this client at a time. An unchanged
+    /// snapshot needs no update; a different file closes the previous one.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the path cannot be encoded, synchronization
+    /// fails, or the server cannot answer the completion request.
     fn complete(&mut self, request: Request) -> Result<Vec<Suggestion>, Failure> {
         let uri = file_uri(&request.path)?;
         match &mut self.document {

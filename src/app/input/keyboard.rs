@@ -1,4 +1,8 @@
 //! Routes keystrokes and clipboard input to the focused pane or dialog.
+//!
+//! Completion gets the first chance to consume navigation keys. An active
+//! overlay or focused shell can then receive keys that would otherwise act on
+//! the editor or workbench.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
@@ -14,7 +18,10 @@ use crate::{
 };
 
 impl App {
-    /// Handles a key press using the focused pane and current overlay.
+    /// Dispatches a key press using current focus and the last rendered geometry.
+    ///
+    /// The rendered areas supply page lengths and identify available split
+    /// views. Modal dialogs and focused shells have their own key handling.
     pub(super) fn key(&mut self, key: KeyEvent, screen: &Screen) {
         if self.completion_key(key) {
             return;

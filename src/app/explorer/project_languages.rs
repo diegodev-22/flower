@@ -2,6 +2,8 @@
 //!
 //! This is a hint for the project status, independent of the grammar used by
 //! any open file. It never scans unexpanded directories or reads file contents.
+//! A project can report several languages, even if its active tab uses a
+//! different syntax or no syntax at all.
 
 use std::{collections::BTreeSet, path::Path};
 

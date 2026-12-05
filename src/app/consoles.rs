@@ -1,4 +1,8 @@
 //! Manages the integrated terminal panel, its sessions, and split groups.
+//!
+//! Selecting a session changes the displayed group and input destination.
+//! Hidden sessions still drain output so their shells can continue running
+//! while the workbench displays another pane.
 
 use crate::{i18n::Message, terminal::console::Console};
 
@@ -99,6 +103,11 @@ impl Consoles {
 }
 
 impl App {
+    /// Launches a shell or a supplied program in the current workspace directory.
+    ///
+    /// A split joins the active group if it has room. With no active group,
+    /// or when `split` is `false`, the session starts in its own group.
+    /// Reports a full group or startup failure in the status bar.
     pub(super) fn launch_console(&mut self, split: bool, command: Option<(&str, &[&str])>) {
         let consoles = &self.consoles;
         let group = consoles

@@ -2,6 +2,8 @@
 //!
 //! A pending project is applied only after the existing discard workflow
 //! accepts the switch. Session restoration shares these startup paths.
+//! A relative path is interpreted against the open project when available,
+//! or the launch directory otherwise.
 
 mod session;
 

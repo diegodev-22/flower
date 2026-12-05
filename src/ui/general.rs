@@ -1,4 +1,7 @@
 //! Draws the General settings form and its mouse targets.
+//!
+//! Selectors display draft preferences in the shared settings layout. The
+//! theme row is read-only; only editable rows are recorded as field targets.
 
 use ratatui::{Frame, layout::Rect, style::Modifier};
 

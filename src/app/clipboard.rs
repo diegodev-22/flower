@@ -2,6 +2,8 @@
 //!
 //! The clipboard opens lazily when a shortcut needs it. Tests use private
 //! memory to avoid reading or overwriting the developer's real clipboard.
+//! The caller chooses the target buffer or explorer item; this module handles
+//! transferring text and applying the corresponding buffer operation.
 
 use crate::editor::text::TextBuffer;
 

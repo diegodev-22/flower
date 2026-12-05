@@ -1,4 +1,7 @@
 //! Verifies scrollbar interaction and wrapped editor rows through the workbench.
+//!
+//! Tests use frame coordinates for pointer events, including over wrapped
+//! text with wide characters where byte offsets and screen cells differ.
 
 use std::{fs, io};
 

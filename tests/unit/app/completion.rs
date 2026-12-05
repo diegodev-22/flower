@@ -1,4 +1,7 @@
-//! Exercises local templates and Rust completion through editor input.
+//! Exercises local templates and language-server completion through editor input.
+//!
+//! Template and unavailable-language cases run without external servers.
+//! Tests that need installed language servers are opt-in.
 
 use std::{
     fs, io, thread,

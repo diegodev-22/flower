@@ -2,6 +2,8 @@
 //!
 //! The open project takes precedence over the active file as a repository
 //! context. Results from a previous project never replace the current view.
+//! Panel state belongs to the application, while repository commands run in
+//! the background and publish results for the workbench to consume.
 
 mod git;
 
@@ -304,6 +306,10 @@ impl SourceControl {
         self.job.is_some()
     }
 
+    /// Clears state tied to the previous repository context.
+    ///
+    /// A running job may still finish, but its result retains the old context
+    /// and is checked before being shown.
     fn set_context(&mut self, context: &Path) {
         if self.context.as_deref() != Some(context) {
             self.context = Some(context.to_path_buf());
@@ -321,6 +327,10 @@ impl SourceControl {
         }
     }
 
+    /// Schedules a status read or an explicit action, one job at a time.
+    ///
+    /// An action can wait behind a status read. No second action is queued
+    /// when a command is already running or another command is waiting.
     fn start(&mut self, action: Option<(GitAction, Operation)>) {
         if let Some(job) = &self.job {
             // Finish reading the previous snapshot before mutating the index.

@@ -1,4 +1,7 @@
-//! Checks that both lower panels use their own column and drag targets.
+//! Verifies panel placement, resize targets, and visibility in the workbench.
+//!
+//! Terminal and Git panels must resize independently. Collapsing the sidebar
+//! hides Git together with the Explorer and preserves the layout for reopening.
 
 use std::{
     fs,

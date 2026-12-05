@@ -1,6 +1,8 @@
 //! Defines the editor toggles and their stable configuration file names.
 //!
 //! All toggles default to on to preserve the behavior of existing installations.
+//! Each option can be loaded and saved independently of the other editor
+//! preferences.
 
 /// A boolean preference shown in the Editing dialog.
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -1,4 +1,7 @@
 //! Displays the current file or project path alongside editor status.
+//!
+//! Paths and transient notices share limited space with file details. Any
+//! shortening is for display and does not alter the path used for file I/O.
 
 use std::{borrow::Cow, path::Path};
 

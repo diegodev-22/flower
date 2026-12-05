@@ -2,6 +2,8 @@
 //!
 //! A session guard records each attempted setup step. Cleanup still runs if
 //! a later setup step, input read, or render fails.
+//! The event loop combines input with background updates and redraws the
+//! workbench when state changes.
 
 pub(crate) mod console;
 mod file_dialog;
@@ -38,6 +40,11 @@ const SELECTION_SCROLL_INTERVAL: Duration = Duration::from_millis(45);
 const PANEL_POLL_INTERVAL: Duration = Duration::from_millis(20);
 
 /// Runs the editor in a real terminal and restores the shell before returning.
+///
+/// # Errors
+///
+/// Returns an I/O error if setup, the event loop, or restoration fails.
+/// Restoration is attempted after an event-loop error as well.
 pub(crate) fn run(app: &mut App) -> io::Result<()> {
     let mut stdout = io::stdout();
     let mut session = Session {
@@ -54,6 +61,10 @@ pub(crate) fn run(app: &mut App) -> io::Result<()> {
     result.and(session.restore())
 }
 
+/// Runs the event loop until the editor exits or terminal I/O fails.
+///
+/// Background deadlines allow refreshes and worker results to redraw the
+/// workbench even when the user is not typing.
 fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result<()> {
     // The backend flushes at frame boundaries; batch its small escape sequences.
     let output = BufWriter::new(stdout.lock());
@@ -170,6 +181,10 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
     Ok(())
 }
 
+/// Tracks which terminal modes must be restored after full or partial setup.
+///
+/// Flags are set before issuing mode changes so cleanup still tries to
+/// restore a mode if a terminal write fails after partially taking effect.
 #[derive(Default)]
 struct Session {
     alternate: bool,

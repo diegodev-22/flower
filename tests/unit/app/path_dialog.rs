@@ -1,4 +1,7 @@
 //! Exercises the native picker controls without opening an operating-system dialog.
+//!
+//! Tests inspect the pending picker request and feed the selected path back
+//! to the application, covering the handoff on both sides of the native UI.
 
 use std::{fs, io};
 

@@ -1,4 +1,8 @@
 //! Renders repository status, commit input, and source control dialogs.
+//!
+//! Changes and commit history share the panel's scrollable list. The renderer
+//! distinguishes rows that can stage a file, expand a commit, or open a
+//! comparison so input can dispatch the action represented by the cell.
 
 use ratatui::{
     Frame,

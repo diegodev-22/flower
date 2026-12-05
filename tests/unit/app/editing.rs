@@ -1,4 +1,7 @@
 //! Exercises editor commands, preferences, and mouse selection through workbench input.
+//!
+//! The tests compare rendered controls, buffer contents, and persisted
+//! preferences so a display-only change cannot silently rewrite a document.
 
 use std::{fs, io};
 

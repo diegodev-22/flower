@@ -2,6 +2,8 @@
 //!
 //! The File menu and keyboard reference share command metadata so they use
 //! the same labels and displayed key combinations.
+//! The reference is an ordered list of headings and bindings; it is separate
+//! from input routing and does not define the keys the app accepts.
 
 use crate::i18n::Language;
 

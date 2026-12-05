@@ -3,6 +3,8 @@
 //! Git's NUL-delimited status format preserves path boundaries, including
 //! spaces and newlines. Paths used as arguments are literal and kept in the
 //! platform's native encoding wherever Git supports it.
+//! The application chooses when to run operations and how to display their
+//! results; this module translates between commands and repository data.
 
 mod line_baseline;
 mod revisions;

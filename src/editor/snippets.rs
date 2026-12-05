@@ -1,4 +1,8 @@
 //! Provides local Rust and JavaScript-family templates without a language server.
+//!
+//! Template matching and server completion share a lightweight prefix check
+//! at the caret. It examines the current line, so it is not a substitute for
+//! a grammar parser.
 
 use std::ops::Range;
 
@@ -32,7 +36,11 @@ impl Snippet {
         }
     }
 
-    /// Inserts a template with the file's indentation and selects its first placeholder.
+    /// Inserts a template and selects its first placeholder for replacement.
+    ///
+    /// `javascript` selects JavaScript-family syntax; otherwise Rust syntax is
+    /// used. Returns `false` without editing if the caret no longer has an
+    /// unqualified completion prefix.
     pub(crate) fn apply(self, buffer: &mut TextBuffer, javascript: bool) -> bool {
         let Some(prefix) = completion_prefix(buffer, false).filter(|prefix| !prefix.qualified)
         else {
@@ -77,13 +85,16 @@ pub(crate) fn matching(buffer: &TextBuffer, manual: bool) -> impl Iterator<Item 
         })
 }
 
-/// The word before the caret and whether it follows a member or path separator.
+/// The identifier prefix as a document byte range, plus its qualification state.
 pub(crate) struct CompletionPrefix {
     pub(crate) range: Range<usize>,
     pub(crate) qualified: bool,
 }
 
 /// Finds a completion prefix in ordinary code on the caret's line.
+///
+/// Returns `None` inside a word or when the line scan rules out a completion.
+/// An empty range is valid, for example immediately after `.` or `::`.
 pub(crate) fn completion_prefix(buffer: &TextBuffer, python: bool) -> Option<CompletionPrefix> {
     let caret = buffer.cursor_byte();
     let text = buffer.as_str();
@@ -108,7 +119,10 @@ pub(crate) fn completion_prefix(buffer: &TextBuffer, python: bool) -> Option<Com
     })
 }
 
-/// Avoids suggestions in strings and comments without waiting for syntax parsing.
+/// Checks whether the current line ends outside a recognized string or comment.
+///
+/// This is a line-local heuristic for completion, not a parser. It cannot
+/// infer a quoting or comment state that began on a preceding line.
 fn ends_in_code(line: &str, python: bool) -> bool {
     let mut quote = None;
     let mut comments = 0usize;

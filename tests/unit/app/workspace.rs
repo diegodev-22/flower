@@ -1,4 +1,7 @@
 //! Exercises reopening projects with isolated, on-disk user state.
+//!
+//! Startup, project switching, and explorer assertions share temporary paths
+//! so the tests do not alter a real user workspace.
 
 use std::{
     fs, io,

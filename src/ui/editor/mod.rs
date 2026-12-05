@@ -2,6 +2,8 @@
 //!
 //! Each group shares its document with the application and reports its own
 //! viewport geometry. Git comparisons replace the source views when open.
+//! The recorded text rectangles exclude gutters and scrollbars so pointer
+//! effects are measured in the same cells as the rendered text.
 
 mod comparison;
 mod line_markers;
@@ -177,6 +179,11 @@ fn editor_toolbar_button(
     target
 }
 
+/// Draws one editor group and records its targets in the current frame.
+///
+/// Source and preview share the pane but report different hit targets. A
+/// source view measures text after reserving gutter and scrollbar space, so
+/// toggling scrollbar visibility does not change where lines wrap.
 fn draw_editor_view(
     frame: &mut Frame<'_>,
     app: &mut App,

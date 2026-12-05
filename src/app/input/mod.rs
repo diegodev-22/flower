@@ -2,6 +2,8 @@
 //!
 //! Both handlers invoke the same feature commands. Hit tests use the geometry
 //! returned by the last frame.
+//! Keeping dispatch in the application lets workbench tests submit terminal
+//! events and use the same command paths as interactive sessions.
 
 mod keyboard;
 mod mouse;

@@ -1,4 +1,7 @@
 //! Checks Git line marks through editor startup, edits, and workbench rendering.
+//!
+//! Local repositories provide the committed baseline. Assertions cover both
+//! the current text's gutter and the compressed scrollbar representation.
 
 use std::{
     fs, io,

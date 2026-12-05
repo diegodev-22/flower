@@ -1,4 +1,7 @@
 //! Exercises tab hit targets, close commands, and the workbench path display.
+//!
+//! Closing or switching tabs must preserve the correct active path and keep
+//! unsaved text available until the user agrees to discard it.
 
 use std::{fs, io, path::Path};
 

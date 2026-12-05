@@ -1,8 +1,8 @@
 //! Protects staged saves on Windows before document bytes reach the temporary file.
 //!
 //! A new file can inherit broader permissions than the document it replaces.
-//! Copy the original discretionary ACL before writing and refuse to stage EFS
-//! content in a temporary file that is not encrypted.
+//! Copy the original discretionary ACL to the empty staging file and check
+//! that its encryption state matches the original before any text is written.
 
 use std::{
     fs::Metadata,
@@ -23,6 +23,11 @@ use windows_sys::Win32::{
 };
 
 /// Copies access rules to the empty replacement without weakening encryption.
+///
+/// # Errors
+///
+/// Returns an error if the files disagree on encryption or Windows cannot
+/// read or apply the original discretionary ACL.
 pub(super) fn protect_replacement(
     source: &Path,
     metadata: &Metadata,

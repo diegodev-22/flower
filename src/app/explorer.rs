@@ -2,6 +2,8 @@
 //!
 //! The visible rows are a snapshot of the filesystem. Refreshing the snapshot
 //! keeps the expanded paths and restores the selection by path when possible.
+//! Rendering indexes this flat snapshot; it does not walk the filesystem.
+//! Tree indentation and entry widths are measured in terminal cells.
 
 mod project_languages;
 

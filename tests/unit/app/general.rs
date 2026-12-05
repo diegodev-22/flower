@@ -1,4 +1,7 @@
 //! Checks General settings through their input, rendering, and storage paths.
+//!
+//! The tests use temporary preferences to distinguish a dialog draft from
+//! an applied layout and a successfully persisted value.
 
 use std::{
     fs, io,

@@ -2,6 +2,8 @@
 //!
 //! Short terminals show the subset containing the focused option so every
 //! selector remains reachable by keyboard.
+//! The displayed values come from the draft, while the editor uses the
+//! applied settings until the user confirms the dialog.
 
 use ratatui::{Frame, style::Modifier};
 

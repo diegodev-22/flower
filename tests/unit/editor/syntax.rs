@@ -1,4 +1,7 @@
 //! Checks syntax colors and cache invalidation after edits.
+//!
+//! Multiline grammar constructs verify that partial highlighting and
+//! incremental updates carry parser state across logical lines.
 
 use std::path::Path;
 

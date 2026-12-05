@@ -2,6 +2,8 @@
 //!
 //! Filesystem operations report recoverable failures through the status bar.
 //! Invoking a command through a shortcut, menu, or mouse uses the same code.
+//! Modal state and workbench focus determine where an input event goes; the
+//! renderer reports geometry but does not select or execute commands.
 
 mod clipboard;
 mod completion;
