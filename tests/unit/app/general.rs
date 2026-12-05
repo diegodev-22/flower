@@ -5,19 +5,20 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEvent, MouseEventKind};
+use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{
     Terminal,
     backend::TestBackend,
+    layout::Position,
     style::{Color, Modifier},
 };
 
 use crate::{
-    app::GeneralField,
-    settings::{BorderColor, Preferences},
+    app::{GeneralField, GitAction},
+    settings::{BorderColor, ExplorerSide, Preferences},
 };
 
-use super::{App, Language, Overlay, Screen, Settings, click, key, render, screen_contains};
+use super::{App, Language, Overlay, Screen, Settings, click, key, mouse, render, screen_contains};
 
 #[test]
 fn settings_notice_expires_without_removing_the_file_status() -> io::Result<()> {
@@ -112,9 +113,15 @@ fn chooses_border_colors_and_inherits_the_terminal_background() -> io::Result<()
     ] {
         assert!(!screen_contains(&terminal, hint));
     }
-    assert!(screen.general_fields[0].area.bottom() < screen.general_fields[1].area.y);
-    for (target, width) in screen.general_fields.iter().zip([15, 18]) {
-        assert_eq!(target.next.right() - target.previous.left(), width);
+    assert_eq!(screen.general_fields.len(), 3);
+    for (previous, next) in screen
+        .general_fields
+        .iter()
+        .zip(screen.general_fields.iter().skip(1))
+    {
+        assert_eq!(previous.area.bottom(), next.area.y);
+        assert_eq!(previous.previous.x, next.previous.x);
+        assert_eq!(previous.next.x, next.next.x);
     }
     key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
     key(&mut app, &screen, KeyCode::Left, KeyModifiers::NONE);
@@ -150,9 +157,107 @@ fn chooses_border_colors_and_inherits_the_terminal_background() -> io::Result<()
     app.settings.preferences.border_color = BorderColor::Yellow;
     open_general(&mut app);
     render(&mut terminal, &mut app);
-    for label in ["Color del tema", "Terminal", "Español", "Amarillo"] {
+    for label in [
+        "Color del tema",
+        "Terminal",
+        "Español",
+        "Amarillo",
+        "Vista del explorador",
+        "Izquierda",
+    ] {
         assert!(screen_contains(&terminal, label));
     }
+    Ok(())
+}
+
+#[test]
+fn moves_the_collapsed_sidebar_to_the_right_and_restores_both_panels() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let root = folder.path();
+    let project = root.join("project");
+    fs::create_dir(&project)?;
+    fs::write(project.join("main.txt"), "editable")?;
+    let settings = || Settings::at(root.join("config"), root.join("state"));
+    let mut app = App::start(root.to_path_buf(), settings(), Some(&project));
+    app.git_action(GitAction::Toggle);
+    let mut terminal = Terminal::new(TestBackend::new(100, 25)).expect("test backend initializes");
+    let left = render(&mut terminal, &mut app);
+    assert_eq!(left.explorer.right(), left.editor.x);
+    click(&mut app, &left, left.explorer_toggle);
+
+    open_general(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    let side = screen
+        .general_fields
+        .iter()
+        .find(|target| target.field == GeneralField::ExplorerSide)
+        .expect("Explorer side selector is visible");
+    click(&mut app, &screen, side.next);
+    let screen = render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "Right"));
+    assert!(
+        screen.explorer_rail.x < screen.editor.x,
+        "draft does not move the sidebar"
+    );
+    click(&mut app, &screen, screen.accept);
+    assert_eq!(settings().preferences.explorer_side, ExplorerSide::Right);
+
+    let rail = render(&mut terminal, &mut app);
+    assert_eq!(rail.editor.right(), rail.explorer_rail.x);
+    assert_eq!(rail.explorer_toggle.y, left.explorer_toggle.y);
+    assert!(rail.git_panel.is_empty());
+    assert_eq!(
+        terminal.backend().buffer()[(rail.explorer_toggle.x + 1, rail.explorer_toggle.y)].symbol(),
+        "‹"
+    );
+    click(&mut app, &rail, rail.explorer_toggle);
+    let right = render(&mut terminal, &mut app);
+    assert_eq!(right.editor.right(), right.explorer.x);
+    assert_eq!(right.explorer.x, right.git_panel.x);
+    assert_eq!(right.explorer.width, left.explorer.width);
+    assert_eq!(right.git_panel.height, left.git_panel.height);
+    assert_eq!(
+        terminal.backend().buffer()[(right.explorer_toggle.x + 1, right.explorer_toggle.y)]
+            .symbol(),
+        "›"
+    );
+
+    let divider = right.pane_divider.as_position();
+    let wider = Position::new(divider.x - 8, divider.y);
+    mouse(
+        &mut app,
+        &right,
+        MouseEventKind::Down(MouseButton::Left),
+        divider,
+    );
+    mouse(
+        &mut app,
+        &right,
+        MouseEventKind::Drag(MouseButton::Left),
+        wider,
+    );
+    let resized = render(&mut terminal, &mut app);
+    mouse(
+        &mut app,
+        &resized,
+        MouseEventKind::Up(MouseButton::Left),
+        wider,
+    );
+    assert_eq!(resized.explorer.width, right.explorer.width + 8);
+    assert_eq!(resized.git_panel.width, resized.explorer.width);
+    click(&mut app, &resized, resized.explorer_toggle);
+    let rail = render(&mut terminal, &mut app);
+    assert_eq!(rail.explorer_rail.right(), resized.explorer.right());
+    assert_eq!(rail.explorer_toggle.y, resized.explorer_toggle.y);
+    click(&mut app, &rail, rail.explorer_toggle);
+    let restored = render(&mut terminal, &mut app);
+    assert_eq!(restored.explorer, resized.explorer);
+    assert_eq!(restored.git_panel, resized.git_panel);
+
+    let mut reopened = App::start(root.to_path_buf(), settings(), Some(&project));
+    let reopened = render(&mut terminal, &mut reopened);
+    assert_eq!(reopened.explorer.x, resized.explorer.x);
+    assert_eq!(reopened.explorer.width, resized.explorer.width);
     Ok(())
 }
 

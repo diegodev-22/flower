@@ -13,6 +13,26 @@ use super::write_atomically;
 
 const EXPLORER_WIDTH_FILE: &str = "explorer-width";
 
+/// The terminal edge that holds both the Explorer and Git / GitHub.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum ExplorerSide {
+    #[default]
+    Left,
+    Right,
+}
+
+impl ExplorerSide {
+    pub(crate) const ALL: [Self; 2] = [Self::Left, Self::Right];
+
+    /// Returns the persisted identifier and the localized choice's message key.
+    pub(crate) fn details(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Left => ("left", "settings-explorer-left"),
+            Self::Right => ("right", "settings-explorer-right"),
+        }
+    }
+}
+
 pub(super) fn load_explorer_width(folder: &Path) -> Option<u16> {
     let mut text = String::new();
     File::open(folder.join(EXPLORER_WIDTH_FILE))

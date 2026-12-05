@@ -1,10 +1,6 @@
 //! Draws the General settings form and its mouse targets.
 
-use ratatui::{
-    Frame,
-    layout::{Constraint, Layout, Rect},
-    style::Modifier,
-};
+use ratatui::{Frame, layout::Rect, style::Modifier};
 
 use crate::{
     app::{General, GeneralField},
@@ -12,8 +8,8 @@ use crate::{
 };
 
 use super::{
-    ACCENT, BAR, GeneralTarget, INK, PANE, Screen, TEXT, border_color, buttons, label, row,
-    settings_dialog, style,
+    ACCENT, BAR, GeneralTarget, INK, PANE, Screen, TEXT, border_color, buttons,
+    dialogs::settings_selector, label, row, settings_dialog, style,
 };
 
 pub(super) fn draw(
@@ -23,35 +19,22 @@ pub(super) fn draw(
     screen: &mut Screen,
 ) {
     let border = border_color(general.preferences.border_color);
-    let inner = settings_dialog(frame, (64, 11), language, "settings-general", border);
-    let [language_row, border_row, theme_row, actions_row] = if inner.height >= 9 {
-        [1, 3, 5, 7]
-    } else {
-        [0, 1, 2, inner.height.saturating_sub(1)]
-    };
-    let heading_width = (inner.width / 2).min(24);
-    for (field, line) in GeneralField::ALL
+    let inner = settings_dialog(frame, (72, 11), language, "settings-general", border);
+    if inner.is_empty() {
+        return;
+    }
+    let padding = u16::from(usize::from(inner.height) >= GeneralField::ALL.len() + 3);
+    let actions_row = inner.height.saturating_sub(1);
+    let visible = usize::from(actions_row.saturating_sub(padding));
+    let first = (general.field as usize + 1).saturating_sub(visible);
+    for (index, field) in GeneralField::ALL
         .into_iter()
-        .zip([language_row, border_row])
+        .skip(first)
+        .take(visible)
+        .enumerate()
     {
-        let area = row(inner, line);
-        let value_width = match field {
-            GeneralField::Language => 9,
-            GeneralField::BorderColor => 12,
-        };
-        let [heading, previous, value, next, _] = Layout::horizontal([
-            Constraint::Length(heading_width),
-            Constraint::Length(3),
-            Constraint::Length(
-                inner
-                    .width
-                    .saturating_sub(heading_width + 6)
-                    .min(value_width),
-            ),
-            Constraint::Length(3),
-            Constraint::Min(0),
-        ])
-        .areas(area);
+        let area = row(inner, padding + index as u16);
+        let [heading, previous, value, next] = settings_selector(area);
         let (title, choice, swatch) = match field {
             GeneralField::Language => (
                 "settings-language",
@@ -62,6 +45,11 @@ pub(super) fn draw(
                 "settings-border-color",
                 general.preferences.border_color.details().1,
                 Some(border),
+            ),
+            GeneralField::ExplorerSide => (
+                "settings-explorer-side",
+                general.preferences.explorer_side.details().1,
+                None,
             ),
         };
         let focused = general.field == field;
@@ -86,7 +74,7 @@ pub(super) fn draw(
         let inset = if swatch.is_some() && show_swatch {
             "    "
         } else {
-            " "
+            "  "
         };
         label(
             frame,
@@ -109,30 +97,27 @@ pub(super) fn draw(
         });
     }
 
-    let [heading, value] =
-        Layout::horizontal([Constraint::Length(heading_width), Constraint::Min(0)])
-            .areas(row(inner, theme_row));
-    label(
-        frame,
-        heading,
-        &language.text("settings-theme-color"),
-        style(TEXT, PANE),
-    );
-    label(
-        frame,
-        value,
-        &language.text("theme-terminal"),
-        style(TEXT, PANE).add_modifier(Modifier::BOLD),
-    );
-    if inner.height >= 4 {
-        let apply = language.text("button-apply");
-        let cancel = language.text("button-cancel");
-        buttons(
+    let theme_row = padding + GeneralField::ALL.len() as u16;
+    if theme_row < actions_row {
+        let [heading, _, value, _] = settings_selector(row(inner, theme_row));
+        label(
             frame,
-            row(inner, actions_row),
-            &apply,
-            &format!("{cancel} [Esc]"),
-            screen,
+            heading,
+            &language.text("settings-theme-color"),
+            style(TEXT, PANE),
+        );
+        label(
+            frame,
+            value,
+            &format!("  {}", language.text("theme-terminal")),
+            style(TEXT, PANE).add_modifier(Modifier::BOLD),
         );
     }
+    buttons(
+        frame,
+        row(inner, actions_row),
+        &language.text("button-apply"),
+        &format!("{} [Esc]", language.text("button-cancel")),
+        screen,
+    );
 }

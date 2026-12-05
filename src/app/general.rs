@@ -4,7 +4,7 @@
 
 use crate::{
     i18n::{Language, Message},
-    settings::{BorderColor, EditingOption, Preferences},
+    settings::{BorderColor, EditingOption, ExplorerSide, Preferences},
 };
 
 use super::{App, Overlay};
@@ -58,10 +58,11 @@ impl Editing {
 pub(crate) enum GeneralField {
     Language,
     BorderColor,
+    ExplorerSide,
 }
 
 impl GeneralField {
-    pub(crate) const ALL: [Self; 2] = [Self::Language, Self::BorderColor];
+    pub(crate) const ALL: [Self; 3] = [Self::Language, Self::BorderColor, Self::ExplorerSide];
 }
 
 /// A snapshot of the pending preferences and the field targeted by arrow keys.
@@ -92,6 +93,10 @@ impl General {
             GeneralField::BorderColor => {
                 self.preferences.border_color =
                     cycle(&BorderColor::ALL, self.preferences.border_color, forward);
+            }
+            GeneralField::ExplorerSide => {
+                self.preferences.explorer_side =
+                    cycle(&ExplorerSide::ALL, self.preferences.explorer_side, forward);
             }
         }
     }

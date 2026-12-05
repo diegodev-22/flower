@@ -3,17 +3,13 @@
 //! Short terminals show the subset containing the focused option so every
 //! selector remains reachable by keyboard.
 
-use ratatui::{
-    Frame,
-    layout::{Constraint, Layout},
-    style::Modifier,
-};
+use ratatui::{Frame, style::Modifier};
 
 use crate::{app::Editing, i18n::Language, settings::EditingOption};
 
 use super::{
-    ACCENT, BAR, EditingTarget, INK, PANE, Screen, TEXT, border_color, buttons, label, row,
-    settings_dialog, style,
+    ACCENT, BAR, EditingTarget, INK, PANE, Screen, TEXT, border_color, buttons,
+    dialogs::settings_selector, label, row, settings_dialog, style,
 };
 
 /// Renders the draft values; only Apply changes the editor's preferences.
@@ -45,13 +41,7 @@ pub(super) fn draw(
             "settings-disabled"
         };
         let area = row(inner, padding + index as u16);
-        let [heading, previous, value, next] = Layout::horizontal([
-            Constraint::Min(0),
-            Constraint::Length(3),
-            Constraint::Length(16),
-            Constraint::Length(3),
-        ])
-        .areas(area);
+        let [heading, previous, value, next] = settings_selector(area);
         let focused = option == editing.field;
         label(
             frame,

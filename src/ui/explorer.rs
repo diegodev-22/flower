@@ -11,6 +11,7 @@ use ratatui::{
 use crate::{
     app::{App, Entry, Focus, GitDecoration, OPEN_FOLDER_ICON, file_name},
     editor::text::{display_width_from, visible_graphemes},
+    settings::ExplorerSide,
 };
 
 use super::{
@@ -171,7 +172,13 @@ pub(super) fn draw_toggle(frame: &mut Frame<'_>, app: &App, screen: &Screen) {
     if area.is_empty() {
         return;
     }
-    let symbol = if app.explorer_collapsed { "›" } else { "‹" };
+    let symbol = match (
+        app.settings.preferences.explorer_side,
+        app.explorer_collapsed,
+    ) {
+        (ExplorerSide::Left, false) | (ExplorerSide::Right, true) => "‹",
+        (ExplorerSide::Left, true) | (ExplorerSide::Right, false) => "›",
+    };
     let text = if area.width == 3 {
         format!(" {symbol} ")
     } else {

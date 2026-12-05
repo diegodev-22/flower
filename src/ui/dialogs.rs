@@ -143,6 +143,19 @@ pub(super) fn settings_dialog(
     popup_content(dialog(frame, size, &title, border))
 }
 
+/// Keeps a settings label on the left and its fixed-width selector on the right.
+pub(super) fn settings_selector(area: Rect) -> [Rect; 4] {
+    let arrow_width = (area.width / 6).min(3);
+    let value_width = (area.width / 2).min(16);
+    Layout::horizontal([
+        Constraint::Min(0),
+        Constraint::Length(arrow_width),
+        Constraint::Length(value_width),
+        Constraint::Length(arrow_width),
+    ])
+    .areas(area)
+}
+
 /// Clears the workbench behind a bordered popup and returns its inner area.
 pub(super) fn popup(frame: &mut Frame<'_>, area: Rect, title: &str, border: Color) -> Rect {
     frame.render_widget(Clear, area);

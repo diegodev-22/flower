@@ -236,7 +236,7 @@ of the repository's configured remotes.
 
 Use the chevron above the Explorer's vertical scrollbar to collapse the
 Explorer and Git / GitHub together. Click the chevron in the slim sidebar to
-restore both panels.
+restore both panels on the same side.
 
 The account and pull request commands require [GitHub CLI](https://cli.github.com/)
 on `PATH`. If it is missing, Noria shows a two-step setup guide with separate
@@ -248,8 +248,9 @@ Credentials for Git**.
 
 ## Settings
 
-- **General** lets you choose the interface language and the explorer and
-  editor border color, which also applies to menus and dialogs. Use `↑` / `↓`
+- **General** lets you choose the interface language, the border color for
+  panes, menus and dialogs, and whether Explorer and Git / GitHub appear on the
+  left or the right. Use `↑` / `↓`
   to choose a setting and `←` / `→` to change it, or click the on-screen
   arrows. Press `Enter` or select **Apply** to save the choices. **Theme Color**
   is currently set to **System**, which inherits the terminal's background,

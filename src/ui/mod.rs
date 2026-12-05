@@ -26,7 +26,7 @@ use ratatui::{
 use crate::{
     app::{App, Overlay},
     editor::text::{clip_line, display_width},
-    settings::BorderColor,
+    settings::{BorderColor, ExplorerSide},
 };
 use dialogs::{buttons, dialog, popup, popup_content, settings_dialog};
 pub(crate) use editor::{MIN_SPLIT_EDITOR_WIDTH, MarkdownPreview};
@@ -82,9 +82,22 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
     } else {
         default_explorer_width
     };
-    let [sidebar, editor] =
-        Layout::horizontal([Constraint::Length(explorer_width), Constraint::Min(0)])
-            .areas(workbench);
+    let [sidebar, editor] = match app.settings.preferences.explorer_side {
+        ExplorerSide::Left => {
+            Layout::horizontal([Constraint::Length(explorer_width), Constraint::Min(0)])
+                .areas(workbench)
+        }
+        ExplorerSide::Right => {
+            let [editor, sidebar] =
+                Layout::horizontal([Constraint::Min(0), Constraint::Length(explorer_width)])
+                    .areas(workbench);
+            [sidebar, editor]
+        }
+    };
+    let divider_x = match app.settings.preferences.explorer_side {
+        ExplorerSide::Left => sidebar.right(),
+        ExplorerSide::Right => sidebar.x,
+    };
     let (explorer, git_panel) = if app.explorer_collapsed {
         (Rect::ZERO, Rect::ZERO)
     } else {
@@ -102,7 +115,7 @@ pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool
         explorer_toggle: explorer::toggle_area(sidebar),
         editor,
         pane_divider: if resizable {
-            Rect::new(editor.x - 1, workbench.y, 2, workbench.height)
+            Rect::new(divider_x - 1, workbench.y, 2, workbench.height)
         } else {
             Rect::ZERO
         },

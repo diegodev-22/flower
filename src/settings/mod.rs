@@ -19,6 +19,7 @@ use directories::ProjectDirs;
 use crate::i18n::Language;
 pub(crate) use border_color::BorderColor;
 pub(crate) use editing::{EditingOption, EditingPreferences};
+pub(crate) use interface::ExplorerSide;
 pub(crate) use workspace::{
     PanelSession, ProjectSession, SessionFocus, WorkspaceSession, WorkspaceStore,
 };
@@ -28,6 +29,7 @@ pub(crate) use workspace::{
 pub(crate) struct Preferences {
     pub(crate) language: Language,
     pub(crate) border_color: BorderColor,
+    pub(crate) explorer_side: ExplorerSide,
     pub(crate) editing: EditingPreferences,
 }
 
@@ -66,6 +68,13 @@ impl Settings {
                     .find(|color| color.details().0 == text.trim())
             })
             .unwrap_or_default();
+        let explorer_side = read_preference(&config_dir, "explorer-side")
+            .and_then(|text| {
+                ExplorerSide::ALL
+                    .into_iter()
+                    .find(|side| side.details().0 == text.trim())
+            })
+            .unwrap_or_default();
         let mut editing = EditingPreferences::default();
         for option in EditingOption::ALL {
             let enabled = read_preference(&config_dir, option.file_name())
@@ -77,6 +86,7 @@ impl Settings {
         let preferences = Preferences {
             language,
             border_color,
+            explorer_side,
             editing,
         };
         Self {
@@ -108,7 +118,13 @@ impl Settings {
         } else {
             Ok(())
         };
-        let mut result = language.and(border);
+        let explorer_side = if preferences.explorer_side != self.saved_preferences.explorer_side {
+            self.write_preference("explorer-side", preferences.explorer_side.details().0)
+                .map(|()| self.saved_preferences.explorer_side = preferences.explorer_side)
+        } else {
+            Ok(())
+        };
+        let mut result = language.and(border).and(explorer_side);
         for option in EditingOption::ALL {
             let enabled = preferences.editing.enabled(option);
             if self.saved_preferences.editing.enabled(option) != enabled {
