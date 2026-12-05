@@ -251,13 +251,19 @@ impl App {
                     self.apply_preferences(preferences);
                 } else if screen.cancel.contains(point) {
                     self.overlay = Overlay::None;
-                } else if let Some(&(option, _)) = screen
-                    .editing_fields
-                    .iter()
-                    .find(|(_, area)| area.contains(point))
-                {
-                    editing.field = option;
-                    editing.toggle();
+                } else if let Some(target) = screen.editing_fields.iter().find(|target| {
+                    target.area.contains(point)
+                        || target.previous.contains(point)
+                        || target.value.contains(point)
+                        || target.next.contains(point)
+                }) {
+                    editing.field = target.option;
+                    if target.previous.contains(point)
+                        || target.value.contains(point)
+                        || target.next.contains(point)
+                    {
+                        editing.toggle();
+                    }
                 }
                 return;
             }

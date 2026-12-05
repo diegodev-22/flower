@@ -45,7 +45,7 @@ pub(crate) struct Screen {
     pub(crate) accept: Rect,
     pub(crate) browse: Rect,
     pub(crate) cancel: Rect,
-    pub(crate) editing_fields: Vec<(EditingOption, Rect)>,
+    pub(crate) editing_fields: Vec<EditingTarget>,
     pub(crate) terminal_panel: Rect,
     pub(crate) console_grid_divider: Rect,
     pub(crate) console_split_divider: Rect,
@@ -102,6 +102,15 @@ pub(crate) struct GeneralTarget {
     pub(crate) field: GeneralField,
     pub(crate) area: Rect,
     pub(crate) previous: Rect,
+    pub(crate) next: Rect,
+}
+
+/// The label and three mouse targets for one Editing selector.
+pub(crate) struct EditingTarget {
+    pub(crate) option: EditingOption,
+    pub(crate) area: Rect,
+    pub(crate) previous: Rect,
+    pub(crate) value: Rect,
     pub(crate) next: Rect,
 }
 

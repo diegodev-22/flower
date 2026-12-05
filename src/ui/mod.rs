@@ -30,7 +30,7 @@ use crate::{
 };
 use dialogs::{buttons, dialog, popup, popup_content, settings_dialog};
 pub(crate) use editor::{MIN_SPLIT_EDITOR_WIDTH, MarkdownPreview};
-use screen::{ConsoleGridTarget, EditorViewTarget, GeneralTarget, TabTarget};
+use screen::{ConsoleGridTarget, EditingTarget, EditorViewTarget, GeneralTarget, TabTarget};
 pub(crate) use screen::{Panel, Screen};
 pub(crate) use scrollbar::{Axis, ScrollTarget};
 

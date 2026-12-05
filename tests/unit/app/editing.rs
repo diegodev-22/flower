@@ -8,8 +8,8 @@ use ratatui::{Terminal, backend::TestBackend, layout::Position, style::Color};
 use crate::settings::EditingOption;
 
 use super::{
-    App, Command, Menu, MenuItem, Screen, Settings, active_selection, click, key, menu_target,
-    mouse, render, screen_contains,
+    App, Command, Menu, MenuItem, Overlay, Screen, Settings, active_selection, click, key,
+    menu_target, mouse, render, screen_contains,
 };
 
 #[test]
@@ -37,8 +37,22 @@ fn applies_and_restores_editing_options_without_changing_the_document() -> io::R
     let screen = render(&mut terminal, &mut app);
     key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
     key(&mut app, &screen, KeyCode::Char(' '), KeyModifiers::NONE);
-    render(&mut terminal, &mut app);
-    assert!(screen_contains(&terminal, "[ ] Show line numbers"));
+    let screen = render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "Disabled"));
+    let line_numbers = screen
+        .editing_fields
+        .iter()
+        .find(|target| target.option == EditingOption::LineNumbers)
+        .expect("line number selector is visible");
+    assert!(line_numbers.area.right() <= line_numbers.previous.left());
+    assert!(line_numbers.previous.right() <= line_numbers.value.left());
+    assert!(line_numbers.value.right() <= line_numbers.next.left());
+    click(&mut app, &screen, line_numbers.next);
+    assert!(matches!(
+        &app.overlay,
+        Overlay::Editing(editing)
+            if editing.preferences.editing.enabled(EditingOption::LineNumbers)
+    ));
     key(&mut app, &screen, KeyCode::Esc, KeyModifiers::NONE);
     assert!(
         app.settings
@@ -57,19 +71,16 @@ fn applies_and_restores_editing_options_without_changing_the_document() -> io::R
     let screen = render(&mut terminal, &mut app);
     key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
     key(&mut app, &screen, KeyCode::Char(' '), KeyModifiers::NONE);
-    let &(_, guides) = screen
+    let guides = screen
         .editing_fields
         .iter()
-        .find(|(option, _)| *option == EditingOption::IndentGuides)
-        .expect("indentation guides checkbox is visible");
-    click(&mut app, &screen, guides);
+        .find(|target| target.option == EditingOption::IndentGuides)
+        .expect("indentation guides selector is visible");
+    click(&mut app, &screen, guides.value);
     key(&mut app, &screen, KeyCode::Tab, KeyModifiers::NONE);
     key(&mut app, &screen, KeyCode::Char(' '), KeyModifiers::NONE);
     let screen = render(&mut terminal, &mut app);
-    assert!(screen_contains(
-        &terminal,
-        "[ ] Auto-close brackets and quotes"
-    ));
+    assert!(screen_contains(&terminal, "Disabled"));
     click(&mut app, &screen, screen.accept);
     let saved = settings().preferences.editing;
     assert!(saved.enabled(EditingOption::WrapLines));

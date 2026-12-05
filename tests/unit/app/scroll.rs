@@ -276,17 +276,17 @@ fn wraps_visually_and_persists_turning_wrap_off() -> io::Result<()> {
         key(&mut app, &screen, code, KeyModifiers::NONE);
     }
     let screen = render(&mut terminal, &mut app);
-    assert!(screen_contains(&terminal, "[x] Wrap long lines"));
-    let &(_, wrap_toggle) = screen
+    assert!(screen_contains(&terminal, "Enabled"));
+    let wrap_toggle = screen
         .editing_fields
         .iter()
-        .find(|(option, _)| *option == EditingOption::WrapLines)
-        .expect("wrap toggle is visible");
+        .find(|target| target.option == EditingOption::WrapLines)
+        .expect("wrap selector is visible");
     mouse(
         &mut app,
         &screen,
         MouseEventKind::Down(MouseButton::Left),
-        wrap_toggle.as_position(),
+        wrap_toggle.value.as_position(),
     );
     key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
     let screen = render(&mut terminal, &mut app);

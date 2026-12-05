@@ -253,9 +253,10 @@ Credentials for Git**.
 - **Keyboard Shortcuts** groups commands by task. Scroll with the arrow keys,
   `Page Up` / `Page Down`, the mouse wheel, or the scrollbar. Press `Esc` to close.
 - **Editing** lets you toggle visual line wrapping, line numbers, indentation
-  guides, and automatic pairing of brackets and quotes. Use `↑` / `↓` to choose
-  an option and `Space` to toggle it, or click its checkbox. Select **Apply** or
-  press `Enter` to save. All options are enabled by default.
+  guides, and automatic pairing of brackets and quotes in source files. Use
+  `↑` / `↓` to choose an option and `←` / `→` or `Space` to change its state,
+  or click the state selector on the right. Select **Apply** or press `Enter` to
+  save. All options are enabled by default.
 
 ## Contributing
 
