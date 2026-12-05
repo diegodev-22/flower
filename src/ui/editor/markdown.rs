@@ -2,6 +2,8 @@
 //!
 //! The preview never opens links or fetches images. HTML is displayed as
 //! literal text, and control characters are sanitized before reaching the terminal.
+//! Parsing and wrapping are cached separately, so resizing the pane can
+//! reflow the preview without reparsing the document.
 
 use pulldown_cmark::{Alignment, Event, Options, Parser, Tag, TagEnd};
 use ratatui::{
@@ -41,6 +43,7 @@ impl MarkdownPreview {
         self.revision = None;
     }
 
+    /// Rebuilds parsed lines on an edit, and wrapped rows on an edit or resize.
     fn prepare(&mut self, buffer: &TextBuffer, width: u16) {
         if self.revision != Some(buffer.revision()) {
             self.logical = MarkdownLines::parse(buffer.as_str());

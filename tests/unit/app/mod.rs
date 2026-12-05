@@ -1,4 +1,7 @@
 //! Exercises commands through the same input and layout used by the terminal.
+//!
+//! Shared helpers send events through the application and render into an
+//! in-memory backend, so tests can assert both state changes and visible cells.
 
 mod commit_comparison;
 mod completion;

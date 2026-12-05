@@ -1,4 +1,7 @@
 //! Exercises history expansion and the split comparison through mouse input.
+//!
+//! The temporary repository supplies real commit data; the rendered targets
+//! drive the same expand and open actions used in the workbench.
 
 use std::{
     fs, io,
@@ -10,7 +13,10 @@ use std::{
 use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEventKind};
 use ratatui::{Terminal, backend::TestBackend, layout::Rect, style::Color};
 
-use crate::app::{EditorSide, GitAction};
+use crate::{
+    app::{EditorSide, GitAction},
+    settings::EditingOption,
+};
 
 use super::{App, Overlay, Screen, Settings, click, key, mouse, render, screen_contains};
 
@@ -150,21 +156,38 @@ fn expands_commit_files_and_compares_the_selected_revisions() -> io::Result<()> 
     assert!(row_text(&terminal, after.area, y + 2).contains("+  3     let extra"));
     assert!(row_text(&terminal, before.area, y + 3).contains("3     // same"));
     assert!(row_text(&terminal, after.area, y + 3).contains("4     // same"));
+
+    app.settings
+        .preferences
+        .editing
+        .toggle(EditingOption::LineNumbers);
+    let screen = render(&mut terminal, &mut app);
+    let before = screen.editor_view(EditorSide::Primary).unwrap();
+    let after = screen.editor_view(EditorSide::Secondary).unwrap();
+    assert_eq!(before.text.x, before.area.x + 1);
+    assert_eq!(after.text.x, after.area.x + 1);
+    assert!(row_text(&terminal, before.area, y + 1).starts_with("-    let value"));
+    assert!(row_text(&terminal, after.area, y + 1).starts_with("+    let value"));
     mouse(
         &mut app,
         &screen,
         MouseEventKind::ScrollDown,
         before.text.as_position(),
     );
-    let screen = render(&mut terminal, &mut app);
-    assert!(row_text(&terminal, before.area, y).contains("same"));
-    assert!(row_text(&terminal, after.area, y).contains("same"));
+    let scrolled = render(&mut terminal, &mut app);
+    assert!(row_text(&terminal, before.area, y).starts_with("     // same"));
+    assert!(row_text(&terminal, after.area, y).starts_with("     // same"));
 
-    app.handle(Event::Paste("should not edit".into()), &screen);
-    key(&mut app, &screen, KeyCode::Char('x'), KeyModifiers::NONE);
-    key(&mut app, &screen, KeyCode::Char('s'), KeyModifiers::CONTROL);
+    app.handle(Event::Paste("should not edit".into()), &scrolled);
+    key(&mut app, &scrolled, KeyCode::Char('x'), KeyModifiers::NONE);
+    key(
+        &mut app,
+        &scrolled,
+        KeyCode::Char('s'),
+        KeyModifiers::CONTROL,
+    );
     assert_eq!(fs::read_to_string(&path)?, "worktree contents");
-    click(&mut app, &screen, screen.comparison_close);
+    click(&mut app, &scrolled, scrolled.comparison_close);
     assert_eq!(
         app.active_tab().unwrap().document.buffer.as_str(),
         "unsaved worktree contents"

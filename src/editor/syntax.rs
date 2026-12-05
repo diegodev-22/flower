@@ -3,6 +3,8 @@
 //! Grammar state flows across lines so strings and comments remain accurate
 //! when they begin above the viewport. The worker can publish the first screen
 //! before completing the cache, or resume near an edit from a prior checkpoint.
+//! Highlight runs are separate from layout; a renderer can clip or wrap a
+//! line without changing how the grammar interprets it.
 
 pub(crate) mod worker;
 

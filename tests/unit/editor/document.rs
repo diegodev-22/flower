@@ -1,4 +1,7 @@
 //! Verifies document saves, text encoding, and external change detection.
+//!
+//! Temporary files let the tests assert exact bytes on disk separately from
+//! editable text and ensure a conflicting save keeps the local buffer.
 
 use std::{fs, io};
 

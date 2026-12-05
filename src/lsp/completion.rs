@@ -1,4 +1,8 @@
 //! Converts UTF-16 positions and plain-text LSP completion edits.
+//!
+//! Decode positions against the request snapshot before passing suggestions
+//! to the editor. The application checks that the snapshot is still current
+//! before applying a suggestion.
 
 use std::ops::Range;
 
@@ -6,12 +10,14 @@ use serde_json::{Value, json};
 
 use crate::editor::text::TextBuffer;
 
+/// A completion item with its primary replacement and optional companion edits.
 pub(crate) struct Suggestion {
     pub(crate) label: String,
     pub(crate) edit: Edit,
     pub(crate) additional: Vec<Edit>,
 }
 
+/// A replacement expressed as a byte range in the request snapshot.
 pub(crate) struct Edit {
     pub(crate) range: Range<usize>,
     pub(crate) text: String,
@@ -19,6 +25,11 @@ pub(crate) struct Edit {
 
 impl Suggestion {
     /// Applies the main edit and any imports as a single undoable operation.
+    ///
+    /// Returns `false` without modifying the buffer if ranges are invalid or
+    /// overlapping, the inserted text contains unsupported control characters,
+    /// or the result exceeds the size limit. Inserted text uses the buffer's
+    /// line endings.
     pub(crate) fn apply(self, buffer: &mut TextBuffer) -> bool {
         let source = buffer.as_str();
         let newline = buffer.line_ending();
@@ -60,12 +71,18 @@ impl Suggestion {
     }
 }
 
-/// Converts the caret's byte position within a logical line to an LSP position.
+/// Encodes a zero-based line and its prefix as an LSP position.
+///
+/// `prefix` is the text between the start of that line and the caret. Its
+/// UTF-16 code unit count may differ from both its byte length and cell width.
 pub(crate) fn position(line: usize, prefix: &str) -> Value {
     json!({"line": line, "character": prefix.encode_utf16().count()})
 }
 
-/// Reads either response shape, honoring the server's sort keys.
+/// Decodes plain-text suggestions from an item array or a completion list.
+///
+/// `caret` must be a UTF-8 byte boundary in `source`. Items with unsupported
+/// insertion formats or replacement ranges are skipped.
 pub(crate) fn suggestions(result: &Value, source: &str, caret: usize) -> Vec<Suggestion> {
     let Some(items) = result.as_array().or_else(|| result["items"].as_array()) else {
         return Vec::new();
@@ -120,6 +137,7 @@ fn decode_edit(edit: &Value, source: &str, lines: &[usize]) -> Option<Edit> {
     })
 }
 
+/// Resolves an LSP position without accepting an offset within a surrogate pair.
 fn byte_at(position: &Value, source: &str, lines: &[usize]) -> Option<usize> {
     let row = usize::try_from(position["line"].as_u64()?).ok()?;
     let units = usize::try_from(position["character"].as_u64()?).ok()?;

@@ -1,4 +1,7 @@
 //! Exercises split editor groups, their input targets, scrolling, and resizing.
+//!
+//! The tests also cover first-screen highlighting and edits that invalidate
+//! a syntax result still being prepared.
 
 use std::{
     fs, io, thread,

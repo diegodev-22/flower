@@ -1,4 +1,7 @@
 //! Draws Git changes beside line numbers and on the vertical scrollbar.
+//!
+//! The change list is expressed in logical lines. The viewport maps it to
+//! visual rows so the same changes remain visible with wrapping enabled.
 
 use ratatui::{
     Frame,

@@ -63,18 +63,9 @@ page.
 
 ## Finding the code
 
-Noria is one Cargo application crate. Start in the module that owns the
-behavior you want to change:
-
-| Area | Where to start |
-| --- | --- |
-| Keyboard and mouse | [`src/app/input/`](src/app/input/) dispatches events. Shared actions call the same application commands. |
-| Tabs, split views, and Markdown mode | [`src/app/editor_tabs.rs`](src/app/editor_tabs.rs) manages open documents and pane state. [`src/editor/`](src/editor/) owns text, undo, wrapping, and syntax. |
-| Projects and reopening | [`src/app/workspace/`](src/app/workspace/) opens paths and restores sessions. [`src/settings/`](src/settings/) owns local persistence. |
-| Git changes | [`src/app/source_control/`](src/app/source_control/) runs Git operations. [`src/app/line_markers.rs`](src/app/line_markers.rs) schedules editor comparisons; [`src/ui/editor/line_markers.rs`](src/ui/editor/line_markers.rs) draws them. |
-| Rendering and hit testing | [`src/ui/mod.rs`](src/ui/mod.rs) lays out the workbench, [`src/ui/screen.rs`](src/ui/screen.rs) records hit targets, and the pane modules draw their contents. |
-| Terminals | [`src/terminal/`](src/terminal/) owns the host terminal loop and integrated terminal processes. |
-| Code completion | [`src/app/completion.rs`](src/app/completion.rs) coordinates suggestions using the adapters in [`src/lsp/`](src/lsp/). |
+Noria is one Cargo application crate. See the
+[architecture guide](docs/development/architecture.md) for its module map,
+application flow, and testing approach.
 
 Unit tests live in [`tests/unit/`](tests/unit/) and are linked with `#[path]`
 from the modules they cover. Workbench tests in [`tests/unit/app/`](tests/unit/app/)

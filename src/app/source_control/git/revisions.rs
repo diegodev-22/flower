@@ -2,6 +2,8 @@
 //!
 //! A commit is compared with its first parent, or with an empty tree for an
 //! initial commit. Blob IDs keep the comparison independent of the worktree.
+//! Rows on either side may have no counterpart; blank positions preserve
+//! alignment without inventing line numbers for the missing side.
 
 use std::{ffi::OsString, path::Path};
 

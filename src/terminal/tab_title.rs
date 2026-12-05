@@ -2,6 +2,7 @@
 //!
 //! ConPTY forwards console title changes to the terminal. Saving the title
 //! through the console API lets Noria restore it even when the shell stays open.
+//! Project changes affect the displayed title for the current session only.
 
 use std::path::Path;
 

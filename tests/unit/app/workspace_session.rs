@@ -1,4 +1,7 @@
 //! Exercises durable workbench state and isolation between editor instances.
+//!
+//! Tests reopen temporary snapshots through the startup path to verify
+//! migration, missing-file recovery, and instance ownership.
 
 use std::{
     fs, io,

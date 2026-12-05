@@ -2,6 +2,8 @@
 //!
 //! The open project takes precedence over the active file as a repository
 //! context. Results from a previous project never replace the current view.
+//! Panel state belongs to the application, while repository commands run in
+//! the background and publish results for the workbench to consume.
 
 mod git;
 
@@ -47,6 +49,21 @@ pub(crate) const GITHUB_CLI_INSTALL: &str = if cfg!(windows) {
 } else {
     "https://cli.github.com/"
 };
+
+const GITHUB_LOGIN_ARGS: &[&str] = &["auth", "login", "--hostname", "github.com", "--web"];
+
+/// Returns the same sign-in command that Noria can launch from the Git menu.
+pub(crate) fn github_login_command() -> String {
+    format!("gh {}", GITHUB_LOGIN_ARGS.join(" "))
+}
+
+/// A button or keyboard shortcut in the GitHub CLI setup guide.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GithubSetupAction {
+    CopyInstall,
+    CopySignIn,
+    Close,
+}
 
 /// A source control action selected from a menu, list, or button.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -113,10 +130,10 @@ impl GitAction {
     }
 }
 
-/// The active repository chooser, branch input, or command output dialog.
+/// The active GitHub setup, repository chooser, branch input, or output dialog.
 pub(crate) enum GitDialog {
     GithubSetup {
-        copy_error: Option<Message>,
+        feedback: Option<Message>,
     },
     Branch {
         input: TextBuffer,
@@ -289,6 +306,10 @@ impl SourceControl {
         self.job.is_some()
     }
 
+    /// Clears state tied to the previous repository context.
+    ///
+    /// A running job may still finish, but its result retains the old context
+    /// and is checked before being shown.
     fn set_context(&mut self, context: &Path) {
         if self.context.as_deref() != Some(context) {
             self.context = Some(context.to_path_buf());
@@ -306,6 +327,10 @@ impl SourceControl {
         }
     }
 
+    /// Schedules a status read or an explicit action, one job at a time.
+    ///
+    /// An action can wait behind a status read. No second action is queued
+    /// when a command is already running or another command is waiting.
     fn start(&mut self, action: Option<(GitAction, Operation)>) {
         if let Some(job) = &self.job {
             // Finish reading the previous snapshot before mutating the index.
@@ -470,13 +495,7 @@ impl App {
                     }
                 }
                 Ok(OperationOutput::Text(_)) if action == GitAction::GithubLogin => {
-                    self.launch_console(
-                        false,
-                        Some((
-                            "gh",
-                            &["auth", "login", "--hostname", "github.com", "--web"],
-                        )),
-                    );
+                    self.launch_console(false, Some(("gh", GITHUB_LOGIN_ARGS)));
                 }
                 Ok(OperationOutput::Text(text))
                     if matches!(
@@ -525,8 +544,9 @@ impl App {
         self.overlay = Overlay::None;
         match action {
             GitAction::Toggle => {
-                self.git.visible = !self.git.visible;
+                self.git.visible = self.explorer_collapsed || !self.git.visible;
                 if self.git.visible {
+                    self.set_explorer_collapsed(false);
                     self.focus = Focus::Git;
                     self.git.editing_message = false;
                     self.refresh_source_control(true);
@@ -541,6 +561,7 @@ impl App {
             }
             GitAction::Refresh => {
                 self.git.notice = None;
+                self.set_explorer_collapsed(false);
                 self.git.visible = true;
                 self.refresh_source_control(true);
                 return;
@@ -571,6 +592,7 @@ impl App {
             GitAction::Init if self.git.repo.is_none() && !self.git.needs_poll() => Operation::Init,
             _ => {
                 let Some(repo) = &self.git.repo else {
+                    self.set_explorer_collapsed(false);
                     self.git.visible = true;
                     self.refresh_source_control(true);
                     return;
@@ -696,25 +718,44 @@ impl App {
         self.git.start(Some((action, operation)));
     }
 
+    /// Copies only the requested setup step and keeps the guide visible.
+    pub(super) fn github_setup_action(&mut self, action: GithubSetupAction) {
+        let Overlay::Git(dialog) = &mut self.overlay else {
+            return;
+        };
+        let GitDialog::GithubSetup { feedback } = dialog.as_mut() else {
+            return;
+        };
+        let (result, copied) = match action {
+            GithubSetupAction::CopyInstall => (
+                self.clipboard.copy(GITHUB_CLI_INSTALL),
+                if cfg!(windows) {
+                    "github-cli-install-copied"
+                } else {
+                    "github-cli-link-copied"
+                },
+            ),
+            GithubSetupAction::CopySignIn => (
+                self.clipboard.copy(&github_login_command()),
+                "github-cli-sign-in-copied",
+            ),
+            GithubSetupAction::Close => {
+                self.overlay = Overlay::None;
+                return;
+            }
+        };
+        *feedback = Some(match result {
+            Ok(()) => Message::new(copied),
+            Err(error) => Message::error("status-clipboard-error", error),
+        });
+    }
+
     pub(super) fn submit_git_dialog(&mut self) {
         let Overlay::Git(dialog) = &self.overlay else {
             return;
         };
         let (action, operation) = match dialog.as_ref() {
-            GitDialog::GithubSetup { .. } => {
-                match self.clipboard.copy(GITHUB_CLI_INSTALL) {
-                    Ok(()) => {
-                        self.overlay = Overlay::None;
-                        self.set_status(Some(Message::new("github-cli-copied")));
-                    }
-                    Err(error) => {
-                        self.overlay = Overlay::Git(Box::new(GitDialog::GithubSetup {
-                            copy_error: Some(Message::error("status-clipboard-error", error)),
-                        }));
-                    }
-                }
-                return;
-            }
+            GitDialog::GithubSetup { .. } => return,
             GitDialog::Branch { input, .. } => {
                 let branch = input.as_str().trim();
                 if branch.is_empty() || branch.starts_with('-') {
@@ -793,7 +834,7 @@ impl App {
     fn show_github_setup(&mut self) {
         self.git.last_output = Some(LastOutput::GithubSetup);
         if matches!(self.overlay, Overlay::None) {
-            self.overlay = Overlay::Git(Box::new(GitDialog::GithubSetup { copy_error: None }));
+            self.overlay = Overlay::Git(Box::new(GitDialog::GithubSetup { feedback: None }));
         }
     }
 }

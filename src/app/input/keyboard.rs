@@ -1,19 +1,27 @@
 //! Routes keystrokes and clipboard input to the focused pane or dialog.
+//!
+//! Completion gets the first chance to consume navigation keys. An active
+//! overlay or focused shell can then receive keys that would otherwise act on
+//! the editor or workbench.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
     app::{
-        App, Command, ConsoleAction, EditorSide, Focus, GitAction, GitDialog, Menu, Overlay,
-        clipboard::ClipboardAction, shortcut_count,
+        App, Command, ConsoleAction, EditorSide, Focus, GitAction, GitDialog, GithubSetupAction,
+        Menu, Overlay, clipboard::ClipboardAction, shortcut_count,
     },
     editor::text::{Indentation, Movement, TextBuffer},
     i18n::Message,
+    settings::EditingOption,
     ui::Screen,
 };
 
 impl App {
-    /// Handles a key press using the focused pane and current overlay.
+    /// Dispatches a key press using current focus and the last rendered geometry.
+    ///
+    /// The rendered areas supply page lengths and identify available split
+    /// views. Modal dialogs and focused shells have their own key handling.
     pub(super) fn key(&mut self, key: KeyEvent, screen: &Screen) {
         if self.completion_key(key) {
             return;
@@ -83,8 +91,18 @@ impl App {
                         Focus::Editor
                     }
                     Focus::Editor if self.consoles.visible => Focus::Terminal,
-                    Focus::Editor | Focus::Terminal if self.git.visible => Focus::Git,
-                    _ => Focus::Explorer,
+                    Focus::Editor | Focus::Terminal
+                        if self.git.visible && !self.explorer_collapsed =>
+                    {
+                        Focus::Git
+                    }
+                    _ if !self.explorer_collapsed => Focus::Explorer,
+                    _ => {
+                        if self.git.comparison.is_none() && screen.editor_views.len() == 2 {
+                            self.focus_editor_side(EditorSide::Primary);
+                        }
+                        Focus::Editor
+                    }
                 };
             }
             KeyCode::F(7) if key.modifiers.is_empty() => self.cycle_tab(false),
@@ -138,14 +156,21 @@ impl App {
             {
                 general.switch_field(false);
             }
-            Overlay::Editing { wrap_lines } if key.modifiers.is_empty() => match key.code {
-                KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right => *wrap_lines = !*wrap_lines,
+            Overlay::Editing(editing) if key.modifiers.is_empty() => match key.code {
+                KeyCode::Up => editing.switch_field(false),
+                KeyCode::Down | KeyCode::Tab => editing.switch_field(true),
+                KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right => editing.toggle(),
                 KeyCode::Enter => {
-                    let wrap_lines = *wrap_lines;
-                    self.apply_editing(wrap_lines);
+                    let preferences = editing.preferences;
+                    self.apply_preferences(preferences);
                 }
                 _ => {}
             },
+            Overlay::Editing(editing)
+                if key.code == KeyCode::BackTab && key.modifiers == KeyModifiers::SHIFT =>
+            {
+                editing.switch_field(false);
+            }
             Overlay::Shortcuts { top } if key.modifiers.is_empty() => {
                 let page = usize::from(screen.shortcut_rows.height).max(1);
                 let last = shortcut_count().saturating_sub(page);
@@ -175,6 +200,19 @@ impl App {
                 KeyCode::Enter if key.modifiers.is_empty() => self.submit_path(),
                 _ => edit_text(input, key, None),
             },
+            Overlay::Git(dialog) if matches!(dialog.as_ref(), GitDialog::GithubSetup { .. }) => {
+                if key.modifiers.is_empty() {
+                    match key.code {
+                        KeyCode::Enter | KeyCode::Char('1') => {
+                            self.github_setup_action(GithubSetupAction::CopyInstall);
+                        }
+                        KeyCode::Char('2') => {
+                            self.github_setup_action(GithubSetupAction::CopySignIn);
+                        }
+                        _ => {}
+                    }
+                }
+            }
             Overlay::Git(dialog) => {
                 if key.code == KeyCode::Enter && key.modifiers.is_empty() {
                     self.submit_git_dialog();
@@ -278,6 +316,11 @@ impl App {
             Some(_) => Indentation::Braces,
             None => Indentation::Plain,
         };
+        let auto_close = self
+            .settings
+            .preferences
+            .editing
+            .enabled(EditingOption::AutoCloseDelimiters);
         let Some(tab) = self.active_tab_mut() else {
             return;
         };
@@ -312,13 +355,13 @@ impl App {
             match key.code {
                 KeyCode::Enter => buffer.insert_newline(indentation),
                 KeyCode::Tab => buffer.insert_indent(indentation),
-                KeyCode::Backspace if indentation != Indentation::Plain => {
+                KeyCode::Backspace if auto_close && indentation != Indentation::Plain => {
                     buffer.backspace_code();
                 }
                 KeyCode::Char(character)
                     if !character.is_control() && indentation != Indentation::Plain =>
                 {
-                    buffer.type_code_character(character, indentation);
+                    buffer.type_code_character(character, indentation, auto_close);
                 }
                 _ => edit_text(buffer, key, Some(page)),
             }

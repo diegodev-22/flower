@@ -1,4 +1,7 @@
 //! Checks that LSP selection distinguishes languages and nested subprojects.
+//!
+//! Temporary project markers verify the choice of server and its workspace
+//! root without requiring any server executables.
 
 use std::{fs, io};
 

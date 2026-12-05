@@ -1,4 +1,7 @@
 //! Compares incremental layout against fresh measurement after mixed edits.
+//!
+//! A rebuilt viewport is the reference for wrap boundaries, row mappings,
+//! and unwrapped widths after each edit.
 
 use super::{TextBuffer, Viewport};
 

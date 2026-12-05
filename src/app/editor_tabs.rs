@@ -2,6 +2,8 @@
 //!
 //! Both panes share a document and its caches. Their active tabs, previews,
 //! and viewport positions can differ. All file writes use the shared document.
+//! A tab owns the document; an editor group chooses which tab and view state
+//! to display without duplicating its contents.
 
 use std::{
     io,
@@ -406,7 +408,7 @@ impl App {
         self.editor_side = EditorSide::Primary;
         self.editor_split_width = None;
         self.status = None;
-        self.focus = if self.explorer.is_some() {
+        self.focus = if self.explorer.is_some() && !self.explorer_collapsed {
             Focus::Explorer
         } else {
             Focus::Editor

@@ -1,4 +1,7 @@
 //! Renders the tab strip and records its mouse targets in terminal cells.
+//!
+//! The visible strip is fitted around the active tab. A close target exists
+//! only when its button is drawn; the reserved title width stays stable on hover.
 
 use ratatui::{
     Frame,

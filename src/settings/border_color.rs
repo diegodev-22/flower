@@ -1,4 +1,7 @@
 //! Defines the border color presets and their stable preference identifiers.
+//!
+//! The settings dialog displays a localized label, but persistence uses the
+//! separate identifier so a locale change does not affect saved choices.
 
 /// A color preset shared by the explorer and editor borders.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

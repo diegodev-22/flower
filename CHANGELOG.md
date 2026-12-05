@@ -9,6 +9,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Collapse the Explorer and Git / GitHub into a slim sidebar and expand them
+  again without losing the current panel layout.
+- Choose the left or right edge for the Explorer and Git / GitHub in the
+  compact General settings form. The collapsed sidebar stays on the chosen edge.
+- Offer visual wrapping, line numbers, indentation guides, and bracket pairing
+  in Editing settings, using General-style state selectors without row backgrounds.
 - Mark added lines in green and modified lines in yellow with solid bars
   beside the line numbers and in the vertical scrollbar. Marks compare to the
   last Git commit and include unsaved edits and new files.
@@ -99,6 +105,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Expand Rust source and test documentation to explain module responsibilities,
+  invariants, and non-obvious behavior for contributors.
+- Keep the README focused on Noria's essentials and move detailed user and
+  developer guidance into organized documentation under `docs/`.
+- License Noria under MIT only and place the license text in the repository
+  root for GitHub to detect.
 - Document where to find workbench, editor, and Git code, and group input,
   rendering, and session modules by responsibility for contributors.
 - Align muted gray indentation guides with the closing braces of nested blocks.
@@ -160,8 +172,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Explain separately when completion is unavailable for the current language
   and when a Rust file has no Cargo project.
 
-- GitHub actions show localized, copyable installation instructions when
-  GitHub CLI is missing, including when starting interactive sign-in.
+- GitHub actions show a localized setup guide when GitHub CLI is missing, with
+  separate copy buttons for installing and signing in and clear steps for
+  finishing setup in PowerShell and the browser.
 - Wrapped lines keep the original line's indentation for their continuations
   without adding spaces to the document.
 - The Git / GitHub panel title appears on its top border, like the Terminal

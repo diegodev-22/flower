@@ -2,6 +2,8 @@
 //!
 //! Each overlay records the same hit targets used by its input handlers.
 //! Dialog helpers share framing, buttons, and placement across overlays.
+//! Callers use the returned content rectangle to lay out fields inside the
+//! border without repeating the terminal-size constraints.
 
 use ratatui::{
     Frame,
@@ -17,8 +19,8 @@ use crate::{
 };
 
 use super::{
-    ACCENT, BAR, INK, MUTED, PANE, Screen, TEXT, WARNING, general, label, menus, pane, row,
-    shortcuts, source_control, style, text::TextLine,
+    ACCENT, BAR, INK, MUTED, PANE, Screen, TEXT, WARNING, editing, general, label, menus, pane,
+    row, shortcuts, source_control, style, text::TextLine,
 };
 
 /// Draws the open overlay and updates its interactive regions.
@@ -29,27 +31,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, border: Color, screen: 
             menus::dropdown(frame, *menu, *selected, language, border, screen)
         }
         Overlay::General(general) => general::draw(frame, language, general, screen),
-        Overlay::Editing { wrap_lines } => {
-            let inner = settings_dialog(frame, (50, 7), language, "settings-editing", border);
-            let toggle = row(inner, u16::from(inner.height >= 4));
-            let mark = if *wrap_lines { "[x]" } else { "[ ]" };
-            let text = format!(" {mark} {} ", language.text("settings-wrap-lines"));
-            let toggle = Rect {
-                width: toggle.width.min(display_width(&text) as u16),
-                ..toggle
-            };
-            label(frame, toggle, &text, style(TEXT, BAR));
-            screen.wrap_toggle = toggle;
-            if inner.height >= 2 {
-                buttons(
-                    frame,
-                    row(inner, inner.height - 1 - u16::from(inner.height >= 4)),
-                    &language.text("button-apply"),
-                    &format!("{} [Esc]", language.text("button-cancel")),
-                    screen,
-                );
-            }
-        }
+        Overlay::Editing(editing) => editing::draw(frame, language, editing, screen),
         Overlay::Shortcuts { top } => shortcuts::draw(frame, language, border, top, screen),
         Overlay::OpenPath {
             command,
@@ -161,6 +143,22 @@ pub(super) fn settings_dialog(
         .with("section", language.text(section))
         .render(language);
     popup_content(dialog(frame, size, &title, border))
+}
+
+/// Divides a settings row into a label, previous arrow, value, and next arrow.
+///
+/// Selector widths are capped in terminal cells and shrink together on
+/// narrow dialogs, leaving the remaining space for the label.
+pub(super) fn settings_selector(area: Rect) -> [Rect; 4] {
+    let arrow_width = (area.width / 6).min(3);
+    let value_width = (area.width / 2).min(16);
+    Layout::horizontal([
+        Constraint::Min(0),
+        Constraint::Length(arrow_width),
+        Constraint::Length(value_width),
+        Constraint::Length(arrow_width),
+    ])
+    .areas(area)
 }
 
 /// Clears the workbench behind a bordered popup and returns its inner area.

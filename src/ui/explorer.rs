@@ -1,4 +1,8 @@
 //! Renders the project tree and its Git decorations without mutating documents.
+//!
+//! The renderer clips the prepared tree snapshot to the current viewport.
+//! The sidebar toggle is drawn for both the expanded view and the collapsed
+//! strip, even when the tree has no entries.
 
 use ratatui::{
     Frame,
@@ -11,17 +15,26 @@ use ratatui::{
 use crate::{
     app::{App, Entry, Focus, GitDecoration, OPEN_FOLDER_ICON, file_name},
     editor::text::{display_width_from, visible_graphemes},
+    settings::ExplorerSide,
 };
 
 use super::{
-    Axis, BAR, MUTED, Screen, TERMINAL_STYLE, TEXT, WARNING, border_color, label, pane,
-    pane_scrollbar, row, workbench_border,
+    Axis, BAR, INK, MUTED, Screen, TERMINAL_STYLE, TEXT, WARNING, border_color, label, pane,
+    pane_scrollbar, row, style, workbench_border,
 };
 
 const TREE_GUIDE: Color = Color::Rgb(79, 85, 95);
 
 /// Draws the explorer and records its visible tree and scroll targets.
 pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
+    if !screen.explorer_rail.is_empty() {
+        let border = workbench_border(app.settings.preferences.border_color, false);
+        frame.render_widget(pane("", border, TERMINAL_STYLE), screen.explorer_rail);
+        return;
+    }
+    if screen.explorer.is_empty() {
+        return;
+    }
     let focused = app.focus == Focus::Explorer;
     let show_scrollbars = app.show_scrollbars(Focus::Explorer, screen.explorer);
     let language = app.language();
@@ -30,6 +43,10 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let block = pane(&title, border, TERMINAL_STYLE);
     let inner = block.inner(screen.explorer);
     frame.render_widget(block, screen.explorer);
+    let mut title_area = row(inner, 0);
+    if screen.explorer_toggle.y == title_area.y && !screen.explorer_toggle.is_empty() {
+        title_area.width = screen.explorer_toggle.x.saturating_sub(title_area.x);
+    }
     screen.explorer_rows = Rect::new(
         inner.x,
         inner.y.saturating_add(1),
@@ -39,7 +56,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let Some(explorer) = &mut app.explorer else {
         label(
             frame,
-            row(inner, 0),
+            title_area,
             &language.text("explorer-no-folder"),
             TERMINAL_STYLE.add_modifier(Modifier::DIM),
         );
@@ -53,7 +70,6 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     };
 
     let title = format!(" {OPEN_FOLDER_ICON}{}", file_name(&explorer.root));
-    let title_area = row(inner, 0);
     let folder_icon_color = border_color(app.settings.preferences.border_color);
     label(
         frame,
@@ -143,6 +159,41 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
             );
         }
     }
+}
+
+/// Anchors the toggle in the header row above the tree's vertical track.
+pub(super) fn toggle_area(sidebar: Rect) -> Rect {
+    let width = sidebar.width.saturating_sub(2).min(3);
+    if width == 0 || sidebar.height < 3 {
+        return Rect::ZERO;
+    }
+    Rect::new(sidebar.right() - 1 - width, sidebar.y + 1, width, 1)
+}
+
+/// Draws the shared sidebar button on the explorer header, rail, or expanded Git toolbar.
+pub(super) fn draw_toggle(frame: &mut Frame<'_>, app: &App, screen: &Screen) {
+    let area = screen.explorer_toggle;
+    if area.is_empty() {
+        return;
+    }
+    let symbol = match (
+        app.settings.preferences.explorer_side,
+        app.explorer_collapsed,
+    ) {
+        (ExplorerSide::Left, false) | (ExplorerSide::Right, true) => "‹",
+        (ExplorerSide::Left, true) | (ExplorerSide::Right, false) => "›",
+    };
+    let text = if area.width == 3 {
+        format!(" {symbol} ")
+    } else {
+        symbol.to_owned()
+    };
+    let colors = if app.pointer.is_some_and(|point| area.contains(point)) {
+        style(INK, MUTED)
+    } else {
+        style(TEXT, BAR)
+    };
+    label(frame, area, &text, colors);
 }
 
 /// Renders clipped tree segments separately so guides, icons, and Git colors stay distinct.

@@ -1,4 +1,7 @@
 //! Exercises Markdown preview through the editor toolbar and keyboard input.
+//!
+//! Source and preview can scroll independently, but the preview must still
+//! reflect both unsaved source edits and clean reloads from disk.
 
 use std::{fs, io};
 

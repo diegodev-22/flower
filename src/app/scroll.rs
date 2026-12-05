@@ -1,9 +1,14 @@
 //! Routes mouse-wheel and scrollbar input to the visible scrollable view.
+//!
+//! Hit tests use the last frame's terminal-cell rectangles. Drag state keeps
+//! the chosen target and grab position between frames, even when the pointer
+//! moves outside the original rectangle.
 
 use crossterm::event::{KeyModifiers, MouseButton, MouseEventKind};
 use ratatui::layout::{Position, Rect};
 
 use crate::i18n::Message;
+use crate::settings::ExplorerSide;
 use crate::ui::{
     Axis, MIN_CONSOLE_GRID_WIDTH, MIN_SPLIT_EDITOR_WIDTH, Screen, ScrollTarget,
     clamp_explorer_width,
@@ -13,6 +18,7 @@ use super::{App, EditorSide, Focus, Overlay, shortcut_count};
 
 const SCROLL_LINES: isize = 3;
 
+/// Identifies the view whose scroll origin can change independently.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pane {
     Explorer,
@@ -45,7 +51,7 @@ impl Pane {
     }
 }
 
-/// Keeps the mouse attached to one thumb until the left button is released.
+/// Captures a scrollbar thumb or pane divider until the left button is released.
 #[derive(Clone, Copy)]
 pub(super) enum ScrollDrag {
     Bar {
@@ -54,7 +60,8 @@ pub(super) enum ScrollDrag {
         offset: u16,
     },
     Divider {
-        offset: i32,
+        start_x: u16,
+        width: u16,
         resized: bool,
     },
     Panel {
@@ -128,6 +135,9 @@ impl App {
     }
 
     /// Handles mouse scrolling and resizing before clicks can select content.
+    ///
+    /// Returns `true` when a scrollbar, view, or divider consumed the event.
+    /// The caller can route an unconsumed button press to an ordinary control.
     pub(super) fn handle_scroll(
         &mut self,
         kind: MouseEventKind,
@@ -166,9 +176,9 @@ impl App {
                     return true;
                 }
                 if matches!(self.overlay, Overlay::None) && screen.pane_divider.contains(point) {
-                    let offset = i32::from(point.x) - i32::from(screen.editor.x);
                     self.scroll_drag = Some(ScrollDrag::Divider {
-                        offset,
+                        start_x: point.x,
+                        width: screen.explorer.width,
                         resized: false,
                     });
                     return true;
@@ -199,18 +209,27 @@ impl App {
                 Some(ScrollDrag::Bar { pane, axis, offset }) => {
                     self.scroll_thumb(pane, pane.scrollbar(axis, screen), point, offset, screen);
                 }
-                Some(ScrollDrag::Divider { offset, .. }) => {
-                    let width = i32::from(point.x) - i32::from(screen.explorer.x) - offset;
-                    let available = screen.editor.right() - screen.explorer.x;
-                    if !screen.pane_divider.is_empty() {
-                        self.explorer_width = Some(clamp_explorer_width(width, available));
-                        self.scroll_drag = Some(ScrollDrag::Divider {
-                            offset,
-                            resized: true,
-                        });
-                        self.reveal_editor_cursors();
-                    }
+                Some(ScrollDrag::Divider { start_x, width, .. })
+                    if !screen.pane_divider.is_empty() =>
+                {
+                    let delta = i32::from(point.x) - i32::from(start_x);
+                    let width_delta = match self.settings.preferences.explorer_side {
+                        ExplorerSide::Left => delta,
+                        ExplorerSide::Right => -delta,
+                    };
+                    let available = screen.editor.width + screen.explorer.width;
+                    self.explorer_width = Some(clamp_explorer_width(
+                        i32::from(width) + width_delta,
+                        available,
+                    ));
+                    self.scroll_drag = Some(ScrollDrag::Divider {
+                        start_x,
+                        width,
+                        resized: true,
+                    });
+                    self.reveal_editor_cursors();
                 }
+                Some(ScrollDrag::Divider { .. }) => {}
                 Some(ScrollDrag::Panel {
                     panel,
                     bottom,

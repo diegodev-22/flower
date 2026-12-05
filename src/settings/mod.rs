@@ -2,8 +2,11 @@
 //!
 //! Interface preferences use stable identifiers. The last project is
 //! machine-local state because an absolute path may not exist elsewhere.
+//! Live preferences and successfully saved preferences are tracked separately
+//! so a failed write can be retried without reverting the user's choices.
 
 mod border_color;
+mod editing;
 mod interface;
 mod workspace;
 
@@ -17,26 +20,19 @@ use directories::ProjectDirs;
 
 use crate::i18n::Language;
 pub(crate) use border_color::BorderColor;
+pub(crate) use editing::{EditingOption, EditingPreferences};
+pub(crate) use interface::ExplorerSide;
 pub(crate) use workspace::{
     PanelSession, ProjectSession, SessionFocus, WorkspaceSession, WorkspaceStore,
 };
 
 /// The editable choices shown in Settings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Preferences {
     pub(crate) language: Language,
     pub(crate) border_color: BorderColor,
-    pub(crate) wrap_lines: bool,
-}
-
-impl Default for Preferences {
-    fn default() -> Self {
-        Self {
-            language: Language::default(),
-            border_color: BorderColor::default(),
-            wrap_lines: true,
-        }
-    }
+    pub(crate) explorer_side: ExplorerSide,
+    pub(crate) editing: EditingPreferences,
 }
 
 #[derive(Default)]
@@ -74,13 +70,26 @@ impl Settings {
                     .find(|color| color.details().0 == text.trim())
             })
             .unwrap_or_default();
+        let explorer_side = read_preference(&config_dir, "explorer-side")
+            .and_then(|text| {
+                ExplorerSide::ALL
+                    .into_iter()
+                    .find(|side| side.details().0 == text.trim())
+            })
+            .unwrap_or_default();
+        let mut editing = EditingPreferences::default();
+        for option in EditingOption::ALL {
+            let enabled = read_preference(&config_dir, option.file_name())
+                .as_deref()
+                .map(str::trim)
+                != Some("false");
+            editing.set(option, enabled);
+        }
         let preferences = Preferences {
             language,
             border_color,
-            wrap_lines: read_preference(&config_dir, "wrap-lines")
-                .as_deref()
-                .map(str::trim)
-                != Some("false"),
+            explorer_side,
+            editing,
         };
         Self {
             preferences,
@@ -111,18 +120,23 @@ impl Settings {
         } else {
             Ok(())
         };
-        let wrap = if preferences.wrap_lines != self.saved_preferences.wrap_lines {
-            let value = if preferences.wrap_lines {
-                "true"
-            } else {
-                "false"
-            };
-            self.write_preference("wrap-lines", value)
-                .map(|()| self.saved_preferences.wrap_lines = preferences.wrap_lines)
+        let explorer_side = if preferences.explorer_side != self.saved_preferences.explorer_side {
+            self.write_preference("explorer-side", preferences.explorer_side.details().0)
+                .map(|()| self.saved_preferences.explorer_side = preferences.explorer_side)
         } else {
             Ok(())
         };
-        language.and(border).and(wrap)
+        let mut result = language.and(border).and(explorer_side);
+        for option in EditingOption::ALL {
+            let enabled = preferences.editing.enabled(option);
+            if self.saved_preferences.editing.enabled(option) != enabled {
+                let write = self
+                    .write_preference(option.file_name(), if enabled { "true" } else { "false" })
+                    .map(|()| self.saved_preferences.editing.set(option, enabled));
+                result = result.and(write);
+            }
+        }
+        result
     }
 
     fn write_preference(&self, name: &str, value: &str) -> io::Result<()> {
@@ -171,6 +185,11 @@ fn read_preference(folder: &Path, name: &str) -> Option<String> {
 }
 
 /// Replaces a settings file only after its full contents have been written.
+///
+/// # Errors
+///
+/// Returns an error if the settings directory or temporary file cannot be
+/// created, the contents cannot be written and synced, or replacement fails.
 fn write_atomically(folder: &Path, name: &str, contents: &[u8]) -> io::Result<()> {
     fs::create_dir_all(folder)?;
     let mut pending = tempfile::NamedTempFile::new_in(folder)?;

@@ -2,6 +2,8 @@
 //!
 //! Paths use Serde's native OS string encoding so they round-trip even when
 //! they are not Unicode. The older path-only state is still readable.
+//! Project and standalone snapshots are separate, so opening files without
+//! a project does not replace the remembered project session.
 
 use std::{
     ffi::OsString,

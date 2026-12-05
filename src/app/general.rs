@@ -1,18 +1,27 @@
 //! Tracks preference drafts and applies changes from the settings dialogs.
 //!
 //! The draft is applied only when the user confirms the dialog.
+//! Keyboard and mouse actions operate on the same draft so cancelling a
+//! dialog discards changes regardless of how they were made.
 
 use crate::{
     i18n::{Language, Message},
-    settings::{BorderColor, Preferences},
+    settings::{BorderColor, EditingOption, ExplorerSide, Preferences},
 };
 
 use super::{App, Overlay};
 
 impl App {
-    /// Applies the preferences even if the user config directory is unavailable.
+    /// Applies the preferences and reports whether they could be persisted.
+    ///
+    /// Wrapping and gutter changes can move the caret's visual position, so
+    /// affected views reveal their carets using the new layout.
     pub(super) fn apply_preferences(&mut self, preferences: Preferences) {
-        if self.settings.preferences.wrap_lines != preferences.wrap_lines {
+        let previous = self.settings.preferences.editing;
+        if [EditingOption::WrapLines, EditingOption::LineNumbers]
+            .into_iter()
+            .any(|option| previous.enabled(option) != preferences.editing.enabled(option))
+        {
             for view in self.tabs.iter_mut().flat_map(|tab| &mut tab.views) {
                 view.reveal_cursor = true;
             }
@@ -24,13 +33,28 @@ impl App {
         self.set_status(Some(message));
         self.overlay = Overlay::None;
     }
+}
 
-    /// Updates wrapping without changing the other preferences.
-    pub(super) fn apply_editing(&mut self, wrap_lines: bool) {
-        self.apply_preferences(Preferences {
-            wrap_lines,
-            ..self.settings.preferences
-        });
+/// The Editing dialog's unconfirmed preferences and focused selector.
+pub(crate) struct Editing {
+    pub(crate) preferences: Preferences,
+    pub(crate) field: EditingOption,
+}
+
+impl Editing {
+    pub(super) fn new(preferences: Preferences) -> Self {
+        Self {
+            preferences,
+            field: EditingOption::WrapLines,
+        }
+    }
+
+    pub(super) fn switch_field(&mut self, forward: bool) {
+        self.field = cycle(&EditingOption::ALL, self.field, forward);
+    }
+
+    pub(super) fn toggle(&mut self) {
+        self.preferences.editing.toggle(self.field);
     }
 }
 
@@ -39,10 +63,11 @@ impl App {
 pub(crate) enum GeneralField {
     Language,
     BorderColor,
+    ExplorerSide,
 }
 
 impl GeneralField {
-    pub(crate) const ALL: [Self; 2] = [Self::Language, Self::BorderColor];
+    pub(crate) const ALL: [Self; 3] = [Self::Language, Self::BorderColor, Self::ExplorerSide];
 }
 
 /// A snapshot of the pending preferences and the field targeted by arrow keys.
@@ -73,6 +98,10 @@ impl General {
             GeneralField::BorderColor => {
                 self.preferences.border_color =
                     cycle(&BorderColor::ALL, self.preferences.border_color, forward);
+            }
+            GeneralField::ExplorerSide => {
+                self.preferences.explorer_side =
+                    cycle(&ExplorerSide::ALL, self.preferences.explorer_side, forward);
             }
         }
     }

@@ -2,6 +2,8 @@
 //!
 //! At most one document is being parsed. An unprepared focused tab can interrupt
 //! work on another file without queuing obsolete requests.
+//! Results carry document and revision information so the workbench can
+//! reject stale colors after an edit or reload.
 
 use std::{
     path::{Path, PathBuf},
@@ -44,6 +46,9 @@ impl SyntaxDocument {
     }
 
     /// Installs progress only if it still belongs to this buffer and revision.
+    ///
+    /// A first-screen result leaves the job pending. Only the final result
+    /// for the current revision clears the buffer's highlight invalidation.
     pub(crate) fn accept(&mut self, buffer: &mut TextBuffer, result: Completion) -> bool {
         if self.pending != Some(result.id) {
             return false;

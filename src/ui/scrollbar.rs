@@ -1,4 +1,7 @@
 //! Draws scrollbars and exposes the exact cells used for mouse input.
+//!
+//! Drawing maps a viewport origin to thumb travel along a track. Dragging
+//! uses the inverse mapping with the same axis and rounded cell coordinates.
 
 use ratatui::{
     Frame,
@@ -49,6 +52,9 @@ pub(crate) struct ScrollTarget {
 
 impl ScrollTarget {
     /// Maps a pointer back to a viewport origin, preserving where it grabbed the thumb.
+    ///
+    /// `grab_offset` is measured in cells along the track. Pointer positions
+    /// beyond either end clamp to the corresponding scroll limit.
     pub(crate) fn origin_at(self, point: Position, grab_offset: u16) -> usize {
         let travel = self.axis.extent(self.track) - self.axis.extent(self.thumb);
         let track_start = self.axis.position(self.track.as_position());
@@ -62,6 +68,10 @@ impl ScrollTarget {
 }
 
 /// Draws a scrollbar whose track spans at least two cells on its axis.
+///
+/// `origin` is the current viewport offset and `last` is its maximum, in
+/// the view's scroll units. The returned target retains the track geometry
+/// for pointer input.
 pub(super) fn draw(
     frame: &mut Frame<'_>,
     track: Rect,
@@ -98,7 +108,7 @@ pub(super) fn draw(
     }
 }
 
-/// Scales a row offset with nearest-cell rounding.
+/// Maps an offset from `extent` into `range`, rounding to the nearest integer.
 fn scale(value: usize, range: usize, extent: usize) -> usize {
     if extent == 0 {
         return 0;

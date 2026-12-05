@@ -1,4 +1,7 @@
 //! Renders terminal grids and the session list inside the editor column.
+//!
+//! Only the selected terminal group is drawn, but the list includes every
+//! session. Each visible grid has its own scrollbar and mouse target.
 
 use ratatui::{
     Frame,

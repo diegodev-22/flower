@@ -3,6 +3,8 @@
 //! The cursor is a byte offset into the original text. Rendering and mouse
 //! input use display columns instead: tabs and wide graphemes can occupy
 //! multiple terminal cells. Both directions use the same width calculation.
+//! Logical line starts and edit revisions let syntax and layout consumers
+//! update their caches independently of undo and redo.
 
 use std::{borrow::Cow, ops::Range};
 
@@ -60,6 +62,9 @@ pub(super) struct LineEdit {
 
 impl TextBuffer {
     /// Opens with the cursor at the start and chooses an insertion line ending.
+    ///
+    /// The first newline determines the convention; a file without newlines
+    /// uses the platform default. Existing bytes are preserved either way.
     pub(crate) fn new(text: String) -> Self {
         let newline = match text.find('\n') {
             Some(index) if text[..index].ends_with('\r') => "\r\n",
@@ -137,7 +142,10 @@ impl TextBuffer {
         self.edited = false;
     }
 
-    /// Reports the earliest logical line start that still needs highlighting.
+    /// Reports the earliest byte offset of a line that needs rehighlighting.
+    ///
+    /// Successive edits retain the earliest affected line until syntax colors
+    /// for the current revision have been published.
     pub(crate) fn change_start(&self) -> Option<usize> {
         self.changed_from
     }
@@ -233,6 +241,9 @@ impl TextBuffer {
     }
 
     /// Moves to a display column, snapping inside wide cells to their start.
+    ///
+    /// `row` is a zero-based logical line, and `column` is measured in cells
+    /// from its start. `extend` preserves or creates the selection anchor.
     pub(crate) fn move_to(&mut self, row: usize, column: usize, extend: bool) {
         self.update_selection(extend);
         self.cursor_byte = self.byte_at(row, column);
@@ -244,6 +255,10 @@ impl TextBuffer {
         self.preferred_column.unwrap_or(current)
     }
 
+    /// Moves to the logical position resolved by the viewport for a visual row.
+    ///
+    /// `preferred` is the desired visual column before clamping on a short
+    /// row; keeping it lets later vertical moves recover that column.
     pub(crate) fn move_to_visual_row(
         &mut self,
         row: usize,
@@ -388,9 +403,17 @@ impl TextBuffer {
         self.insert_text(character.encode_utf8(&mut [0; 4]), true);
     }
 
-    /// Inserts a source character and keeps matching delimiters balanced.
-    pub(crate) fn type_code_character(&mut self, character: char, indentation: Indentation) {
-        if self.selection().is_none()
+    /// Inserts a source character, optionally pairing and skipping matching delimiters.
+    ///
+    /// Closing braces still outdent according to the active language when pairing is off.
+    pub(crate) fn type_code_character(
+        &mut self,
+        character: char,
+        indentation: Indentation,
+        auto_close: bool,
+    ) {
+        if auto_close
+            && self.selection().is_none()
             && is_closing_delimiter(character)
             && self.text[self.cursor_byte..].starts_with(character)
         {
@@ -402,7 +425,8 @@ impl TextBuffer {
             return;
         }
 
-        if let Some(closing) = opening_delimiter(character)
+        if auto_close
+            && let Some(closing) = opening_delimiter(character)
             && !(matches!(character, '\'' | '"' | '`') && self.is_escaped(self.cursor_byte))
         {
             let range = self
@@ -656,9 +680,12 @@ impl TextBuffer {
         self.replace_with_selection(range, replacement, caret, None, typed);
     }
 
-    /// Replaces a byte range and records a new selection for undo and redo.
+    /// Replaces a byte range and records both selections for undo and redo.
     ///
-    /// The anchor, when present, must be a grapheme boundary within the replacement.
+    /// `caret` and `anchor` are absolute byte offsets in the resulting
+    /// document. The caller supplies a valid anchor within the replacement
+    /// when selecting inserted text. The caret is advanced to a grapheme
+    /// boundary if the replacement joins previously separate graphemes.
     pub(super) fn replace_with_selection(
         &mut self,
         range: Range<usize>,
@@ -696,7 +723,10 @@ impl TextBuffer {
         leading_indent(line)
     }
 
-    /// Applies a byte replacement and updates only affected line starts.
+    /// Applies a byte replacement and updates the logical line index.
+    ///
+    /// Only the affected line starts are rebuilt from text. Later lines keep
+    /// their relative positions and shift by the change in byte length.
     fn replace_bytes(&mut self, range: Range<usize>, replacement: &str) {
         let first = self.row_at(range.start);
         let old_last = self.row_at(range.end);

@@ -2,6 +2,8 @@
 //!
 //! Filesystem operations report recoverable failures through the status bar.
 //! Invoking a command through a shortcut, menu, or mouse uses the same code.
+//! Modal state and workbench focus determine where an input event goes; the
+//! renderer reports geometry but does not select or execute commands.
 
 mod clipboard;
 mod completion;
@@ -37,11 +39,11 @@ pub(crate) use consoles::{ConsoleAction, Consoles};
 pub(crate) use editor_tabs::{EditorSide, Tab};
 use explorer::Explorer;
 pub(crate) use explorer::{Entry, OPEN_FOLDER_ICON};
-pub(crate) use general::{General, GeneralField};
+pub(crate) use general::{Editing, General, GeneralField};
 pub(crate) use menu::{Menu, MenuItem, ShortcutRow, shortcut_count, shortcuts};
 pub(crate) use source_control::{
     CommitComparison, CommitFile, DiffLine, GITHUB_CLI_INSTALL, GitAction, GitDecoration,
-    GitDialog, HistoryRow, Repository,
+    GitDialog, GithubSetupAction, HistoryRow, Repository, github_login_command,
 };
 
 const STATUS_DURATION: Duration = Duration::from_secs(5);
@@ -99,9 +101,7 @@ pub(crate) enum Overlay {
         selected: usize,
     },
     General(General),
-    Editing {
-        wrap_lines: bool,
-    },
+    Editing(Editing),
     Shortcuts {
         top: usize,
     },
@@ -156,6 +156,7 @@ pub(crate) struct App {
     status: Option<StatusNotice>,
     pub(crate) pointer: Option<Position>,
     pub(crate) explorer_width: Option<u16>,
+    pub(crate) explorer_collapsed: bool,
     pub(crate) consoles: Consoles,
     pub(crate) git: source_control::SourceControl,
     syntax_worker: SyntaxWorker,
@@ -188,6 +189,7 @@ impl App {
             status: None,
             pointer: None,
             explorer_width: None,
+            explorer_collapsed: false,
             consoles: Consoles::default(),
             git: source_control::SourceControl::default(),
             syntax_worker: SyntaxWorker::default(),

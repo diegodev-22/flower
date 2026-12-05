@@ -2,6 +2,8 @@
 //!
 //! Replacements mark the paired lines as modified and any surplus lines as
 //! added. Pure deletions have no line in the current buffer to mark.
+//! Comparison works on logical lines, so wrapping the current document does
+//! not affect the result.
 
 use std::{
     ops::Range,
@@ -29,6 +31,8 @@ pub(crate) enum ChangeKind {
 ///
 /// An empty baseline also classifies new files. The returned ranges are sorted
 /// and disjoint so the UI can find visible marks without scanning the diff.
+/// An unchanged file or a comparison exceeding the line limit produces no
+/// marks. The diff algorithm receives a deadline to bound background work.
 pub(crate) fn compare(before: &str, current: &str) -> Vec<LineChange> {
     if before.is_empty() {
         let count = current.lines().count();

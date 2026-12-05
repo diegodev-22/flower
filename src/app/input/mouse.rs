@@ -2,6 +2,8 @@
 //!
 //! Text drags use visual rows and display columns. Scrollbars and pane
 //! dividers are handled before ordinary clicks.
+//! The captured editor side remains the selection target even when a drag
+//! leaves its text area, so scrolling can extend that selection predictably.
 
 use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
@@ -25,6 +27,7 @@ impl App {
                 screen.editor_split_button.contains(point),
                 screen.markdown_preview_button.contains(point),
                 screen.markdown_side_button.contains(point),
+                screen.explorer_toggle.contains(point),
             )
         };
         let previous = self.pointer.map(hover_target);
@@ -177,6 +180,10 @@ impl App {
         self.move_editor_pointer_in(point, screen.editor_text, self.editor_side, extend);
     }
 
+    /// Resolves terminal cells to a caret location in the requested editor side.
+    ///
+    /// The viewport accounts for wrapping and continuation indentation before
+    /// the buffer converts the logical column to a grapheme boundary.
     fn move_editor_pointer_in(
         &mut self,
         point: Position,
@@ -202,6 +209,7 @@ impl App {
         view.reveal_cursor = true;
     }
 
+    /// Dispatches a left click, giving menus and dialogs priority over panes.
     fn click(&mut self, point: Position, screen: &Screen, extend: bool) {
         if matches!(self.overlay, Overlay::None | Overlay::Menu { .. })
             && let Some((menu, _)) = screen
@@ -245,14 +253,25 @@ impl App {
                 }
                 return;
             }
-            Overlay::Editing { wrap_lines } => {
+            Overlay::Editing(editing) => {
                 if screen.accept.contains(point) {
-                    let wrap_lines = *wrap_lines;
-                    self.apply_editing(wrap_lines);
+                    let preferences = editing.preferences;
+                    self.apply_preferences(preferences);
                 } else if screen.cancel.contains(point) {
                     self.overlay = Overlay::None;
-                } else if screen.wrap_toggle.contains(point) {
-                    *wrap_lines = !*wrap_lines;
+                } else if let Some(target) = screen.editing_fields.iter().find(|target| {
+                    target.area.contains(point)
+                        || target.previous.contains(point)
+                        || target.value.contains(point)
+                        || target.next.contains(point)
+                }) {
+                    editing.field = target.option;
+                    if target.previous.contains(point)
+                        || target.value.contains(point)
+                        || target.next.contains(point)
+                    {
+                        editing.toggle();
+                    }
                 }
                 return;
             }
@@ -293,7 +312,15 @@ impl App {
                 return;
             }
             Overlay::Git(dialog) => {
-                if screen.cancel.contains(point) {
+                if matches!(dialog.as_ref(), GitDialog::GithubSetup { .. }) {
+                    if let Some(&(action, _)) = screen
+                        .github_setup_buttons
+                        .iter()
+                        .find(|(_, area)| area.contains(point))
+                    {
+                        self.github_setup_action(action);
+                    }
+                } else if screen.cancel.contains(point) {
                     self.overlay = Overlay::None;
                 } else if screen.accept.contains(point) {
                     self.submit_git_dialog();
@@ -315,7 +342,9 @@ impl App {
             Overlay::None => {}
         }
 
-        if screen.terminal_panel.contains(point) {
+        if screen.explorer_toggle.contains(point) {
+            self.set_explorer_collapsed(!self.explorer_collapsed);
+        } else if screen.terminal_panel.contains(point) {
             if let Some(&(action, _)) = screen
                 .console_buttons
                 .iter()

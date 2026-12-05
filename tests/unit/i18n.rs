@@ -1,4 +1,7 @@
 //! Verifies Fluent catalog coverage and formatting in each supported locale.
+//!
+//! Checking both catalogs directly distinguishes missing translations or
+//! invalid syntax from values that would otherwise use the English fallback.
 
 use super::{ENGLISH, ENGLISH_CATALOG, Language, Message, SPANISH, SPANISH_CATALOG};
 

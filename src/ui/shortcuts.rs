@@ -1,6 +1,8 @@
 //! Renders the keyboard reference with section headings and a scroll position.
 //!
 //! The clipped list area is also the mouse wheel and keyboard page target.
+//! Section headings occupy rows in the same list as the bindings, so they
+//! participate in scrolling and page calculations.
 
 use ratatui::{
     Frame,

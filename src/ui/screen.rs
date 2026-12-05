@@ -2,10 +2,15 @@
 //!
 //! Renderers fill this snapshot as they draw; input uses the same terminal
 //! cell coordinates without having to reconstruct the layout.
+//! Rebuild the snapshot each frame so hidden panes and clipped controls do
+//! not keep mouse targets from an earlier layout.
 
 use ratatui::layout::{Position, Rect};
 
-use crate::app::{ConsoleAction, EditorSide, GeneralField, GitAction, Menu, MenuItem};
+use crate::{
+    app::{ConsoleAction, EditorSide, GeneralField, GitAction, GithubSetupAction, Menu, MenuItem},
+    settings::EditingOption,
+};
 
 use super::ScrollTarget;
 
@@ -15,6 +20,8 @@ pub(crate) struct Screen {
     pub(crate) topbar: Rect,
     pub(crate) menu_buttons: Vec<(Menu, Rect)>,
     pub(crate) explorer: Rect,
+    pub(crate) explorer_rail: Rect,
+    pub(crate) explorer_toggle: Rect,
     pub(crate) explorer_rows: Rect,
     pub(crate) explorer_scroll: ScrollTarget,
     pub(crate) explorer_horizontal: ScrollTarget,
@@ -42,7 +49,7 @@ pub(crate) struct Screen {
     pub(crate) accept: Rect,
     pub(crate) browse: Rect,
     pub(crate) cancel: Rect,
-    pub(crate) wrap_toggle: Rect,
+    pub(crate) editing_fields: Vec<EditingTarget>,
     pub(crate) terminal_panel: Rect,
     pub(crate) console_grid_divider: Rect,
     pub(crate) console_split_divider: Rect,
@@ -57,6 +64,7 @@ pub(crate) struct Screen {
     pub(crate) git_list: Rect,
     pub(crate) git_scroll: ScrollTarget,
     pub(crate) git_choices: Vec<(usize, Rect)>,
+    pub(crate) github_setup_buttons: Vec<(GithubSetupAction, Rect)>,
 }
 
 /// A vertically resizable panel and its enclosing column.
@@ -98,6 +106,15 @@ pub(crate) struct GeneralTarget {
     pub(crate) field: GeneralField,
     pub(crate) area: Rect,
     pub(crate) previous: Rect,
+    pub(crate) next: Rect,
+}
+
+/// The label and three mouse targets for one Editing selector.
+pub(crate) struct EditingTarget {
+    pub(crate) option: EditingOption,
+    pub(crate) area: Rect,
+    pub(crate) previous: Rect,
+    pub(crate) value: Rect,
     pub(crate) next: Rect,
 }
 

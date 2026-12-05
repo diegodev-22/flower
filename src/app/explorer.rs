@@ -2,6 +2,8 @@
 //!
 //! The visible rows are a snapshot of the filesystem. Refreshing the snapshot
 //! keeps the expanded paths and restores the selection by path when possible.
+//! Rendering indexes this flat snapshot; it does not walk the filesystem.
+//! Tree indentation and entry widths are measured in terminal cells.
 
 mod project_languages;
 
@@ -16,7 +18,7 @@ use crate::{
     i18n::Message,
 };
 
-use super::{App, file_name};
+use super::{App, Focus, file_name};
 
 pub(crate) const OPEN_FOLDER_ICON: &str = "🗁 ";
 const CLOSED_FOLDER_ICON: &str = "🗀 ";
@@ -193,6 +195,18 @@ impl Explorer {
 }
 
 impl App {
+    /// Folds the explorer and Git together without changing either panel's state.
+    pub(super) fn set_explorer_collapsed(&mut self, collapsed: bool) {
+        if self.explorer_collapsed != collapsed {
+            self.explorer_collapsed = collapsed;
+            if collapsed && matches!(self.focus, Focus::Explorer | Focus::Git) {
+                self.focus = Focus::Editor;
+            }
+            self.scroll_drag = None;
+            self.reveal_editor_cursors();
+        }
+    }
+
     /// Toggles the selected folder or opens the selected file in the editor.
     pub(super) fn open_selected(&mut self) {
         let Some(explorer) = &mut self.explorer else {

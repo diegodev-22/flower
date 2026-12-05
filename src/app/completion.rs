@@ -1,4 +1,8 @@
 //! Coordinates completion requests and guards against stale editor edits.
+//!
+//! Local templates can be offered before the language server answers.
+//! The workbench keeps at most one server request in flight and retains the
+//! latest waiting request rather than replaying every intermediate keystroke.
 
 use std::{
     path::PathBuf,
@@ -17,6 +21,10 @@ use super::{App, EditorSide, Focus, Overlay};
 
 const COMPLETION_IDLE: Duration = Duration::from_millis(180);
 
+/// Identifies the source view and exact buffer position for a completion.
+///
+/// `caret` is a document byte offset. Matching the revision alone is
+/// insufficient because the user can move the caret without editing.
 #[derive(Clone, PartialEq, Eq)]
 struct Anchor {
     path: PathBuf,
@@ -30,6 +38,7 @@ struct Query {
     manual: bool,
 }
 
+/// An item in the same completion popup, regardless of its source.
 pub(crate) enum Choice {
     Snippet(Snippet, bool),
     Server(Suggestion),
@@ -90,6 +99,10 @@ impl App {
         completion.selected = 0;
     }
 
+    /// Requests suggestions for the active source view when eligible.
+    ///
+    /// Manual requests can report why completion is unavailable and retry a
+    /// failed server startup; automatic requests avoid repeated failure notices.
     pub(super) fn request_completion(&mut self, manual: bool) {
         self.completion.automatic_at = None;
         let Some(anchor) = self.completion_anchor() else {

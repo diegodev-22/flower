@@ -3,6 +3,8 @@
 //! The caller must suspend the terminal session before showing a picker and
 //! restore it afterward, so native dialogs never appear over the alternate
 //! screen or leave raw input enabled.
+//! The chosen path returns to the application for the usual open workflow,
+//! including any confirmation required before changing projects.
 
 use std::path::{Path, PathBuf};
 

@@ -2,6 +2,8 @@
 //!
 //! Each group shares its document with the application and reports its own
 //! viewport geometry. Git comparisons replace the source views when open.
+//! The recorded text rectangles exclude gutters and scrollbars so pointer
+//! effects are measured in the same cells as the rendered text.
 
 mod comparison;
 mod line_markers;
@@ -18,6 +20,7 @@ use ratatui::{
 use crate::{
     app::{App, EditorSide, Focus, Overlay},
     editor::text::{display_width, leading_indent},
+    settings::EditingOption,
 };
 
 use super::{
@@ -36,7 +39,6 @@ pub(crate) const MIN_SPLIT_EDITOR_WIDTH: u16 = 12;
 /// Draws the editor and records the active views and their input targets.
 pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let focused = app.focus == Focus::Editor;
-    let wrap = app.settings.preferences.wrap_lines;
     let language = app.language();
     let title = format!(" {} ", language.text("editor-title"));
     let border = workbench_border(app.settings.preferences.border_color, focused);
@@ -44,7 +46,20 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     let inner = block.inner(screen.editor);
     frame.render_widget(block, screen.editor);
     if let Some(comparison) = &mut app.git.comparison {
-        comparison::draw(frame, comparison, inner, language, border, screen);
+        let show_numbers = app
+            .settings
+            .preferences
+            .editing
+            .enabled(EditingOption::LineNumbers);
+        comparison::draw(
+            frame,
+            comparison,
+            inner,
+            language,
+            border,
+            show_numbers,
+            screen,
+        );
         return;
     }
     let split_button_visible = app.active_tab_index().is_some()
@@ -122,15 +137,15 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
                 border,
             );
         }
-        draw_editor_view(frame, app, EditorSide::Primary, primary, wrap, screen);
-        draw_editor_view(frame, app, EditorSide::Secondary, secondary, wrap, screen);
+        draw_editor_view(frame, app, EditorSide::Primary, primary, screen);
+        draw_editor_view(frame, app, EditorSide::Secondary, secondary, screen);
     } else {
         let side = if app.split_active.is_some() {
             app.editor_side
         } else {
             EditorSide::Primary
         };
-        draw_editor_view(frame, app, side, body, wrap, screen);
+        draw_editor_view(frame, app, side, body, screen);
     }
 
     let active_side = app.editor_side;
@@ -164,12 +179,16 @@ fn editor_toolbar_button(
     target
 }
 
+/// Draws one editor group and records its targets in the current frame.
+///
+/// Source and preview share the pane but report different hit targets. A
+/// source view measures text after reserving gutter and scrollbar space, so
+/// toggling scrollbar visibility does not change where lines wrap.
 fn draw_editor_view(
     frame: &mut Frame<'_>,
     app: &mut App,
     side: EditorSide,
     area: Rect,
-    wrap: bool,
     screen: &mut Screen,
 ) {
     let mut target = EditorViewTarget {
@@ -209,6 +228,7 @@ fn draw_editor_view(
         return;
     }
     let slot = app.editor_view_slot(side);
+    let editing = app.settings.preferences.editing;
     let Some(tab) = app.tabs.get_mut(index) else {
         screen.editor_views.push(target);
         return;
@@ -218,13 +238,20 @@ fn draw_editor_view(
     let changes = tab.line_markers.changes(buffer.revision());
     let view = &mut tab.views[slot];
     let total = buffer.line_count();
-    let digits = total.ilog10() as u16 + 1;
-    let gutter = (digits + 2).min(area.width.saturating_sub(1));
+    let (digits, gutter) = if editing.enabled(EditingOption::LineNumbers) {
+        let digits = total.ilog10() as u16 + 1;
+        (digits, digits + 2)
+    } else {
+        // Keep a cell for Git marks when line numbers are hidden.
+        (0, 1)
+    };
+    let gutter = gutter.min(area.width.saturating_sub(1));
     let available = area.width.saturating_sub(gutter);
     // The space stays reserved while the bars are hidden so text doesn't reflow on hover.
     let vertical_space = if available >= 3 { 2 } else { 0 };
     let text_width = available - vertical_space;
     let width = usize::from(text_width);
+    let wrap = editing.enabled(EditingOption::WrapLines);
     view.viewport
         .update(buffer, (wrap && width > 0).then_some(width));
     let left_limit = view.viewport.content_width.saturating_sub(width);
@@ -276,6 +303,7 @@ fn draw_editor_view(
     let selection = buffer.selection();
     let first_line = view.viewport.row(view.top).line;
     let indent_width = tab.document.indent_width;
+    let show_indent_guides = editing.enabled(EditingOption::IndentGuides);
     let mut lines = buffer.lines_from(first_line).peekable();
     let mut logical = first_line;
     for row_index in view.top..end {
@@ -290,7 +318,7 @@ fn draw_editor_view(
         let active_row = focused && cursor_row == row_index;
         let screen_row = row(text_area, (row_index - view.top) as u16);
         let mut area = screen_row;
-        if visual.start == 0 {
+        if digits > 0 && visual.start == 0 {
             let number_style = TERMINAL_STYLE.add_modifier(if active_row {
                 Modifier::BOLD
             } else {
@@ -328,23 +356,25 @@ fn draw_editor_view(
             base: TERMINAL_STYLE,
         }
         .draw(frame, area);
-        let (guide_area, guide_left, leading_columns) = if visual.start == 0 {
-            (area, view.left, display_width(leading_indent(line)))
-        } else {
-            (
-                Rect::new(screen_row.x, screen_row.y, indent, 1),
-                0,
-                visual.indent,
-            )
-        };
-        draw_indent_guides(
-            frame,
-            guide_area,
-            guide_left,
-            leading_columns,
-            indent_width,
-            active_row,
-        );
+        if show_indent_guides {
+            let (guide_area, guide_left, leading_columns) = if visual.start == 0 {
+                (area, view.left, display_width(leading_indent(line)))
+            } else {
+                (
+                    Rect::new(screen_row.x, screen_row.y, indent, 1),
+                    0,
+                    visual.indent,
+                )
+            };
+            draw_indent_guides(
+                frame,
+                guide_area,
+                guide_left,
+                leading_columns,
+                indent_width,
+                active_row,
+            );
+        }
     }
     let cursor_column = if wrap {
         cursor_column.min(width.saturating_sub(1))

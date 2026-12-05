@@ -1,4 +1,7 @@
 //! Renders an aligned, read-only comparison in the editor's content area.
+//!
+//! Both revisions use the same scroll origins so corresponding diff rows
+//! stay aligned. Narrow layouts stack the revisions instead of hiding one.
 
 use ratatui::{
     Frame,
@@ -18,12 +21,17 @@ use crate::ui::{
     source_control::truncate_end, style, text::TextLine,
 };
 
+/// Draws both revisions and records their scroll targets and close button.
+///
+/// Scroll offsets are clamped to the area available after titles, gutters,
+/// and scrollbar space have been reserved.
 pub(super) fn draw(
     frame: &mut Frame<'_>,
     diff: &mut CommitComparison,
     area: Rect,
     language: Language,
     border: Style,
+    show_numbers: bool,
     screen: &mut Screen,
 ) {
     if area.is_empty() {
@@ -99,8 +107,14 @@ pub(super) fn draw(
         ]
     };
     let [old, new] = panes;
-    let gutters =
-        [0, 1].map(|side| (diff.digits[side] as u16 + 3).min(panes[side].width.saturating_sub(2)));
+    let gutters = [0, 1].map(|side| {
+        let width = if show_numbers {
+            diff.digits[side] as u16 + 3
+        } else {
+            1 // Keep the +/− change markers.
+        };
+        width.min(panes[side].width.saturating_sub(2))
+    });
     let widths = [0, 1].map(|side| panes[side].width.saturating_sub(gutters[side] + 1));
     let left_limit = diff.widths[0]
         .saturating_sub(usize::from(widths[0]))
@@ -184,8 +198,12 @@ fn draw_line(
             style(Color::Rgb(145, 222, 163), Color::Rgb(23, 52, 33)),
         ),
     };
-    let width = usize::from(gutter.width.saturating_sub(3));
-    let number = format!("{marker} {:>width$} ", line.number);
+    let number = if gutter.width > 1 {
+        let width = usize::from(gutter.width.saturating_sub(3));
+        format!("{marker} {:>width$} ", line.number)
+    } else {
+        marker.to_string()
+    };
     label(
         frame,
         gutter,

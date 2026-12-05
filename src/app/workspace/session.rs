@@ -2,6 +2,8 @@
 //!
 //! Only paths and layout are saved. A restored tab is a new document loaded
 //! from disk, and a visible terminal panel starts a fresh default shell.
+//! Saved tab indices are remapped during restoration because a missing file
+//! may leave a gap in the saved tab order.
 
 use std::{
     collections::{HashMap, hash_map::Entry},
@@ -79,6 +81,7 @@ impl App {
         }
     }
 
+    /// Captures paths and layout in the order used by the saved tab indices.
     fn workspace_session(&self) -> WorkspaceSession {
         let project = self.explorer.as_ref().map(|explorer| {
             let mut expanded: Vec<_> = explorer.expanded_paths().map(native_path).collect();
@@ -124,6 +127,12 @@ impl App {
         }
     }
 
+    /// Restores the surviving tabs and reconnects their saved pane state.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the saved explorer cannot be opened. Missing or
+    /// unreadable individual files are skipped by the tab restore path.
     fn restore_workspace(&mut self, session: WorkspaceSession) -> io::Result<()> {
         self.explorer = session.project.map(restore_explorer).transpose()?;
         let indices = self.restore_tabs(session.tabs);

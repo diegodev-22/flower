@@ -3,6 +3,8 @@
 //! Dedicated I/O threads keep pipe reads and writes out of the workbench event
 //! loop. The screen parser runs on the workbench thread so rendering sees a
 //! consistent grid. Child output never goes straight to the host terminal.
+//! The caller renders the virtual screen and decides which console receives
+//! input; each console owns its own process and scrollback.
 
 #[cfg(windows)]
 pub(crate) mod job;

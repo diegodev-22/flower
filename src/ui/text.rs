@@ -1,8 +1,8 @@
 //! Renders editable text with selection and per-grapheme foreground colors.
 //!
-//! Selection and syntax ranges are byte offsets into the whole buffer.
-//! Clipping works in terminal cells, so a selected tab or wide grapheme stays
-//! aligned even when only part of it is visible.
+//! Selection uses document byte offsets, whereas syntax runs use byte
+//! offsets within a logical line. Clipping works in terminal cells, so a
+//! selected tab or wide grapheme stays aligned when partially visible.
 
 use std::ops::Range;
 
@@ -22,7 +22,11 @@ use super::{TEXT, style};
 
 const SELECTION_BG: Color = Color::Rgb(64, 64, 64);
 
-/// One editable line and the byte range used to style its selection.
+/// A logical line or wrapped fragment and the coordinates used to style it.
+///
+/// `start` and `line_byte_offset` locate the fragment in the document and
+/// logical line, respectively. `column_origin` and `left` use logical
+/// display columns so tabs keep the same alignment when text wraps or scrolls.
 pub(super) struct TextLine<'a> {
     pub(super) text: &'a str,
     pub(super) start: usize,
@@ -36,6 +40,7 @@ pub(super) struct TextLine<'a> {
 }
 
 impl TextLine<'_> {
+    /// Draws the horizontally visible cells with syntax and selection styles.
     pub(super) fn draw(self, frame: &mut Frame<'_>, area: Rect) {
         let width = usize::from(area.width);
         if width == 0 || area.height == 0 {

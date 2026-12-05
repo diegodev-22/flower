@@ -1,4 +1,8 @@
 //! Reads and writes bounded Content-Length frames on LSP standard I/O.
+//!
+//! A blank CRLF line separates the headers from the JSON body. The declared
+//! content length counts encoded bytes, so the next frame begins immediately
+//! after the body whether or not the payload contains multibyte characters.
 
 use std::io::{self, BufRead, Read, Write};
 
@@ -8,6 +12,11 @@ const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_HEADER_BYTES: u64 = 4096;
 
 /// Reads one message and rejects malformed or oversized frames.
+///
+/// # Errors
+///
+/// Returns an error for incomplete headers or bodies, invalid lengths or
+/// JSON, and underlying stream failures.
 pub(super) fn read_message(input: &mut impl BufRead) -> io::Result<Value> {
     let mut length = None;
     let mut headers = (&mut *input).take(MAX_HEADER_BYTES);
@@ -40,6 +49,11 @@ pub(super) fn read_message(input: &mut impl BufRead) -> io::Result<Value> {
 }
 
 /// Writes a complete message, with the length measured in UTF-8 bytes.
+///
+/// # Errors
+///
+/// Returns an error if the message cannot be serialized or the stream cannot
+/// be written or flushed.
 pub(super) fn write_message(output: &mut impl Write, message: &Value) -> io::Result<()> {
     let body = serde_json::to_vec(message).map_err(io::Error::other)?;
     write!(output, "Content-Length: {}\r\n\r\n", body.len())?;

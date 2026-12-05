@@ -1,0 +1,67 @@
+# Workbench
+
+Noria's workbench combines the project Explorer, editor, integrated terminal,
+and Git / GitHub panel.
+
+## Projects and sessions
+
+Pass a file or folder as the single command-line argument to open it at startup.
+Without a path, Noria restores the last saved project and its tabs, expanded
+folders, split views, and open panels. Restored terminal panels start fresh
+shells. If another Noria instance is running, a new instance starts empty and
+does not replace the remembered session.
+
+Open files and folders from **File**, or use `Ctrl+O` and `Ctrl+Shift+O`.
+The Explorer supports keyboard navigation with the arrow keys, `Home`, `End`,
+`Page Up`, and `Page Down`; press `Enter` to open a file or folder. `F5`
+refreshes the Explorer and active file.
+
+Use `F6` to cycle focus between the Explorer, editor, and open panels. `F7` and
+`F8` switch tabs. Panels and tabs can also be selected with the mouse.
+
+## Explorer and panels
+
+In **Settings > General**, choose whether the Explorer and Git / GitHub appear
+on the left or right. Use the chevron above the Explorer's vertical scrollbar
+to collapse both panels into a narrow rail; click the rail's chevron to restore
+them. The collapse button is currently operated with the mouse.
+
+Drag a divider to resize adjacent panels. Scroll long views with the arrow or
+page keys, the mouse wheel, or the scrollbar. The Explorer shows Git status
+badges even when the Git / GitHub panel is hidden.
+
+## Integrated terminal
+
+Choose **Terminal > New Terminal** to open a shell in the project or active
+file's folder. Split Terminal opens another shell beside the selected one.
+Switch sessions from the terminal list; closing a session stops its processes.
+Hide the panel with **Show or Hide Terminal** or ``Ctrl+` ``; hiding it leaves
+the running shells active. `Ctrl+Shift+V` pastes into the focused shell, while
+`Ctrl+C` is passed to the shell.
+
+## Settings
+
+- **General** selects the interface language, workbench border color, and
+  Explorer side. Use `Up` / `Down` to choose a setting and `Left` / `Right` to
+  change it; press `Enter` or select **Apply** to save.
+- **Editing** controls visual wrapping, line numbers, indentation guides, and
+  automatic delimiter pairing. Use `Up` / `Down` to select an option and
+  `Left` / `Right` or `Space` to change it; select **Apply** to save.
+- **Keyboard Shortcuts** displays the main keyboard bindings. It can be
+  navigated with the arrow keys or page keys and scrolled with the mouse wheel
+  or scrollbar.
+
+## Keyboard shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `F10` | Open the menu bar. Use arrows to navigate and `Enter` to activate. |
+| `Esc` | Close a dialog or cancel the current selection. |
+| `F5` | Refresh the Explorer and active file. |
+| `F6` | Cycle focus between the Explorer, editor, and open panels. |
+| `F7` / `F8` | Switch to the previous / next tab. |
+| `Ctrl+`` | Toggle the integrated terminal panel. |
+| `Ctrl+Shift+V` | Paste into the focused integrated terminal. |
+
+The in-app **Settings > Keyboard Shortcuts** reference lists additional
+navigation and editing bindings.

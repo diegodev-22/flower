@@ -1,4 +1,7 @@
 //! Verifies LSP completion ranges with CRLF and UTF-16 surrogate pairs.
+//!
+//! Tests use decoded edits directly to check byte positions and ensure
+//! companion edits are replayed with the suggestion as one undo entry.
 
 use super::{position, suggestions};
 use crate::editor::text::TextBuffer;

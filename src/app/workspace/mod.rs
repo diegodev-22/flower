@@ -2,6 +2,8 @@
 //!
 //! A pending project is applied only after the existing discard workflow
 //! accepts the switch. Session restoration shares these startup paths.
+//! A relative path is interpreted against the open project when available,
+//! or the launch directory otherwise.
 
 mod session;
 
@@ -116,6 +118,7 @@ impl App {
             .filter(|current| current.root == path)
         {
             explorer.refresh()?;
+            self.set_explorer_collapsed(false);
             self.focus = Focus::Explorer;
             self.status = None;
         } else {
@@ -128,6 +131,7 @@ impl App {
     /// Remembers and displays an accepted workspace.
     pub(super) fn open_workspace(&mut self, explorer: Explorer) {
         self.explorer = Some(explorer);
+        self.set_explorer_collapsed(false);
         self.focus = Focus::Explorer;
         self.status = None;
         self.refresh_source_control(false);
