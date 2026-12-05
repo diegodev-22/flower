@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Preview new files and folders in the Explorer while typing their names,
+  automatically scrolling to the pending entry.
 - Right-click Explorer entries to rename them, move them to the trash, or
   create a file inside a folder.
 - Create files and folders from the Explorer toolbar, which appears on hover.

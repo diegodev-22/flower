@@ -13,8 +13,11 @@ use ratatui::{
 };
 
 use crate::{
-    app::{App, Entry, Focus, GitDecoration, OPEN_FOLDER_ICON, Overlay, file_name},
-    editor::text::{display_width_from, visible_graphemes},
+    app::{
+        App, Entry, EntryNameAction, Focus, GitDecoration, NewEntryKind, OPEN_FOLDER_ICON, Overlay,
+        file_name, reveal,
+    },
+    editor::text::{clip_line, display_width_from, visible_graphemes},
     settings::ExplorerSide,
 };
 
@@ -91,8 +94,45 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     explorer.left = explorer.left.min(left_limit);
     let area = screen.explorer_rows;
     let height = usize::from(area.height);
-    explorer.prepare_view(height);
-    let last = explorer.rows.len().saturating_sub(height.max(1));
+    let preview = match &app.overlay {
+        Overlay::EntryName {
+            action: EntryNameAction::Create { kind, folder },
+            input,
+            ..
+        } => {
+            let name = input.as_str();
+            let directory = matches!(kind, NewEntryKind::Folder);
+            explorer
+                .creation_row(folder, directory, name)
+                .map(|(index, depth)| {
+                    let (chevron, icon) = Entry::markers_for(directory, false);
+                    let mut text = format!("{}{chevron}{icon}", Entry::tree_prefix(depth));
+                    let column = display_width_from(&text, 0);
+                    let name = if name.is_empty() {
+                        language.text(kind.title())
+                    } else {
+                        name.into()
+                    };
+                    text.push_str(&name);
+                    (index, text, column)
+                })
+        }
+        _ => None,
+    };
+    let total = explorer.rows.len() + usize::from(preview.is_some());
+    // Leave room for the provisional name even when a deep folder's guides
+    // would otherwise fill the entire viewport.
+    let left = preview.as_ref().map_or(explorer.left, |(_, _, column)| {
+        explorer.left.max(column.saturating_sub(width / 2))
+    });
+    let last = total.saturating_sub(height.max(1));
+    if let Some((index, ..)) = preview.as_ref().filter(|_| height > 0) {
+        explorer.top = reveal(explorer.top, *index, height).min(last);
+        // Return to the actual selection if the provisional entry is cancelled.
+        explorer.reveal_selection = true;
+    } else {
+        explorer.prepare_view(height);
+    }
     if show_scrollbars && last > 0 && height >= 2 && vertical_space > 0 {
         screen.explorer_scroll = pane_scrollbar(
             frame,
@@ -111,7 +151,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
             left_limit,
         );
     }
-    if explorer.rows.is_empty() {
+    if total == 0 {
         label(
             frame,
             row(area, 0),
@@ -120,21 +160,30 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         );
         return;
     }
-    for (line, entry) in explorer
-        .rows
-        .iter()
-        .skip(explorer.top)
-        .take(height)
-        .enumerate()
-    {
-        let selected = focused && explorer.top + line == explorer.selected;
+    for (line, index) in (explorer.top..total).take(height).enumerate() {
         let row = row(area, line as u16);
+        let mut tree_index = index;
+        if let Some((preview_row, text, _)) = &preview {
+            if index == *preview_row {
+                let text = clip_line(text, left, width);
+                label(
+                    frame,
+                    row,
+                    &text,
+                    style(MUTED, BAR).add_modifier(Modifier::ITALIC),
+                );
+                continue;
+            }
+            tree_index -= usize::from(index > *preview_row);
+        }
+        let entry = &explorer.rows[tree_index];
+        let selected = focused && tree_index == explorer.selected;
         let decoration = app.git.decoration(&entry.path);
         draw_explorer_entry(
             frame,
             row,
             entry,
-            explorer.left,
+            left,
             selected,
             decoration,
             folder_icon_color,
@@ -237,7 +286,7 @@ fn draw_explorer_entry(
     let tree_style = base.fg(if selected { MUTED } else { TREE_GUIDE });
     let marker_style = base.fg(MUTED);
     let icon_style = base.fg(folder_icon_color);
-    let prefix = entry.tree_prefix();
+    let prefix = Entry::tree_prefix(entry.depth);
     let (chevron, icon) = entry.markers();
     let name = file_name(&entry.path);
     let mut column = 0_usize;

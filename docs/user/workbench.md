@@ -24,8 +24,9 @@ Use `F6` to cycle focus between the Explorer, editor, and open panels. `F7` and
 In **Settings > General**, choose whether the Explorer and Git / GitHub appear
 on the left or right. Hover over the Explorer to reveal its toolbar. Use the
 file and folder buttons to create an entry in the selected folder, next to the
-selected file, or at the project root when no item has been selected. A new
-file opens in the editor.
+selected file, or at the project root when no item has been selected. While
+you type a name, the tree opens the destination and scrolls to the provisional
+row. A new file opens in the editor after you confirm.
 
 Right-click a file or folder to rename it or move it to the trash. Right-click
 a folder and choose **New File** to create a file directly inside it. Renaming

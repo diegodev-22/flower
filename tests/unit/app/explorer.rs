@@ -3,7 +3,12 @@
 use std::{fs, io};
 
 use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEventKind};
-use ratatui::{Terminal, backend::TestBackend, layout::Position};
+use ratatui::{
+    Terminal,
+    backend::TestBackend,
+    layout::{Position, Rect},
+    style::Modifier,
+};
 
 use super::{App, Overlay, Screen, Settings, click, key, mouse, render, screen_contains};
 
@@ -88,6 +93,77 @@ fn right_click_creates_in_the_clicked_folder_and_renames_open_files_and_folders(
     assert!(moved.is_file());
     assert!(app.active_tab().unwrap().document.is_dirty());
     Ok(())
+}
+
+#[test]
+fn creation_previews_expand_the_destination_and_follow_the_sorted_row() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("project");
+    let directory = root.join("docs");
+    fs::create_dir_all(directory.join("earlier"))?;
+    for index in 0..35 {
+        fs::write(directory.join(format!("file-{index:02}.md")), "")?;
+    }
+    let settings = Settings::at(temp.path().join("config"), temp.path().join("state"));
+    let mut app = App::start(root.clone(), settings, Some(&root));
+    let mut terminal = Terminal::new(TestBackend::new(108, 18)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    open_menu(&mut app, &screen, "docs");
+    let menu = render(&mut terminal, &mut app);
+    click(&mut app, &menu, menu.explorer_actions[0].1);
+    let prompt = render(&mut terminal, &mut app);
+    assert!(tree_row(&terminal, prompt.explorer_rows, "│ New File").is_some());
+    app.handle(Event::Paste("zz-draft.md".into()), &prompt);
+    let prompt = render(&mut terminal, &mut app);
+    let pending = tree_row(&terminal, prompt.explorer_rows, "│ zz-draft.md").unwrap();
+    let previous = tree_row(&terminal, prompt.explorer_rows, "│ file-34.md").unwrap();
+    assert_eq!(pending.y, previous.y + 1);
+    assert!(
+        terminal.backend().buffer()[pending]
+            .modifier
+            .contains(Modifier::ITALIC)
+    );
+    assert!(app.explorer.as_ref().unwrap().top > 0);
+    assert!(!directory.join("zz-draft.md").exists());
+
+    key(&mut app, &prompt, KeyCode::Char('a'), KeyModifiers::CONTROL);
+    app.handle(Event::Paste("aa-draft.md".into()), &prompt);
+    let prompt = render(&mut terminal, &mut app);
+    let pending = tree_row(&terminal, prompt.explorer_rows, "│ aa-draft.md").unwrap();
+    assert_eq!(pending.y, prompt.explorer_rows.y);
+    assert!(tree_row(&terminal, prompt.explorer_rows, "zz-draft.md").is_none());
+    key(&mut app, &prompt, KeyCode::Esc, KeyModifiers::NONE);
+    let screen = render(&mut terminal, &mut app);
+    assert!(tree_row(&terminal, screen.explorer_rows, "aa-draft.md").is_none());
+    assert!(tree_row(&terminal, screen.explorer_rows, "docs").is_some());
+    assert!(!directory.join("aa-draft.md").exists());
+
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Moved,
+        screen.explorer_rows.as_position(),
+    );
+    let screen = render(&mut terminal, &mut app);
+    click(&mut app, &screen, screen.explorer_new_folder);
+    let prompt = render(&mut terminal, &mut app);
+    app.handle(Event::Paste("later-folder".into()), &prompt);
+    let prompt = render(&mut terminal, &mut app);
+    assert!(tree_row(&terminal, prompt.explorer_rows, "│ > 🗀 later-folder").is_some());
+    assert!(!directory.join("later-folder").exists());
+    key(&mut app, &prompt, KeyCode::Enter, KeyModifiers::NONE);
+    assert!(directory.join("later-folder").is_dir());
+    Ok(())
+}
+
+fn tree_row(terminal: &Terminal<TestBackend>, area: Rect, text: &str) -> Option<Position> {
+    let buffer = terminal.backend().buffer();
+    (area.top()..area.bottom()).find_map(|y| {
+        let row: String = (area.left()..area.right())
+            .map(|x| buffer[(x, y)].symbol())
+            .collect();
+        row.contains(text).then(|| Position::new(area.x, y))
+    })
 }
 
 fn open_menu(app: &mut App, screen: &Screen, name: &str) -> Position {

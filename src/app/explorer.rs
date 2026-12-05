@@ -11,6 +11,7 @@ use ratatui::layout::Position;
 
 use std::{
     collections::HashSet,
+    ffi::OsStr,
     fs, io,
     path::{Component, Path, PathBuf},
 };
@@ -97,10 +98,10 @@ pub(crate) struct Entry {
 
 impl Entry {
     /// Returns one compact vertical guide for each parent folder.
-    pub(crate) fn tree_prefix(&self) -> String {
-        let mut prefix = String::with_capacity(1 + self.depth * "│ ".len());
+    pub(crate) fn tree_prefix(depth: usize) -> String {
+        let mut prefix = String::with_capacity(1 + depth * "│ ".len());
         prefix.push(' ');
-        for _ in 0..self.depth {
+        for _ in 0..depth {
             prefix.push_str("│ ");
         }
         prefix
@@ -109,7 +110,12 @@ impl Entry {
     /// Returns the expansion marker and folder icon, each padded on the right.
     /// Files have no markers, so their names start immediately after the guides.
     pub(crate) fn markers(&self) -> (&'static str, &'static str) {
-        match (self.directory, self.expanded) {
+        Self::markers_for(self.directory, self.expanded)
+    }
+
+    /// Provides the same markers for a provisional row that has no disk entry yet.
+    pub(crate) fn markers_for(directory: bool, expanded: bool) -> (&'static str, &'static str) {
+        match (directory, expanded) {
             (true, true) => ("v ", OPEN_FOLDER_ICON),
             (true, false) => ("> ", CLOSED_FOLDER_ICON),
             (false, _) => ("", ""),
@@ -248,6 +254,44 @@ impl Explorer {
         &self.root
     }
 
+    /// Finds the insertion point for a provisional child in the flattened tree.
+    ///
+    /// Skip descendants when comparing siblings, so the preview appears in the
+    /// same folder-first, name-sorted position it will occupy after creation.
+    pub(crate) fn creation_row(
+        &self,
+        folder: &Path,
+        directory: bool,
+        name: &str,
+    ) -> Option<(usize, usize)> {
+        let (start, depth) = if folder == self.root {
+            (0, 0)
+        } else {
+            let index = self
+                .rows
+                .iter()
+                .position(|entry| entry.path == folder && entry.expanded)?;
+            (index + 1, self.rows[index].depth + 1)
+        };
+        let new_key = (!directory, name.to_lowercase(), OsStr::new(name));
+        let mut index = start;
+        while let Some(entry) = self.rows.get(index).filter(|entry| entry.depth >= depth) {
+            if entry.depth == depth {
+                let name = entry.path.file_name().unwrap_or_default();
+                let key = (
+                    !entry.directory,
+                    name.to_string_lossy().to_lowercase(),
+                    name,
+                );
+                if key >= new_key {
+                    break;
+                }
+            }
+            index += 1;
+        }
+        Some((index, depth))
+    }
+
     /// Creates exactly one child without replacing an existing file or directory.
     fn create_entry(&self, kind: NewEntryKind, parent: &Path, name: &str) -> io::Result<PathBuf> {
         let parent = parent.canonicalize()?;
@@ -361,13 +405,10 @@ impl App {
         };
         let target = target.clone();
         self.overlay = match action {
-            ExplorerAction::NewFile if target.directory => entry_name_prompt(
-                EntryNameAction::Create {
-                    kind: NewEntryKind::File,
-                    folder: target.path,
-                },
-                String::new(),
-            ),
+            ExplorerAction::NewFile if target.directory => {
+                self.begin_create_entry(NewEntryKind::File, target.path);
+                return;
+            }
             ExplorerAction::NewFile => return,
             ExplorerAction::Rename => {
                 let name = file_name(&target.path).into_owned();
@@ -391,14 +432,22 @@ impl App {
         let Some(explorer) = &self.explorer else {
             return;
         };
+        self.begin_create_entry(kind, explorer.creation_parent().to_path_buf());
+    }
+
+    /// Expands the fixed destination so naming can show a provisional child.
+    fn begin_create_entry(&mut self, kind: NewEntryKind, folder: PathBuf) {
+        let Some(explorer) = &mut self.explorer else {
+            return;
+        };
+        explorer.left = 0;
+        let expand = folder != explorer.root && explorer.expanded.insert(folder.clone());
+        let result = if expand { explorer.refresh() } else { Ok(()) };
         self.focus = Focus::Explorer;
-        self.overlay = entry_name_prompt(
-            EntryNameAction::Create {
-                kind,
-                folder: explorer.creation_parent().to_path_buf(),
-            },
-            String::new(),
-        );
+        self.overlay = entry_name_prompt(EntryNameAction::Create { kind, folder }, String::new());
+        if let Err(error) = result {
+            self.entry_name_error("explorer-create-error", error);
+        }
     }
 
     /// Validates the name once for both creation and rename.

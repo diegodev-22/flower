@@ -89,7 +89,16 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, border: Color, screen: 
                     "explorer-rename",
                 ),
             };
-            let inner = dialog(frame, (72, 7), &language.text(title), border);
+            // Center the creation form over the editor so the pending tree row stays visible.
+            let bounds = if matches!(action, EntryNameAction::Create { .. })
+                && screen.editor.width >= 17
+                && screen.editor.height >= 7
+            {
+                screen.editor
+            } else {
+                frame.area()
+            };
+            let inner = dialog_in(frame, bounds, (72, 7), &language.text(title), border);
             label(
                 frame,
                 row(inner, 0),
@@ -234,7 +243,16 @@ pub(super) fn field(
 
 /// Centers a dialog of the requested cell size and returns its inner area.
 pub(super) fn dialog(frame: &mut Frame<'_>, size: (u16, u16), title: &str, border: Color) -> Rect {
-    let bounds = frame.area();
+    dialog_in(frame, frame.area(), size, title, border)
+}
+
+fn dialog_in(
+    frame: &mut Frame<'_>,
+    bounds: Rect,
+    size: (u16, u16),
+    title: &str,
+    border: Color,
+) -> Rect {
     let width = bounds.width.min(size.0);
     let height = bounds.height.min(size.1);
     let area = Rect::new(
