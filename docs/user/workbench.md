@@ -60,6 +60,10 @@ the running shells active. `Ctrl+Shift+V` pastes into the focused shell, while
   navigated with the arrow keys or page keys and scrolled with the mouse wheel
   or scrollbar.
 
+General and Editing preferences are shared across Noria instances. Applying a
+change updates open terminal tabs and windows, and new instances use the saved
+settings. Unconfirmed choices stay in the dialog where they were made.
+
 ## Keyboard shortcuts
 
 | Shortcut | Action |

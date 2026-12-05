@@ -3,13 +3,15 @@
 //! Path and staging cases verify that an operation affects the intended
 //! index entry and that parsing preserves each path's boundaries.
 
+use std::{collections::HashMap, fmt::Write as _, io::Write as _};
+
 use tempfile::tempdir;
 
 use super::*;
 
 fn inspect(directory: &Path) -> Result<Option<Repository>, String> {
     read_status(directory)?
-        .map(|(root, files)| read_repository(root, files))
+        .map(|(root, files)| read_repository(root, files, None))
         .transpose()
 }
 
@@ -33,7 +35,7 @@ fn stages_literal_paths_and_commits_only_the_index() -> Result<(), Box<dyn std::
 
     let repo = inspect(root)?.expect("repository exists");
     assert_eq!(repo.branch.as_deref(), Some("main"));
-    assert!(repo.history.is_empty());
+    assert!(repo.history.rows.is_empty());
     assert!(!repo.upstream);
     execute(root, Operation::Stage("a[1] file.txt".into()))?;
     assert!(
@@ -74,7 +76,7 @@ fn stages_literal_paths_and_commits_only_the_index() -> Result<(), Box<dyn std::
     let repo = inspect(root)?.expect("repository exists");
     assert_eq!(repo.files.len(), 1);
     assert_eq!(repo.files[0].path, "a1 file.txt");
-    let commit = repo.history[0].commit.as_ref().expect("first commit");
+    let commit = repo.history.rows[0].commit.as_ref().expect("first commit");
     assert_eq!(commit.summary, "First commit");
     assert_eq!(commit.author, "Noria Test");
     assert!(!commit.merge);
@@ -104,4 +106,125 @@ fn reads_staged_and_unmerged_status_without_splitting_paths() {
     assert_eq!(files[1].path, "src/b\nfile.rs");
     assert!(files[0].staged());
     assert!(files[1..].iter().all(|file| !file.staged()));
+}
+
+#[test]
+fn loads_all_reachable_commits_and_reuses_unchanged_history()
+-> Result<(), Box<dyn std::error::Error>> {
+    let directory = tempdir()?;
+    let root = directory.path();
+    git_text(root, ["init", "--initial-branch=main"])?;
+    let mut input = String::new();
+    for index in 1..=55 {
+        let subject = format!("History {index:02}");
+        write!(
+            input,
+            "commit refs/heads/main\nmark :{index}\n\
+             committer Noria Test <test@example.invalid> 1700000000 +0230\n\
+             data {}\n{subject}\n\n",
+            subject.len()
+        )?;
+    }
+    for (reference, subject) in [
+        ("refs/remotes/origin/review", "Fetched branch"),
+        ("refs/heads/archive", "Tagged commit"),
+        ("refs/heads/checkout", "Detached commit"),
+    ] {
+        write!(
+            input,
+            "commit {reference}\n\
+             committer Noria Test <test@example.invalid> 1700000000 +0230\n\
+             data {}\n{subject}\nfrom :1\n\n",
+            subject.len()
+        )?;
+    }
+    let mut process = git_command(root)
+        .args(["fast-import", "--quiet"])
+        .stdin(Stdio::piped())
+        .spawn()?;
+    process
+        .stdin
+        .take()
+        .expect("piped stdin")
+        .write_all(input.as_bytes())?;
+    assert!(process.wait()?.success());
+    git_text(
+        root,
+        [
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/review",
+        ],
+    )?;
+    git_text(root, ["tag", "release", "archive"])?;
+    git_text(root, ["switch", "--detach", "checkout"])?;
+    git_text(root, ["branch", "-D", "archive", "checkout"])?;
+
+    let repo = inspect(root)?.expect("repository exists");
+    let commits: HashMap<_, _> = repo
+        .history
+        .rows
+        .iter()
+        .filter_map(|row| {
+            row.commit
+                .as_ref()
+                .map(|commit| (commit.summary.as_str(), commit))
+        })
+        .collect();
+    assert_eq!(commits.len(), 58);
+    assert!(commits.contains_key("History 01"));
+    assert_eq!(
+        commits["Fetched branch"].author_date,
+        "2023-11-15 00:43:20 +0230"
+    );
+    assert!(commits.contains_key("Tagged commit"));
+    assert!(commits.contains_key("Detached commit"));
+
+    let unchanged = read_repository(root.to_path_buf(), Vec::new(), Some(&repo.history))?;
+    assert!(Arc::ptr_eq(&repo.history, &unchanged.history));
+    git_text(root, ["branch", "retained", "HEAD"])?;
+    let changed = read_repository(root.to_path_buf(), Vec::new(), Some(&repo.history))?;
+    assert!(!Arc::ptr_eq(&repo.history, &changed.history));
+    assert!(changed.branches.iter().any(|branch| branch == "retained"));
+    Ok(())
+}
+
+#[test]
+fn reads_full_commit_messages_and_first_parent_statistics() -> Result<(), Box<dyn std::error::Error>>
+{
+    let directory = tempdir()?;
+    let root = directory.path();
+    git_text(root, ["init", "--initial-branch=main"])?;
+    git_text(root, ["config", "user.name", "Noria Test"])?;
+    git_text(root, ["config", "user.email", "test@example.invalid"])?;
+    git_text(root, ["config", "commit.gpgsign", "false"])?;
+    std::fs::write(root.join("before.txt"), "first\nsecond\n")?;
+    git_text(root, ["add", "--all"])?;
+    git_text(root, ["commit", "-m", "Root"])?;
+    let stats = read_commit_details(root, "HEAD")?;
+    assert_eq!((stats.files, stats.insertions, stats.deletions), (1, 2, 0));
+
+    git_text(root, ["switch", "-c", "feature"])?;
+    git_text(root, ["mv", "before.txt", "after.txt"])?;
+    std::fs::write(root.join("binary"), [0, 1, 2])?;
+    git_text(root, ["add", "--all"])?;
+    git_text(
+        root,
+        ["commit", "-m", "Rename", "-m", "First line\nSecond line"],
+    )?;
+    let stats = read_commit_details(root, "HEAD")?;
+    assert_eq!(stats.message, "Rename\n\nFirst line\nSecond line");
+    assert_eq!((stats.files, stats.insertions, stats.deletions), (2, 0, 0));
+
+    git_text(root, ["switch", "main"])?;
+    std::fs::write(root.join("main-only.txt"), "main\n")?;
+    git_text(root, ["add", "--all"])?;
+    git_text(root, ["commit", "-m", "Main-only change"])?;
+    git_text(root, ["merge", "--no-ff", "-m", "Merge feature", "feature"])?;
+    let stats = read_commit_details(root, "HEAD")?;
+    assert_eq!((stats.files, stats.insertions, stats.deletions), (2, 0, 0));
+    git_text(root, ["commit", "--allow-empty", "-m", "Empty"])?;
+    let stats = read_commit_details(root, "HEAD")?;
+    assert_eq!((stats.files, stats.insertions, stats.deletions), (0, 0, 0));
+    Ok(())
 }

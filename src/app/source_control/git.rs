@@ -6,6 +6,7 @@
 //! The application chooses when to run operations and how to display their
 //! results; this module translates between commands and repository data.
 
+mod history;
 mod line_baseline;
 mod revisions;
 
@@ -14,10 +15,14 @@ use std::{
     fmt, io,
     path::{Path, PathBuf},
     process::{Command, Stdio},
+    sync::Arc,
 };
 
+pub(super) use history::History;
+pub(crate) use history::{HISTORY_GRAPH_COLUMNS, HistoryRow};
 pub(in crate::app) use line_baseline::{LineBaseline, read_line_baseline};
 pub(crate) use revisions::{CommitComparison, CommitFile, DiffLine};
+pub(super) use revisions::{CommitDetails, read_commit_details};
 use revisions::{compare, read_commit_files};
 
 #[derive(Default)]
@@ -26,7 +31,7 @@ pub(crate) struct Repository {
     pub(crate) branch: Option<String>,
     pub(crate) upstream: bool,
     pub(crate) files: Vec<Change>,
-    pub(crate) history: Vec<HistoryRow>,
+    pub(crate) history: Arc<History>,
     pub(super) branches: Vec<String>,
     pub(super) remotes: Vec<String>,
 }
@@ -52,23 +57,6 @@ impl Change {
                 ('A', 'A') | ('D', 'D') | (_, 'U')
             )
     }
-}
-
-pub(crate) struct Commit {
-    pub(crate) hash: String,
-    pub(crate) summary: String,
-    pub(crate) author: String,
-    pub(crate) merge: bool,
-}
-
-/// A commit or a standalone connector in Git's topological graph.
-pub(crate) struct HistoryRow {
-    pub(crate) graph: String,
-    pub(crate) commit: Option<Commit>,
-    /// The graph column where the side lane bends back into this commit.
-    pub(crate) join: Option<usize>,
-    /// The graph column where a side lane bends away from this commit.
-    pub(crate) fork: Option<usize>,
 }
 
 pub(super) enum Operation {
@@ -173,104 +161,27 @@ pub(super) fn read_status(directory: &Path) -> Result<Option<(PathBuf, Vec<Chang
 }
 
 /// Loads the Git panel details using the same file status as the explorer.
-pub(super) fn read_repository(root: PathBuf, files: Vec<Change>) -> Result<Repository, String> {
+pub(super) fn read_repository(
+    root: PathBuf,
+    files: Vec<Change>,
+    previous: Option<&Arc<History>>,
+) -> Result<Repository, String> {
     let branch = current_branch(&root).ok();
     let upstream = git_text(&root, ["rev-parse", "--verify", "--quiet", "@{upstream}"]).is_ok();
-    let branches: Vec<_> = git_text(
-        &root,
-        ["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"],
-    )?
-    .lines()
-    .map(str::to_owned)
-    .collect();
+    let history = History::read(&root, previous)?;
     let remotes = git_text(&root, ["remote"])?
         .lines()
         .map(str::to_owned)
         .collect();
-    let has_head = git_text(&root, ["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok();
-    let history = if has_head || !branches.is_empty() {
-        read_history(&root, has_head)?
-    } else {
-        Vec::new()
-    };
     Ok(Repository {
         root,
         branch,
         upstream,
         files,
+        branches: history.local_branches().map(str::to_owned).collect(),
         history,
-        branches,
         remotes,
     })
-}
-
-/// Reads Git's topological order and folds simple turns into their commit rows.
-fn read_history(root: &Path, has_head: bool) -> Result<Vec<HistoryRow>, String> {
-    let args = [
-        "log",
-        "--graph",
-        "--no-color",
-        "--no-decorate",
-        "--no-show-signature",
-        "--format=tformat:%x09%H%x00%P%x00%an%x00%s",
-        "-50",
-        "--branches",
-    ]
-    .into_iter()
-    .chain(has_head.then_some("HEAD"))
-    .chain(["--"]);
-    let log = run_git(root, args)?;
-    let log = String::from_utf8_lossy(&log);
-    let mut rows = log
-        .lines()
-        .map(|line| {
-            let (graph, fields) = line.split_once('\t').unwrap_or((line, ""));
-            let commit = (|| {
-                let mut fields = fields.splitn(4, '\0');
-                Some(Commit {
-                    hash: fields.next()?.to_owned(),
-                    merge: fields.next()?.contains(' '),
-                    author: fields.next()?.to_owned(),
-                    summary: fields.next()?.to_owned(),
-                })
-            })();
-            HistoryRow {
-                graph: graph.trim_end().to_owned(),
-                commit,
-                join: None,
-                fork: None,
-            }
-        })
-        .peekable();
-    let mut history = Vec::<HistoryRow>::new();
-    while let Some(row) = rows.next() {
-        let graph = row.graph.as_bytes();
-        // A single trailing turn can share a commit row when its left end is
-        // the commit node. Keep separate rows for crossings or lane shifts.
-        if let [vertical @ .., b'|', turn @ (b'/' | b'\\')] = graph
-            && vertical.iter().all(|line| matches!(line, b' ' | b'|'))
-        {
-            let node = vertical.len();
-            let target = if *turn == b'/' {
-                rows.peek_mut()
-            } else {
-                history.last_mut()
-            };
-            if let Some(target) = target
-                && target.graph.as_bytes().get(node) == Some(&b'*')
-                && target.graph.len() == node + 1
-            {
-                if *turn == b'/' {
-                    target.join = Some(node + 2);
-                } else {
-                    target.fork = Some(node + 2);
-                }
-                continue;
-            }
-        }
-        history.push(row);
-    }
-    Ok(history)
 }
 
 pub(super) fn execute(

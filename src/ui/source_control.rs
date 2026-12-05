@@ -6,25 +6,27 @@
 
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Margin, Rect},
+    layout::{Constraint, Layout, Margin, Position, Rect},
     style::{Color, Modifier},
-    text::Line,
+    text::{Line, Span},
     widgets::{Paragraph, Wrap},
 };
 
 use crate::{
     app::{
-        App, Focus, GITHUB_CLI_INSTALL, GitAction, GitDialog, GithubSetupAction, HistoryRow,
-        Overlay, Repository, github_login_command,
+        App, Focus, GITHUB_CLI_INSTALL, GitAction, GitDialog, GithubSetupAction,
+        HISTORY_GRAPH_COLUMNS, HistoryRow, Overlay, Repository, SourceControl,
+        github_login_command,
     },
     editor::text::{clip_line, display_width},
     i18n::{Language, Message},
+    settings::ExplorerSide,
 };
 
 use super::{
     ACCENT, Axis, BAR, INK, MUTED, PANE, Screen, TERMINAL_STYLE, TEXT, WARNING, buttons,
-    buttons_in_row, dialog, dialogs::field, label, pane, pane_scrollbar, popup_content, row, style,
-    workbench_border,
+    buttons_in_row, dialog, dialogs::field, label, pane, pane_scrollbar, popup, popup_content, row,
+    style, text::wrap_line, workbench_border,
 };
 
 pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
@@ -124,14 +126,169 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         let track = Rect::new(screen.git_list.right(), screen.git_list.y, 1, height);
         screen.git_scroll = pane_scrollbar(frame, track, Axis::Vertical, git.top, last);
     }
-    draw_entries(
-        frame,
-        repo,
-        language,
-        git.top,
-        |hash| git.commit_files(hash),
-        screen,
+    draw_entries(frame, repo, language, git, screen);
+}
+
+/// Shows commit metadata beside the pointer without changing the row's click target.
+pub(super) fn draw_commit_tooltip(
+    frame: &mut Frame<'_>,
+    app: &App,
+    screen: &mut Screen,
+    border: Color,
+) {
+    let Some((index, point)) = app.hovered_git_commit(screen) else {
+        return;
+    };
+    let Some(commit) = app
+        .git
+        .repo
+        .as_ref()
+        .and_then(|repo| repo.history.rows.get(index))
+        .and_then(|row| row.commit.as_ref())
+    else {
+        return;
+    };
+    if !app.git.hover.is_visible(&commit.hash) {
+        return;
+    }
+    let bounds = frame.area();
+    if bounds.height < 3 {
+        return;
+    }
+    let language = app.language();
+    let short_hash = commit.hash.get(..12).unwrap_or(&commit.hash);
+    let title = format!("{} · {short_hash}", language.text("git-commit-details"));
+    let details = app.git.hover.details(&commit.hash);
+    let message = details
+        .flatten()
+        .map_or(commit.summary.as_str(), |details| &details.message);
+    let muted = style(MUTED, PANE);
+    let text = |value: &str| clip_line(value, 0, display_width(value));
+    let metadata = format!("{} · {}", commit.author, commit.author_date);
+    let header = Line::from(Span::styled(text(&metadata), muted));
+    let body: Vec<_> = message
+        .lines()
+        .map(|line| Line::from(Span::styled(text(line), style(TEXT, PANE))))
+        .collect();
+    let footer = match details {
+        Some(Some(details)) => {
+            let count = |id, count: u64| Message::new(id).with("count", count).render(language);
+            Line::from(vec![
+                Span::styled(
+                    count("git-commit-files-changed", details.files as u64),
+                    muted,
+                ),
+                Span::styled(", ", muted),
+                Span::styled(
+                    count("git-commit-insertions", details.insertions),
+                    style(Color::Green, PANE),
+                ),
+                Span::styled(", ", muted),
+                Span::styled(
+                    count("git-commit-deletions", details.deletions),
+                    style(Color::Red, PANE),
+                ),
+            ])
+        }
+        Some(None) => Line::from(Span::styled(
+            language.text("git-commit-stats-unavailable"),
+            muted,
+        )),
+        None => Line::from(Span::styled(
+            language.text("git-commit-stats-loading"),
+            muted,
+        )),
+    };
+    let content_width = body.iter().map(Line::width).fold(
+        header
+            .width()
+            .max(footer.width())
+            .max(display_width(&title)),
+        usize::max,
     );
+    let width = (content_width + 6).min(82) as u16;
+    let Some((x, width)) =
+        commit_tooltip_columns(bounds, point, width, app.settings.preferences.explorer_side)
+    else {
+        return;
+    };
+    let mut area = Rect::new(x, bounds.y, width, bounds.height);
+    let content = popup_content(area.inner(Margin::new(1, 1)));
+    let columns = usize::from(content.width);
+    let mut rows = Vec::new();
+    wrap_line(&header, columns, &mut rows);
+    let header_rows = rows.len();
+    for line in &body {
+        wrap_line(line, columns, &mut rows);
+    }
+    let footer_start = rows.len();
+    rows.push(Line::default());
+    wrap_line(&footer, columns, &mut rows);
+    let visible = rows.len().min(usize::from(content.height));
+    area.height = visible as u16 + 2;
+    area.y = point
+        .y
+        .saturating_sub(1)
+        .clamp(bounds.top(), bounds.bottom() - area.height);
+    let last = rows.len() - visible;
+    screen.git_tooltip_last = last;
+    let title = if last > 0 {
+        format!("↕ {title}")
+    } else {
+        title
+    };
+    let inner = popup_content(popup(frame, area, &title, border));
+    let top = app.git.hover.top(&commit.hash).min(last);
+    // Keep author and statistics in view whenever there's room for both and
+    // at least one message row. On tiny terminals, scroll the entire tooltip.
+    let fixed_rows = header_rows + rows.len() - footer_start;
+    let scroll = if fixed_rows < visible {
+        header_rows..footer_start
+    } else {
+        0..rows.len()
+    };
+    let displayed = rows[..scroll.start]
+        .iter()
+        .chain(&rows[scroll.start + top..scroll.end - (last - top)])
+        .chain(&rows[scroll.end..]);
+    for (offset, line) in displayed.enumerate() {
+        frame
+            .buffer_mut()
+            .set_line(inner.x, inner.y + offset as u16, line, inner.width);
+    }
+}
+
+/// Opens toward the editor when possible, flipping or clipping within the terminal.
+fn commit_tooltip_columns(
+    bounds: Rect,
+    point: Position,
+    desired_width: u16,
+    sidebar: ExplorerSide,
+) -> Option<(u16, u16)> {
+    if !bounds.contains(point) {
+        return None;
+    }
+    let left = point.x - bounds.left();
+    let right = bounds.right() - point.x - 1;
+    let prefer_right = sidebar == ExplorerSide::Left;
+    let (preferred, opposite) = if prefer_right {
+        (right, left)
+    } else {
+        (left, right)
+    };
+    let use_preferred = preferred >= desired_width || preferred >= opposite;
+    let show_right = if use_preferred {
+        prefer_right
+    } else {
+        !prefer_right
+    };
+    let (x, width) = if show_right {
+        (point.x + 1, desired_width.min(right))
+    } else {
+        let width = desired_width.min(left);
+        (point.x - width, width)
+    };
+    (width >= 4).then_some((x, width))
 }
 
 fn draw_controls(frame: &mut Frame<'_>, area: Rect, expanded: bool, screen: &mut Screen) {
@@ -191,48 +348,38 @@ fn draw_branch(
         .push((GitAction::SwitchBranch, branch_area));
 }
 
-fn draw_entries<'a>(
+fn draw_entries(
     frame: &mut Frame<'_>,
     repo: &Repository,
     language: Language,
-    top: usize,
-    commit_files: impl Fn(&str) -> Option<&'a [crate::app::CommitFile]>,
+    git: &SourceControl,
     screen: &mut Screen,
 ) {
     let list = screen.git_list;
     let history = repo.history_row();
-    let graph_limit = (list.width / 4).clamp(1, 5);
+    let graph_limit = (list.width / 4).clamp(1, HISTORY_GRAPH_COLUMNS);
     // The gutter ends on a lane column, leaving room for complete corners.
     let graph_limit = graph_limit - (graph_limit + 1) % 2;
-    let graph_width = repo
-        .history
-        .iter()
-        .map(|row| {
-            let base = row.graph.len() + usize::from(row.graph.ends_with(['/', '\\']));
-            row.join
-                .into_iter()
-                .chain(row.fork)
-                .fold(base, |width, column| width.max(column + 1))
-        })
-        .max()
-        .unwrap_or_default()
-        .min(usize::from(graph_limit)) as u16;
-    let history_lane_colors = history_lane_colors(&repo.history);
+    let graph_width = repo.history.graph_width.min(graph_limit);
+    let top = git.top;
+    let (start, skip) = git.history_start(top.saturating_sub(history + 1));
     let mut history_rows = repo
         .history
+        .rows
         .iter()
         .enumerate()
+        .skip(start)
         .flat_map(|(index, row)| {
             let children = row
                 .commit
                 .as_ref()
-                .and_then(|commit| commit_files(&commit.hash));
+                .and_then(|commit| git.commit_files(&commit.hash));
             std::iter::once((index, None)).chain(
                 (0..children.map_or(0, |files| files.len().max(1)))
                     .map(move |file| (index, Some(file))),
             )
         })
-        .skip(top.saturating_sub(history + 1));
+        .skip(skip);
     for line in 0..list.height {
         let index = top + usize::from(line);
         let area = row(list, line);
@@ -291,13 +438,13 @@ fn draw_entries<'a>(
             ]);
         } else {
             if let Some((history_index, child)) = history_rows.next() {
-                let row = &repo.history[history_index];
+                let row = &repo.history.rows[history_index];
                 let text_area = area.inner(Margin::new(1, 0));
                 if let Some(file_index) = child {
                     let Some(files) = row
                         .commit
                         .as_ref()
-                        .and_then(|commit| commit_files(&commit.hash))
+                        .and_then(|commit| git.commit_files(&commit.hash))
                     else {
                         continue;
                     };
@@ -316,10 +463,7 @@ fn draw_entries<'a>(
                     }
                     continue;
                 }
-                let lane_colors = history_lane_colors
-                    .get(history_index)
-                    .map_or(&[][..], Vec::as_slice);
-                let title_area = draw_graph(frame, text_area, row, graph_width, lane_colors);
+                let title_area = draw_graph(frame, text_area, row, graph_width);
                 if let Some(commit) = &row.commit {
                     draw_commit_summary(frame, title_area, &commit.summary, &commit.author);
                     screen
@@ -358,65 +502,8 @@ fn draw_commit_file(frame: &mut Frame<'_>, area: Rect, file: &crate::app::Commit
     label(frame, target, &name, TERMINAL_STYLE);
 }
 
-/// Gives each fork a new color and carries it along its lane until the join.
-fn history_lane_colors(history: &[HistoryRow]) -> Vec<Vec<usize>> {
-    let mut active_lanes = vec![0];
-    let mut next_color = 1;
-    let mut rows = Vec::with_capacity(history.len());
-
-    for row in history {
-        let graph = row.graph.as_bytes();
-        let max_lane = graph
-            .iter()
-            .enumerate()
-            .map(|(column, &line)| graph_lane(column, line))
-            .chain(row.join.map(|column| column / 2))
-            .chain(row.fork.map(|column| column / 2))
-            .max()
-            .unwrap_or_default();
-        let mut colors = (0..=max_lane)
-            .map(|lane| active_lanes.get(lane).copied().unwrap_or_default())
-            .collect::<Vec<_>>();
-
-        let fork = row.fork.map(|column| {
-            let color = next_color;
-            next_color += 1;
-            (column / 2, color)
-        });
-        if let Some((lane, color)) = fork
-            && row.join.is_none_or(|column| column / 2 != lane)
-        {
-            colors.resize(colors.len().max(lane + 1), 0);
-            colors[lane] = color;
-        }
-        rows.push(colors);
-
-        let join_lane = row.join.map(|column| column / 2);
-        if let Some(lane) = join_lane
-            && lane > 0
-            && lane < active_lanes.len()
-        {
-            active_lanes.remove(lane);
-        }
-        if let Some((mut lane, color)) = fork {
-            if join_lane.is_some_and(|joined| joined < lane) {
-                lane -= 1;
-            }
-            active_lanes.resize(active_lanes.len().max(lane), 0);
-            active_lanes.insert(lane, color);
-        }
-    }
-    rows
-}
-
 /// Renders Git's ASCII graph in a bounded gutter and returns the space for text.
-fn draw_graph(
-    frame: &mut Frame<'_>,
-    area: Rect,
-    row: &HistoryRow,
-    width: u16,
-    lane_colors: &[usize],
-) -> Rect {
+fn draw_graph(frame: &mut Frame<'_>, area: Rect, row: &HistoryRow, width: u16) -> Rect {
     let width = width.min(area.width.saturating_sub(2));
     let visible = usize::from(width);
     let graph = row.graph.as_bytes();
@@ -446,9 +533,7 @@ fn draw_graph(
         };
         frame.buffer_mut()[(area.x + column as u16, area.y)]
             .set_symbol(symbol)
-            .set_style(
-                TERMINAL_STYLE.fg(branch_color(lane_colors.get(lane).copied().unwrap_or(lane))),
-            );
+            .set_style(TERMINAL_STYLE.fg(branch_color(row.lane_colors[lane])));
     }
     let offset = width + u16::from(width != 0);
     Rect::new(area.x + offset, area.y, area.width - offset, area.height)

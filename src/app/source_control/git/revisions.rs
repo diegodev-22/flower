@@ -17,6 +17,79 @@ use super::{git_text, path_string, run_git};
 const MAX_BLOB_BYTES: usize = 1024 * 1024;
 const MAX_DIFF_ROWS: usize = 100_000;
 
+/// A commit's full message and first-parent changes. Binary files count as
+/// changed files without contributing to the line counts.
+#[derive(Default)]
+pub(crate) struct CommitDetails {
+    pub(crate) message: String,
+    pub(crate) files: usize,
+    pub(crate) insertions: u64,
+    pub(crate) deletions: u64,
+}
+
+/// Reads the message and statistics together so they refer to the same revision.
+pub(in crate::app::source_control) fn read_commit_details(
+    root: &Path,
+    hash: &str,
+) -> Result<CommitDetails, String> {
+    let output = run_git(
+        root,
+        [
+            "show",
+            "--format=tformat:%B",
+            "--encoding=UTF-8",
+            "--no-notes",
+            "--no-show-signature",
+            "--no-decorate",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--diff-merges=first-parent",
+            "--root",
+            "--numstat",
+            "-z",
+            "-M",
+            hash,
+            "--",
+        ],
+    )?;
+    parse_commit_details(&output).ok_or_else(|| "Unexpected Git commit statistics".to_owned())
+}
+
+fn parse_commit_details(output: &[u8]) -> Option<CommitDetails> {
+    let delimiter = output.iter().position(|&byte| byte == 0)?;
+    let (message, rest) = output.split_at(delimiter);
+    let stats = rest[1..].strip_prefix(b"\n").unwrap_or(&rest[1..]);
+    let mut details = CommitDetails {
+        message: String::from_utf8_lossy(message)
+            .trim_end_matches(['\r', '\n'])
+            .to_owned(),
+        ..CommitDetails::default()
+    };
+    let stats = stats.strip_suffix(b"\0").unwrap_or(stats);
+    if stats.is_empty() {
+        return Some(details);
+    }
+    let mut records = stats.split(|&byte| byte == 0);
+    while let Some(record) = records.next() {
+        let mut fields = record.splitn(3, |&byte| byte == b'\t');
+        let insertions = fields.next()?;
+        let deletions = fields.next()?;
+        let path = fields.next()?;
+        if path.is_empty() {
+            // With -z a rename has two separate path fields after the numeric record.
+            records.next()?;
+            records.next()?;
+        }
+        details.files += 1;
+        if (insertions, deletions) != (b"-", b"-") {
+            details.insertions += std::str::from_utf8(insertions).ok()?.parse::<u64>().ok()?;
+            details.deletions += std::str::from_utf8(deletions).ok()?.parse::<u64>().ok()?;
+        }
+    }
+    Some(details)
+}
+
 #[derive(Clone)]
 pub(crate) struct CommitFile {
     pub(crate) status: char,

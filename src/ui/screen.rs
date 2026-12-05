@@ -66,6 +66,7 @@ pub(crate) struct Screen {
     pub(crate) git_input: Rect,
     pub(crate) git_list: Rect,
     pub(crate) git_scroll: ScrollTarget,
+    pub(crate) git_tooltip_last: usize,
     pub(crate) git_choices: Vec<(usize, Rect)>,
     pub(crate) github_setup_buttons: Vec<(GithubSetupAction, Rect)>,
 }
@@ -134,6 +135,19 @@ impl Screen {
 
     pub(crate) fn tab_at(&self, point: Position) -> Option<&TabTarget> {
         self.tabs.iter().find(|tab| tab.area.contains(point))
+    }
+
+    /// Returns the history index only for a visible commit.
+    pub(crate) fn git_commit_at(&self, point: Position) -> Option<usize> {
+        if !self.git_list.contains(point) {
+            return None;
+        }
+        self.git_buttons
+            .iter()
+            .find_map(|(action, area)| match action {
+                GitAction::ShowCommit(index) if area.contains(point) => Some(*index),
+                _ => None,
+            })
     }
 
     pub(crate) fn console_at(&self, point: Position) -> Option<&ConsoleGridTarget> {

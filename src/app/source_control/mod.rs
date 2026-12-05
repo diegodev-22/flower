@@ -6,20 +6,26 @@
 //! the background and publish results for the workbench to consume.
 
 mod git;
+mod hover;
 
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::mpsc::{self, Receiver, TryRecvError},
+    sync::{
+        Arc,
+        mpsc::{self, Receiver, TryRecvError},
+    },
     thread,
     time::{Duration, Instant},
 };
 
-use crate::{editor::text::TextBuffer, i18n::Message};
+use crate::{editor::text::TextBuffer, i18n::Message, ui::Screen};
 
 use super::{App, Focus, Overlay};
 use git::{CommandError, Operation, OperationOutput};
-pub(crate) use git::{CommitComparison, CommitFile, DiffLine, HistoryRow, Repository};
+pub(crate) use git::{
+    CommitComparison, CommitFile, DiffLine, HISTORY_GRAPH_COLUMNS, HistoryRow, Repository,
+};
 pub(super) use git::{LineBaseline, read_line_baseline};
 
 /// A Git change shown in the explorer, ordered by priority in mixed folders.
@@ -164,7 +170,8 @@ pub(crate) struct SourceControl {
     pub(crate) repo: Option<Repository>,
     pub(crate) notice: Option<Message>,
     pub(crate) comparison: Option<Box<CommitComparison>>,
-    expanded_commits: HashMap<String, Vec<CommitFile>>,
+    pub(crate) hover: hover::CommitHover,
+    expanded_commits: HashMap<String, ExpandedCommit>,
     comparison_requested: bool,
     decorations: HashMap<PathBuf, GitDecoration>,
     context: Option<PathBuf>,
@@ -172,6 +179,18 @@ pub(crate) struct SourceControl {
     queued: Option<(GitAction, Operation)>,
     next_refresh: Option<Instant>,
     last_output: Option<LastOutput>,
+}
+
+/// Stores expanded files by commit hash and tracks their position in the current graph.
+struct ExpandedCommit {
+    row: usize,
+    files: Vec<CommitFile>,
+}
+
+impl ExpandedCommit {
+    fn row_count(&self) -> usize {
+        self.files.len().max(1)
+    }
 }
 
 /// Keeps the latest output or setup instructions available from the panel.
@@ -194,6 +213,7 @@ impl Default for SourceControl {
             repo: None,
             notice: None,
             comparison: None,
+            hover: hover::CommitHover::default(),
             expanded_commits: HashMap::new(),
             comparison_requested: false,
             decorations: HashMap::new(),
@@ -225,7 +245,11 @@ struct Snapshot {
 
 impl Snapshot {
     /// Prepares path lookups and rolls changes up to folders even if they are collapsed.
-    fn read(context: &Path, include_details: bool) -> Result<Self, String> {
+    fn read(
+        context: &Path,
+        include_details: bool,
+        previous: Option<(&Path, &Arc<git::History>)>,
+    ) -> Result<Self, String> {
         let mut decorations = HashMap::<PathBuf, GitDecoration>::new();
         let repository = if let Some((root, files)) = git::read_status(context)? {
             // Git and the explorer may spell the same Windows path differently.
@@ -252,7 +276,10 @@ impl Snapshot {
                 }
             }
             if include_details {
-                git::read_repository(root, files).map(Some)
+                let history = previous
+                    .filter(|(old_root, _)| *old_root == root)
+                    .map(|(_, history)| history);
+                git::read_repository(root, files, history).map(Some)
             } else {
                 Ok(None)
             }
@@ -275,22 +302,38 @@ impl SourceControl {
     fn update_repository(&mut self, result: Result<Option<Repository>, String>) {
         match result {
             Ok(repo) => {
-                self.expanded_commits.retain(|hash, _| {
-                    repo.as_ref().is_some_and(|repo| {
-                        self.repo.as_ref().is_some_and(|old| old.root == repo.root)
-                            && repo.history.iter().any(|row| {
-                                row.commit
-                                    .as_ref()
-                                    .is_some_and(|commit| &commit.hash == hash)
-                            })
-                    })
-                });
+                match self.repo.as_ref().zip(repo.as_ref()) {
+                    Some((old, new)) if old.root == new.root => {
+                        if !self.expanded_commits.is_empty()
+                            && !Arc::ptr_eq(&old.history, &new.history)
+                        {
+                            let mut expanded = std::mem::take(&mut self.expanded_commits);
+                            for (row, entry) in new.history.rows.iter().enumerate() {
+                                if let Some(commit) = &entry.commit
+                                    && let Some((hash, mut entry)) =
+                                        expanded.remove_entry(&commit.hash)
+                                {
+                                    entry.row = row;
+                                    self.expanded_commits.insert(hash, entry);
+                                }
+                                if expanded.is_empty() {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    _ => {
+                        self.expanded_commits.clear();
+                        self.hover = hover::CommitHover::default();
+                    }
+                }
                 self.repo = repo;
                 self.scroll(0, 0);
             }
             Err(error) => {
                 self.repo = None;
                 self.expanded_commits.clear();
+                self.hover = hover::CommitHover::default();
                 self.notice = Some(Message::error("git-error", error));
             }
         }
@@ -315,6 +358,7 @@ impl SourceControl {
             self.context = Some(context.to_path_buf());
             self.repo = None;
             self.expanded_commits.clear();
+            self.hover = hover::CommitHover::default();
             self.close_comparison();
             self.notice = None;
             self.decorations.clear();
@@ -352,11 +396,16 @@ impl SourceControl {
         let update = action
             .as_ref()
             .is_none_or(|(_, operation)| operation.refreshes_repository());
+        let previous = self.repo.as_ref().map(|repo| Arc::clone(&repo.history));
         let (send, completion) = mpsc::channel();
         let snapshot_path = context.clone();
         match thread::Builder::new().spawn(move || {
             let operation = action.map(|(_, operation)| git::execute(&directory, operation));
-            let snapshot = update.then(|| Snapshot::read(&snapshot_path, include_details));
+            let previous = previous
+                .as_ref()
+                .map(|history| (directory.as_path(), history));
+            let snapshot =
+                update.then(|| Snapshot::read(&snapshot_path, include_details, previous));
             let _ = send.send(Completion {
                 operation,
                 snapshot,
@@ -391,17 +440,35 @@ impl SourceControl {
     /// Includes the visible children of expanded commits in the scrollbar range.
     pub(crate) fn list_len(&self) -> usize {
         self.repo.as_ref().map_or(0, |repo| {
-            let children: usize = self
-                .expanded_commits
-                .values()
-                .map(|files| files.len().max(1))
-                .sum();
-            repo.history_row() + 1 + repo.history.len().max(1) + children
+            repo.history_row() + 1 + repo.history.rows.len().max(1) + self.expanded_row_count()
         })
     }
 
+    fn expanded_row_count(&self) -> usize {
+        self.expanded_commits
+            .values()
+            .map(ExpandedCommit::row_count)
+            .sum()
+    }
+
+    /// Jumps to a graph row before the viewport, then gives its remaining display offset.
+    pub(crate) fn history_start(&self, display_offset: usize) -> (usize, usize) {
+        // The viewport can be at most one expanded list's worth of rows earlier
+        // in the graph than its display offset. Account for children before the jump.
+        let start = display_offset.saturating_sub(self.expanded_row_count());
+        let preceding: usize = self
+            .expanded_commits
+            .values()
+            .filter(|entry| entry.row < start)
+            .map(ExpandedCommit::row_count)
+            .sum();
+        (start, display_offset - start - preceding)
+    }
+
     pub(crate) fn commit_files(&self, hash: &str) -> Option<&[CommitFile]> {
-        self.expanded_commits.get(hash).map(Vec::as_slice)
+        self.expanded_commits
+            .get(hash)
+            .map(|entry| entry.files.as_slice())
     }
 
     pub(super) fn close_comparison(&mut self) {
@@ -411,6 +478,16 @@ impl SourceControl {
 }
 
 impl App {
+    /// Updates the tooltip request from the latest rendered commit targets.
+    pub(crate) fn update_commit_hover(&mut self, screen: &Screen, now: Instant) {
+        let target = self.hovered_git_commit(screen).and_then(|(index, _)| {
+            let repo = self.git.repo.as_ref()?;
+            let commit = repo.history.rows.get(index)?.commit.as_ref()?;
+            Some((repo.root.as_path(), commit.hash.as_str()))
+        });
+        self.git.hover.update(target, now);
+    }
+
     /// Uses the open project, then the active file's folder, then the launch directory.
     pub(super) fn workspace_directory(&self) -> &Path {
         self.explorer
@@ -482,7 +559,18 @@ impl App {
                 || std::mem::take(&mut self.git.comparison_requested);
             match operation {
                 Ok(OperationOutput::CommitFiles { hash, files }) => {
-                    self.git.expanded_commits.insert(hash, files);
+                    if let Some(row) = self.git.repo.as_ref().and_then(|repo| {
+                        repo.history.rows.iter().position(|entry| {
+                            entry
+                                .commit
+                                .as_ref()
+                                .is_some_and(|commit| commit.hash == hash)
+                        })
+                    }) {
+                        self.git
+                            .expanded_commits
+                            .insert(hash, ExpandedCommit { row, files });
+                    }
                 }
                 Ok(OperationOutput::Comparison(comparison)) => {
                     if requested && matches!(self.overlay, Overlay::None) {
@@ -561,6 +649,7 @@ impl App {
             }
             GitAction::Refresh => {
                 self.git.notice = None;
+                self.git.hover = hover::CommitHover::default();
                 self.set_explorer_collapsed(false);
                 self.git.visible = true;
                 self.refresh_source_control(true);
@@ -658,8 +747,11 @@ impl App {
                         }
                     }
                     GitAction::ShowCommit(index) | GitAction::CommitDetails(index) => {
-                        let Some(commit) =
-                            repo.history.get(index).and_then(|row| row.commit.as_ref())
+                        let Some(commit) = repo
+                            .history
+                            .rows
+                            .get(index)
+                            .and_then(|row| row.commit.as_ref())
                         else {
                             return;
                         };
@@ -672,8 +764,11 @@ impl App {
                         }
                     }
                     GitAction::CompareCommitFile(index, file) => {
-                        let Some(commit) =
-                            repo.history.get(index).and_then(|row| row.commit.as_ref())
+                        let Some(commit) = repo
+                            .history
+                            .rows
+                            .get(index)
+                            .and_then(|row| row.commit.as_ref())
                         else {
                             return;
                         };
