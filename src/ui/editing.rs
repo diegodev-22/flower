@@ -5,14 +5,14 @@
 
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Rect},
+    layout::{Constraint, Layout},
     style::Modifier,
 };
 
-use crate::{app::Editing, editor::text::display_width, i18n::Language, settings::EditingOption};
+use crate::{app::Editing, i18n::Language, settings::EditingOption};
 
 use super::{
-    ACCENT, BAR, EditingTarget, INK, Screen, TEXT, border_color, buttons, label, row,
+    ACCENT, BAR, EditingTarget, INK, PANE, Screen, TEXT, border_color, buttons, label, row,
     settings_dialog, style,
 };
 
@@ -63,9 +63,9 @@ pub(super) fn draw(
                 EditingOption::AutoCloseDelimiters => "settings-auto-close-delimiters",
             }),
             if focused {
-                style(border, BAR).add_modifier(Modifier::BOLD)
+                style(border, PANE).add_modifier(Modifier::BOLD)
             } else {
-                style(TEXT, BAR)
+                style(TEXT, PANE)
             },
         );
         let arrow_style = if focused {
@@ -74,24 +74,19 @@ pub(super) fn draw(
             style(TEXT, BAR)
         };
         label(frame, previous, " ‹ ", arrow_style);
-        let state = format!(" {} ", language.text(value_key));
+        let state = format!("  {}  ", language.text(value_key));
         let state_style = if focused {
-            style(INK, ACCENT).add_modifier(Modifier::BOLD)
-        } else {
             style(TEXT, BAR).add_modifier(Modifier::BOLD)
+        } else {
+            style(TEXT, BAR)
         };
-        let state_area = Rect {
-            width: value.width.min(display_width(&state) as u16),
-            x: value.x + value.width.saturating_sub(display_width(&state) as u16) / 2,
-            ..value
-        };
-        label(frame, state_area, &state, state_style);
+        label(frame, value, &state, state_style);
         label(frame, next, " › ", arrow_style);
         screen.editing_fields.push(EditingTarget {
             option,
             area: heading,
             previous,
-            value: state_area,
+            value,
             next,
         });
     }

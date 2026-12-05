@@ -9,8 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
-- Change visual wrapping, line numbers, indentation guides, and bracket pairing
-  from right-aligned state selectors in Settings > Editing.
+- Offer visual wrapping, line numbers, indentation guides, and bracket pairing
+  in Editing settings, using General-style state selectors without row backgrounds.
 - Mark added lines in green and modified lines in yellow with solid bars
   beside the line numbers and in the vertical scrollbar. Marks compare to the
   last Git commit and include unsaved edits and new files.

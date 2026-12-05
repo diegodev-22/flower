@@ -39,6 +39,17 @@ fn applies_and_restores_editing_options_without_changing_the_document() -> io::R
     key(&mut app, &screen, KeyCode::Char(' '), KeyModifiers::NONE);
     let screen = render(&mut terminal, &mut app);
     assert!(screen_contains(&terminal, "Disabled"));
+    let buffer = terminal.backend().buffer();
+    let modal_background = Color::Rgb(14, 14, 14);
+    for target in &screen.editing_fields {
+        for x in target.area.left()..target.area.right() {
+            assert_eq!(
+                buffer[(x, target.area.y)].bg,
+                modal_background,
+                "option rows inherit the modal background"
+            );
+        }
+    }
     let line_numbers = screen
         .editing_fields
         .iter()
@@ -47,6 +58,18 @@ fn applies_and_restores_editing_options_without_changing_the_document() -> io::R
     assert!(line_numbers.area.right() <= line_numbers.previous.left());
     assert!(line_numbers.previous.right() <= line_numbers.value.left());
     assert!(line_numbers.value.right() <= line_numbers.next.left());
+    assert_eq!(
+        buffer[(line_numbers.previous.x, line_numbers.previous.y)].bg,
+        Color::Rgb(218, 218, 218)
+    );
+    assert_eq!(
+        buffer[(line_numbers.value.x, line_numbers.value.y)].bg,
+        Color::Rgb(28, 28, 28)
+    );
+    assert_eq!(
+        buffer[(line_numbers.next.x, line_numbers.next.y)].bg,
+        Color::Rgb(218, 218, 218)
+    );
     click(&mut app, &screen, line_numbers.next);
     assert!(matches!(
         &app.overlay,
