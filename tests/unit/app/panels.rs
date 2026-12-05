@@ -513,7 +513,9 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     let expand = button(GitAction::Expand);
     let refresh = button(GitAction::Refresh);
     assert_eq!(close.right(), screen.git_panel.right() - 1);
-    assert!(refresh.right() < expand.x && expand.right() < close.x);
+    assert_eq!(refresh.right(), expand.x);
+    assert_eq!(expand.right(), close.x);
+    assert_eq!(expand.y, close.y);
     assert_eq!(close.y, refresh.y);
     let row_text = |area: Rect| {
         let buffer = terminal.backend().buffer();

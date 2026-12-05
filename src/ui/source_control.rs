@@ -144,21 +144,21 @@ fn draw_controls(frame: &mut Frame<'_>, area: Rect, expanded: bool, screen: &mut
         (GitAction::Expand, if expanded { "↘" } else { "↗" }),
         (GitAction::Refresh, "↻"),
     ];
-    let (button_width, gap) = if area.width >= 12 { (3, 1) } else { (1, 0) };
+    let button_width = if area.width >= 9 { 3 } else { 1 };
     let mut x = area.right();
     for (action, symbol) in controls {
         if x - area.x < button_width {
             break;
         }
         let button = Rect::new(x - button_width, area.y, button_width, 1);
-        let text = if gap == 0 {
-            symbol.to_owned()
-        } else {
+        let text = if button_width == 3 {
             format!(" {symbol} ")
+        } else {
+            symbol.to_owned()
         };
         label(frame, button, &text, style(TEXT, BAR));
         screen.git_buttons.push((action, button));
-        x = button.x - gap;
+        x = button.x;
     }
 }
 
