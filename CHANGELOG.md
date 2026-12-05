@@ -107,7 +107,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Keep the README focused on Noria's essentials and move detailed user and
   developer guidance into organized documentation under `docs/`.
-- Group the MIT and Apache license texts in the `license/` directory.
+- License Noria under MIT only and place the license text in the repository
+  root for GitHub to detect.
 - Document where to find workbench, editor, and Git code, and group input,
   rendering, and session modules by responsibility for contributors.
 - Align muted gray indentation guides with the closing braces of nested blocks.

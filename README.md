@@ -74,7 +74,6 @@ See Microsoft's guide to [unbinding keys](https://learn.microsoft.com/windows/te
 
 ## License
 
-Noria is available under either the [MIT License](license/LICENSE-MIT) or the
-[Apache License 2.0](license/LICENSE-APACHE), at your option. Bundled syntax
+Noria is licensed under the [MIT License](LICENSE.md). Bundled syntax
 definitions have their own licenses; see the
 [two-face acknowledgements](https://codeberg.org/CosmicHarper/two-face/src/branch/main/generated/acknowledgements_full.md).
