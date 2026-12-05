@@ -9,15 +9,18 @@ use std::{
     path::Path,
     sync::mpsc::{self, Receiver, TryRecvError},
     thread,
+    time::{Duration, Instant},
 };
 
 use super::git::{CommitDetails, read_commit_details};
 
 const CACHE_SIZE: usize = 32;
+const HOVER_DELAY: Duration = Duration::from_millis(1500);
 
 #[derive(Default)]
 pub(crate) struct CommitHover {
     hash: Option<String>,
+    reveal_at: Option<Instant>,
     top: usize,
     cache: VecDeque<(String, Option<CommitDetails>)>,
     job: Option<Job>,
@@ -29,16 +32,17 @@ struct Job {
 }
 
 impl CommitHover {
-    pub(super) fn update(&mut self, target: Option<(&Path, &str)>) {
+    pub(super) fn update(&mut self, target: Option<(&Path, &str)>, now: Instant) {
         let hash = target.map(|(_, hash)| hash);
         if self.hash.as_deref() != hash {
             self.hash = hash.map(str::to_owned);
+            self.reveal_at = hash.map(|_| now + HOVER_DELAY);
             self.top = 0;
         }
         let Some((root, hash)) = target else {
             return;
         };
-        if self.needs_poll() || self.details(hash).is_some() {
+        if !self.is_visible(hash) || self.needs_poll() || self.details(hash).is_some() {
             return;
         }
         let (send, result) = mpsc::channel();
@@ -63,13 +67,27 @@ impl CommitHover {
         self.job.is_some()
     }
 
-    pub(crate) fn poll(&mut self) -> bool {
+    /// Wakes the event loop when an uninterrupted hover reaches its delay.
+    pub(crate) fn deadline(&self) -> Option<Instant> {
+        self.reveal_at
+    }
+
+    pub(crate) fn is_visible(&self, hash: &str) -> bool {
+        self.hash.as_deref() == Some(hash) && self.reveal_at.is_none()
+    }
+
+    /// Makes a settled tooltip visible and receives any finished Git request.
+    pub(crate) fn poll(&mut self, now: Instant) -> bool {
+        let reveal = self.reveal_at.is_some_and(|deadline| now >= deadline);
+        if reveal {
+            self.reveal_at = None;
+        }
         let Some(job) = &self.job else {
-            return false;
+            return reveal;
         };
         let result = match job.result.try_recv() {
             Ok(details) => details,
-            Err(TryRecvError::Empty) => return false,
+            Err(TryRecvError::Empty) => return reveal,
             Err(TryRecvError::Disconnected) => None,
         };
         if let Some(job) = self.job.take() {

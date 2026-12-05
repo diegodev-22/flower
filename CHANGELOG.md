@@ -173,6 +173,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Keep the Git commit tooltip next to the mouse pointer and flip it away from
   the terminal edge when needed.
+- Wait 1.5 seconds before showing the tooltip for a hovered Git commit.
 - Apply saved General and Editing preferences to other open Noria instances
   without reopening their tabs.
 - Show the full Git history available locally, including commits reachable

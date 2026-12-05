@@ -479,13 +479,13 @@ impl SourceControl {
 
 impl App {
     /// Updates the tooltip request from the latest rendered commit targets.
-    pub(crate) fn update_commit_hover(&mut self, screen: &Screen) {
+    pub(crate) fn update_commit_hover(&mut self, screen: &Screen, now: Instant) {
         let target = self.hovered_git_commit(screen).and_then(|(index, _)| {
             let repo = self.git.repo.as_ref()?;
             let commit = repo.history.rows.get(index)?.commit.as_ref()?;
             Some((repo.root.as_path(), commit.hash.as_str()))
         });
-        self.git.hover.update(target);
+        self.git.hover.update(target, now);
     }
 
     /// Uses the open project, then the active file's folder, then the launch directory.

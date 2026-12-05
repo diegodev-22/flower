@@ -148,6 +148,9 @@ pub(super) fn draw_commit_tooltip(
     else {
         return;
     };
+    if !app.git.hover.is_visible(&commit.hash) {
+        return;
+    }
     let bounds = frame.area();
     if bounds.height < 3 {
         return;

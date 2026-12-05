@@ -607,6 +607,18 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
         )
     };
     assert!(move_to(&mut app, &screen, review.as_position()));
+    let hover_started = Instant::now();
+    app.update_commit_hover(&screen, hover_started);
+    let reveal_at = hover_started + Duration::from_millis(1500);
+    assert_eq!(app.git.hover.deadline(), Some(reveal_at));
+    assert!(!app.git.hover.poll(reveal_at - Duration::from_millis(1)));
+    assert!(!app.git.hover.needs_poll());
+    let pending = render(&mut terminal, &mut app);
+    assert!(!screen_contains(&terminal, "Commit Details"));
+    let move_inside_row = Position::new(review.x + 4, review.y);
+    assert!(move_to(&mut app, &pending, move_inside_row));
+    app.update_commit_hover(&pending, reveal_at - Duration::from_millis(1));
+    assert_eq!(app.git.hover.deadline(), Some(reveal_at));
     let hovered = finish_commit_hover(&mut terminal, &mut app);
     let buffer = terminal.backend().buffer();
     let lines: Vec<String> = buffer
@@ -624,12 +636,11 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     }));
     assert!(screen_contains(&terminal, "full message marker."));
     assert!(screen_contains(&terminal, "1 file changed, 2 (+), 1 (-)"));
-    let move_inside_row = Position::new(review.x + 4, review.y);
-    assert!(move_to(&mut app, &hovered, move_inside_row));
+    let moved_again = Position::new(move_inside_row.x + 1, move_inside_row.y);
+    assert!(move_to(&mut app, &hovered, moved_again));
     let hovered = render(&mut terminal, &mut app);
     assert!(
-        (0..36)
-            .any(|y| { terminal.backend().buffer()[(move_inside_row.x + 1, y)].symbol() == "╭" }),
+        (0..36).any(|y| terminal.backend().buffer()[(moved_again.x + 1, y)].symbol() == "╭"),
         "the tooltip follows horizontal movement within a commit"
     );
     assert!(move_to(&mut app, &hovered, latest.as_position()));
@@ -654,6 +665,7 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     assert_eq!(app.git.top, original_top);
     assert!(move_to(&mut app, &hovered, list.as_position()));
     let unhovered = render(&mut terminal, &mut app);
+    app.update_commit_hover(&unhovered, Instant::now());
     assert!(!screen_contains(&terminal, "Commit Details"));
 
     let collapsed_rows = app.git.list_len();
@@ -726,7 +738,7 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     let commit = review_row(&right);
     let point = Position::new(commit.x + 4, commit.y);
     assert!(move_to(&mut app, &right, point));
-    render(&mut terminal, &mut app);
+    finish_commit_hover(&mut terminal, &mut app);
     assert!(
         (0..36).any(|y| terminal.backend().buffer()[(point.x - 1, y)].symbol() == "╮"),
         "a right sidebar opens the tooltip immediately to the left of the pointer"
@@ -748,11 +760,16 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
 
 fn finish_commit_hover(terminal: &mut Terminal<TestBackend>, app: &mut App) -> crate::ui::Screen {
     let screen = render(terminal, app);
-    app.update_commit_hover(&screen);
+    app.update_commit_hover(&screen, Instant::now());
+    if let Some(deadline) = app.git.hover.deadline() {
+        assert!(!screen_contains(terminal, "Commit Details"));
+        assert!(app.git.hover.poll(deadline));
+        app.update_commit_hover(&screen, deadline);
+    }
     let deadline = Instant::now() + Duration::from_secs(5);
     while app.git.hover.needs_poll() {
         assert!(Instant::now() < deadline, "commit tooltip did not finish");
-        if !app.git.hover.poll() {
+        if !app.git.hover.poll(Instant::now()) {
             thread::sleep(Duration::from_millis(10));
         }
     }
