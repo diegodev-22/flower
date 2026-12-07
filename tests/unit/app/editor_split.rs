@@ -87,12 +87,12 @@ fn splits_documents_and_routes_edits_to_the_focused_group() -> io::Result<()> {
     assert_eq!(app.editor_side, EditorSide::Secondary);
     key(&mut app, &screen, KeyCode::Char('S'), KeyModifiers::NONE);
     assert_eq!(
-        app.tabs[0].document.buffer.as_str(),
+        app.tabs[0].text().unwrap().document.buffer.as_str(),
         "Pprimary source",
         "typing in the primary view edits its selected document"
     );
     assert_eq!(
-        app.tabs[1].document.buffer.as_str(),
+        app.tabs[1].text().unwrap().document.buffer.as_str(),
         "Ssecondary source",
         "typing in the secondary view edits its selected document"
     );
@@ -102,7 +102,10 @@ fn splits_documents_and_routes_edits_to_the_focused_group() -> io::Result<()> {
         Overlay::ConfirmDiscard(DiscardAction::CloseTab(1))
     ));
     key(&mut app, &screen, KeyCode::Esc, KeyModifiers::NONE);
-    assert_eq!(app.tabs[1].document.buffer.as_str(), "Ssecondary source");
+    assert_eq!(
+        app.tabs[1].text().unwrap().document.buffer.as_str(),
+        "Ssecondary source"
+    );
     assert_eq!(app.split_active, Some(1));
 
     let screen = render(&mut terminal, &mut app);
@@ -178,9 +181,9 @@ fn resizes_and_scrolls_split_views_and_collapses_safely_on_narrow_terminals() ->
         MouseEventKind::ScrollDown,
         secondary_view.text.as_position(),
     );
-    assert_eq!(app.tabs[0].views[0].top, 0);
+    assert_eq!(app.tabs[0].text().unwrap().views[0].top, 0);
     assert!(
-        app.tabs[1].views[0].top > 0,
+        app.tabs[1].text().unwrap().views[0].top > 0,
         "the secondary pane scrolls independently"
     );
 
@@ -224,7 +227,13 @@ fn shows_the_first_screen_with_colors_before_the_full_palette_is_ready() -> io::
         thread::sleep(Duration::from_millis(1));
     }
     assert!(app.syntax_busy(), "the full palette has not been published");
-    assert!(!app.tabs[0].syntax.covers(usize::from(height)));
+    assert!(
+        !app.tabs[0]
+            .text()
+            .unwrap()
+            .syntax
+            .covers(usize::from(height))
+    );
 
     let first = render_frame(&mut terminal, &mut app);
     assert!(!first.editor_text.is_empty());
@@ -257,7 +266,8 @@ fn shows_the_first_screen_with_colors_before_the_full_palette_is_ready() -> io::
         terminal.backend().buffer()[secondary.as_position()].fg,
         keyword
     );
-    assert!(app.tabs[0].views[0].viewport.row_count > app.tabs[0].views[1].viewport.row_count);
+    let views = &app.tabs[0].text().unwrap().views;
+    assert!(views[0].viewport.row_count > views[1].viewport.row_count);
 
     key(&mut app, &split, KeyCode::End, KeyModifiers::CONTROL);
     let end = render_frame(&mut terminal, &mut app);
@@ -267,7 +277,7 @@ fn shows_the_first_screen_with_colors_before_the_full_palette_is_ready() -> io::
     assert_eq!(buffer[(first_column, last_row)].symbol(), "l");
     assert_eq!(buffer[(first_column, last_row)].fg, keyword);
     assert!(screen_contains(&terminal, "final_token"));
-    assert_eq!(app.tabs[0].views[0].top, 0);
+    assert_eq!(app.tabs[0].text().unwrap().views[0].top, 0);
     assert!(!app.syntax_busy());
     Ok(())
 }

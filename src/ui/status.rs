@@ -6,37 +6,38 @@
 use std::{borrow::Cow, path::Path};
 
 use ratatui::{
-    Frame,
     layout::{Constraint, Layout, Rect},
     widgets::Block,
 };
 
 use crate::{
-    app::App,
+    app::{App, Tab},
     editor::text::{clip_line, display_width},
     i18n::Message,
 };
 
-use super::{TERMINAL_STYLE, WARNING, label};
+use super::{UiFrame, label};
 
 const MAX_PATH_DISPLAY_WIDTH: usize = 48;
 
-pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
-    frame.render_widget(Block::default().style(TERMINAL_STYLE), area);
+pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &App, area: Rect) {
+    let palette = frame.palette;
+    let base = palette.canvas();
+    frame.render_widget(Block::default().style(base), area);
     let language = app.language();
-    let tab = app.active_tab();
-    let conflict = tab.is_some_and(|tab| tab.document.disk_conflict);
-    let detail = tab.map_or_else(
-        || {
-            app.explorer
-                .as_ref()
-                .filter(|explorer| !explorer.languages.is_empty())
-                .map_or_else(
-                    || language.text("status-idle-hint").into_owned(),
-                    |explorer| explorer.languages.join(", "),
-                )
-        },
-        |tab| {
+    let active = app.active_tab();
+    let conflict = matches!(active, Some(Tab::Text(tab)) if tab.document.disk_conflict);
+    let detail = match active {
+        None => app
+            .explorer
+            .as_ref()
+            .filter(|explorer| !explorer.languages.is_empty())
+            .map_or_else(
+                || language.text("status-idle-hint").into_owned(),
+                |explorer| explorer.languages.join(", "),
+            ),
+        Some(Tab::Image(tab)) => super::editor::image::status(tab, language),
+        Some(Tab::Text(tab)) => {
             let syntax = if tab.syntax.loading() {
                 language.text("editor-loading")
             } else {
@@ -46,18 +47,24 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
                 )
             };
             let (row, column) = tab.document.buffer.position();
+            let mode = if tab.document.buffer.overwrite_mode() {
+                "status-overwrite-mode"
+            } else {
+                "status-insert-mode"
+            };
             let position = Message::new("status-position")
                 .with("syntax", syntax)
                 .with("row", row + 1)
                 .with("column", column + 1)
+                .with("mode", language.text(mode).into_owned())
                 .render(language);
             if conflict {
                 format!("{}  |  {position}", language.text("status-disk-changed"))
             } else {
                 position.into_owned()
             }
-        },
-    );
+        }
+    };
     let width = (display_width(&detail) + 2).min(usize::from(area.width) * 2 / 3) as u16;
     let [summary, position] =
         Layout::horizontal([Constraint::Min(0), Constraint::Length(width)]).areas(area);
@@ -82,13 +89,13 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
         } else {
             path
         };
-        label(frame, location, &location_text, TERMINAL_STYLE);
+        label(frame, location, &location_text, base);
         if let Some(notice) = notice {
-            label(frame, message, &format!(" | {notice} |"), TERMINAL_STYLE);
+            label(frame, message, &format!(" | {notice} |"), base);
         }
     } else {
         let text = notice.unwrap_or_else(|| language.text("status-start"));
-        label(frame, summary, &format!(" | {text} |"), TERMINAL_STYLE);
+        label(frame, summary, &format!(" | {text} |"), base);
     }
 
     label(
@@ -96,9 +103,9 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect) {
         position,
         &format!(" {detail} "),
         if conflict {
-            TERMINAL_STYLE.fg(WARNING)
+            base.fg(palette.warning)
         } else {
-            TERMINAL_STYLE
+            base
         },
     );
 }

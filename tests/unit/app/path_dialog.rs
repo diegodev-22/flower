@@ -47,7 +47,7 @@ fn opens_a_picker_result_and_uses_the_workspace_as_its_start_directory() -> io::
     assert_eq!(app.path_picker_directory(), folder.path());
     app.command(Command::OpenFile);
     app.accept_path_picker_selection(Command::OpenFile, file.clone());
-    assert_eq!(app.tabs[0].document.path, fs::canonicalize(file)?);
+    assert_eq!(app.tabs[0].path(), fs::canonicalize(file)?);
     assert!(matches!(app.overlay, Overlay::None));
     Ok(())
 }

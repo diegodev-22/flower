@@ -5,23 +5,24 @@
 //! The displayed values come from the draft, while the editor uses the
 //! applied settings until the user confirms the dialog.
 
-use ratatui::{Frame, style::Modifier};
+use ratatui::style::Modifier;
 
 use crate::{app::Editing, i18n::Language, settings::EditingOption};
 
 use super::{
-    ACCENT, BAR, EditingTarget, INK, PANE, Screen, TEXT, border_color, buttons,
-    dialogs::settings_selector, label, row, settings_dialog, style,
+    EditingTarget, Screen, UiFrame, buttons, dialogs::settings_selector, label, row,
+    settings_dialog, style,
 };
 
 /// Renders the draft values; only Apply changes the editor's preferences.
 pub(super) fn draw(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     language: Language,
     editing: &Editing,
     screen: &mut Screen,
 ) {
-    let border = border_color(editing.preferences.border_color);
+    let palette = frame.palette;
+    let border = palette.border(editing.preferences.border_color);
     let inner = settings_dialog(frame, (72, 11), language, "settings-editing", border);
     if inner.is_empty() {
         return;
@@ -55,22 +56,22 @@ pub(super) fn draw(
                 EditingOption::AutoCloseDelimiters => "settings-auto-close-delimiters",
             }),
             if focused {
-                style(border, PANE).add_modifier(Modifier::BOLD)
+                style(border, palette.pane).add_modifier(Modifier::BOLD)
             } else {
-                style(TEXT, PANE)
+                style(palette.text, palette.pane)
             },
         );
         let arrow_style = if focused {
-            style(INK, ACCENT)
+            style(palette.ink, palette.accent)
         } else {
-            style(TEXT, BAR)
+            style(palette.text, palette.bar)
         };
         label(frame, previous, " ‹ ", arrow_style);
         let state = format!("  {}  ", language.text(value_key));
         let state_style = if focused {
-            style(TEXT, BAR).add_modifier(Modifier::BOLD)
+            style(palette.text, palette.bar).add_modifier(Modifier::BOLD)
         } else {
-            style(TEXT, BAR)
+            style(palette.text, palette.bar)
         };
         label(frame, value, &state, state_style);
         label(frame, next, " › ", arrow_style);

@@ -45,7 +45,7 @@ fn restores_tabs_expanded_folders_split_preview_and_git_panel() -> io::Result<()
     key(&mut app, &screen, KeyCode::End, KeyModifiers::NONE);
     render(&mut terminal, &mut app);
     let preview_top = app.markdown_preview(EditorSide::Secondary).unwrap().0.top;
-    let source_top = app.tabs[1].views[0].top;
+    let source_top = app.tabs[1].text().unwrap().views[0].top;
     assert!(preview_top > 0 && source_top > 0);
     app.git_action(GitAction::Toggle);
     app.git.height = Some(9);
@@ -55,7 +55,10 @@ fn restores_tabs_expanded_folders_split_preview_and_git_panel() -> io::Result<()
     let mut app = start(cwd, Some(&project));
     let notes = notes.canonicalize()?;
     assert_eq!(tab_paths(&app), [source.canonicalize()?, notes.clone()]);
-    assert_eq!(app.tabs[0].document.buffer.as_str(), "on disk");
+    assert_eq!(
+        app.tabs[0].text().unwrap().document.buffer.as_str(),
+        "on disk"
+    );
     assert_eq!(app.active, Some(1));
     assert_eq!(app.split_active, Some(1));
     assert_eq!(app.editor_side, EditorSide::Secondary);
@@ -77,7 +80,7 @@ fn restores_tabs_expanded_folders_split_preview_and_git_panel() -> io::Result<()
         app.markdown_preview(EditorSide::Secondary).unwrap().0.top,
         preview_top
     );
-    assert_eq!(app.tabs[1].views[0].top, source_top);
+    assert_eq!(app.tabs[1].text().unwrap().views[0].top, source_top);
     Ok(())
 }
 
@@ -204,6 +207,6 @@ fn start(cwd: &Path, path: Option<&Path>) -> App {
 fn tab_paths(app: &App) -> Vec<PathBuf> {
     app.tabs
         .iter()
-        .map(|tab| tab.document.path.clone())
+        .map(|tab| tab.path().to_path_buf())
         .collect()
 }

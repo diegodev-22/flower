@@ -67,10 +67,10 @@ fn right_click_creates_in_the_clicked_folder_and_renames_open_files_and_folders(
     let moved = root.join("manual/New.md");
     assert_eq!(app.current_path(), Some(moved.canonicalize()?.as_path()));
     assert_eq!(
-        app.active_tab().unwrap().document.buffer.as_str(),
+        app.active_text().unwrap().document.buffer.as_str(),
         "unsaved"
     );
-    assert!(app.active_tab().unwrap().document.is_dirty());
+    assert!(app.active_tab().unwrap().is_dirty());
     assert!(
         app.explorer
             .as_ref()
@@ -91,7 +91,7 @@ fn right_click_creates_in_the_clicked_folder_and_renames_open_files_and_folders(
     click(&mut app, &confirmation, confirmation.cancel);
     assert!(matches!(app.overlay, Overlay::None));
     assert!(moved.is_file());
-    assert!(app.active_tab().unwrap().document.is_dirty());
+    assert!(app.active_tab().unwrap().is_dirty());
     Ok(())
 }
 
@@ -112,11 +112,11 @@ fn creation_previews_expand_the_destination_and_follow_the_sorted_row() -> io::R
     let menu = render(&mut terminal, &mut app);
     click(&mut app, &menu, menu.explorer_actions[0].1);
     let prompt = render(&mut terminal, &mut app);
-    assert!(tree_row(&terminal, prompt.explorer_rows, "│ New File").is_some());
+    assert!(tree_row(&terminal, prompt.explorer_rows, "├─New File").is_some());
     app.handle(Event::Paste("zz-draft.md".into()), &prompt);
     let prompt = render(&mut terminal, &mut app);
-    let pending = tree_row(&terminal, prompt.explorer_rows, "│ zz-draft.md").unwrap();
-    let previous = tree_row(&terminal, prompt.explorer_rows, "│ file-34.md").unwrap();
+    let pending = tree_row(&terminal, prompt.explorer_rows, "└─zz-draft.md").unwrap();
+    let previous = tree_row(&terminal, prompt.explorer_rows, "├─file-34.md").unwrap();
     assert_eq!(pending.y, previous.y + 1);
     assert!(
         terminal.backend().buffer()[pending]
@@ -129,7 +129,7 @@ fn creation_previews_expand_the_destination_and_follow_the_sorted_row() -> io::R
     key(&mut app, &prompt, KeyCode::Char('a'), KeyModifiers::CONTROL);
     app.handle(Event::Paste("aa-draft.md".into()), &prompt);
     let prompt = render(&mut terminal, &mut app);
-    let pending = tree_row(&terminal, prompt.explorer_rows, "│ aa-draft.md").unwrap();
+    let pending = tree_row(&terminal, prompt.explorer_rows, "├─aa-draft.md").unwrap();
     assert_eq!(pending.y, prompt.explorer_rows.y);
     assert!(tree_row(&terminal, prompt.explorer_rows, "zz-draft.md").is_none());
     key(&mut app, &prompt, KeyCode::Esc, KeyModifiers::NONE);
@@ -149,10 +149,51 @@ fn creation_previews_expand_the_destination_and_follow_the_sorted_row() -> io::R
     let prompt = render(&mut terminal, &mut app);
     app.handle(Event::Paste("later-folder".into()), &prompt);
     let prompt = render(&mut terminal, &mut app);
-    assert!(tree_row(&terminal, prompt.explorer_rows, "│ > 🗀 later-folder").is_some());
+    assert!(tree_row(&terminal, prompt.explorer_rows, "├─🗀 later-folder").is_some());
     assert!(!directory.join("later-folder").exists());
     key(&mut app, &prompt, KeyCode::Enter, KeyModifiers::NONE);
     assert!(directory.join("later-folder").is_dir());
+    Ok(())
+}
+
+#[test]
+fn branch_guides_stop_at_last_siblings_and_extend_to_a_pending_folder() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("project");
+    let nested = root.join("only/last");
+    fs::create_dir_all(&nested)?;
+    fs::write(nested.join("nested.txt"), "")?;
+    let settings = Settings::at(temp.path().join("config"), temp.path().join("state"));
+    let mut app = App::start(root.clone(), settings, Some(&root));
+    let mut terminal = Terminal::new(TestBackend::new(108, 18)).expect("test backend initializes");
+
+    let screen = render(&mut terminal, &mut app);
+    key(&mut app, &screen, KeyCode::Right, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Right, KeyModifiers::NONE);
+    let screen = render(&mut terminal, &mut app);
+    assert!(tree_row(&terminal, screen.explorer_rows, " └─🗁 only").is_some());
+    assert!(tree_row(&terminal, screen.explorer_rows, "   └─🗁 last").is_some());
+    assert!(tree_row(&terminal, screen.explorer_rows, "     └─nested.txt").is_some());
+
+    key(&mut app, &screen, KeyCode::Up, KeyModifiers::NONE);
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Moved,
+        screen.explorer_rows.as_position(),
+    );
+    let screen = render(&mut terminal, &mut app);
+    click(&mut app, &screen, screen.explorer_new_folder);
+    let prompt = render(&mut terminal, &mut app);
+    app.handle(Event::Paste("new-last".into()), &prompt);
+    let prompt = render(&mut terminal, &mut app);
+    assert!(tree_row(&terminal, prompt.explorer_rows, "   ├─🗁 last").is_some());
+    assert!(tree_row(&terminal, prompt.explorer_rows, "   │ └─nested.txt").is_some());
+    assert!(tree_row(&terminal, prompt.explorer_rows, "   └─🗀 new-last").is_some());
+    key(&mut app, &prompt, KeyCode::Esc, KeyModifiers::NONE);
+    let screen = render(&mut terminal, &mut app);
+    assert!(tree_row(&terminal, screen.explorer_rows, "     └─nested.txt").is_some());
     Ok(())
 }
 

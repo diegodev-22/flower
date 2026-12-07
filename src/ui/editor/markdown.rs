@@ -9,28 +9,30 @@ use std::ops::Range;
 
 use pulldown_cmark::{Alignment, Event, Options, Parser, Tag, TagEnd};
 use ratatui::{
-    Frame,
     layout::Rect,
-    style::{Color, Modifier, Style},
+    style::{Modifier, Style},
     text::{Line, Span},
 };
 
-use crate::{editor::text::TextBuffer, i18n::Language};
+use crate::{
+    editor::{syntax::SyntaxColor, text::TextBuffer},
+    i18n::Language,
+    settings::Theme,
+};
 
 use crate::ui::{
-    Axis, EditorViewTarget, MUTED, TERMINAL_STYLE, label, pane_scrollbar, row,
+    Axis, EditorViewTarget, UiFrame, label,
+    palette::Palette,
+    pane_scrollbar, row,
     text::{append, wrap_line},
 };
 
 const MAX_PREVIEW_BYTES: usize = 512 * 1024;
-const HEADING: Color = Color::Rgb(139, 217, 232);
-const LINK: Color = Color::Rgb(157, 202, 253);
-const CODE: Color = Color::Rgb(167, 223, 161);
 
 /// Caches parsed lines by buffer revision and wrapped rows by terminal width.
 #[derive(Default)]
 pub(crate) struct MarkdownPreview {
-    revision: Option<usize>,
+    revision: Option<(usize, Theme)>,
     logical: Vec<(Line<'static>, Range<usize>)>,
     width: Option<u16>,
     rows: Vec<Line<'static>>,
@@ -97,6 +99,7 @@ impl MarkdownPreview {
         &mut self,
         buffer: &TextBuffer,
         area: Rect,
+        theme: Theme,
     ) -> Option<MarkdownAnchor> {
         if !self.restore_pending
             || area.width < 7
@@ -105,24 +108,32 @@ impl MarkdownPreview {
         {
             return None;
         }
-        let last = self.prepare_view(buffer, area.width - 2, area.height - 1);
+        let last = self.prepare_view(buffer, area.width - 2, area.height - 1, theme);
         Some(self.anchor(last))
     }
 
-    fn prepare_view(&mut self, buffer: &TextBuffer, width: u16, height: u16) -> usize {
-        self.prepare(buffer, width);
+    fn prepare_view(
+        &mut self,
+        buffer: &TextBuffer,
+        width: u16,
+        height: u16,
+        theme: Theme,
+    ) -> usize {
+        self.prepare(buffer, width, theme);
         let last = self.rows.len().saturating_sub(usize::from(height));
         self.top = self.top.min(last);
         last
     }
 
-    /// Rebuilds parsed lines on an edit, and wrapped rows on an edit or resize.
-    fn prepare(&mut self, buffer: &TextBuffer, width: u16) {
-        if self.revision != Some(buffer.revision()) {
-            self.logical = MarkdownLines::parse(buffer.as_str());
-            self.revision = Some(buffer.revision());
+    /// Refreshes the parsed colors when the text or theme changes, and wraps to the current width.
+    fn prepare(&mut self, buffer: &TextBuffer, width: u16, theme: Theme) {
+        let revision = buffer.revision();
+        let layout_changed = self.revision.map(|(revision, _)| revision) != Some(revision)
+            || self.width != Some(width);
+        if self.revision != Some((revision, theme)) {
+            self.logical = MarkdownLines::parse(buffer.as_str(), theme);
+            self.revision = Some((revision, theme));
             self.width = None;
-            self.last_source = None;
         }
         if self.width != Some(width) {
             self.rows.clear();
@@ -141,14 +152,16 @@ impl MarkdownPreview {
                 }
             }
             self.width = Some(width);
-            self.last_source = None;
+            if layout_changed {
+                self.last_source = None;
+            }
         }
     }
 
     /// Draws the preview and records its vertical scrolling range and hit targets.
     pub(super) fn draw(
         &mut self,
-        frame: &mut Frame<'_>,
+        frame: &mut UiFrame<'_, '_>,
         buffer: &TextBuffer,
         target: &mut EditorViewTarget,
         language: Language,
@@ -156,12 +169,17 @@ impl MarkdownPreview {
         source: Option<MarkdownAnchor>,
     ) {
         let area = target.area;
-        let title = if focused { HEADING } else { MUTED };
+        let palette = frame.palette;
+        let title = if focused {
+            palette.syntax(SyntaxColor::Function)
+        } else {
+            palette.muted
+        };
         label(
             frame,
             row(area, 0),
             &language.text("editor-markdown-preview"),
-            TERMINAL_STYLE.fg(title).add_modifier(Modifier::BOLD),
+            palette.canvas().fg(title).add_modifier(Modifier::BOLD),
         );
         target.preview_last = Some(0);
         if area.width < 7 || area.height < 2 {
@@ -172,13 +190,13 @@ impl MarkdownPreview {
                 frame,
                 row(area, 1),
                 &language.text("editor-markdown-too-large"),
-                TERMINAL_STYLE,
+                palette.canvas(),
             );
             return;
         }
         // Reserve a margin and a scrollbar column so the text never shifts with overflow.
         let body = Rect::new(area.x + 1, area.y + 1, area.width - 2, area.height - 1);
-        let last = self.prepare_view(buffer, body.width, body.height);
+        let last = self.prepare_view(buffer, body.width, body.height, palette.theme);
         if self.restore_pending && source.is_some() {
             self.restore_pending = false;
             self.last_source = source;
@@ -213,6 +231,7 @@ impl MarkdownPreview {
 
 #[derive(Default)]
 struct MarkdownLines {
+    theme: Theme,
     lines: Vec<(Line<'static>, Range<usize>)>,
     line: Vec<Span<'static>>,
     source: Option<Range<usize>>,
@@ -256,7 +275,8 @@ impl MarkdownTable {
     }
 
     fn finish(self, output: &mut MarkdownLines) {
-        let divider = TERMINAL_STYLE.fg(MUTED);
+        let palette = output.palette();
+        let divider = palette.canvas().fg(palette.muted);
         for (row, source) in self.rows {
             output.event = source;
             output.write("│ ", divider);
@@ -281,10 +301,14 @@ impl MarkdownTable {
 }
 
 impl MarkdownLines {
-    fn parse(text: &str) -> Vec<(Line<'static>, Range<usize>)> {
+    fn parse(text: &str, theme: Theme) -> Vec<(Line<'static>, Range<usize>)> {
         let options =
             Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-        let mut output = Self::default();
+        let mut output = Self {
+            theme,
+            ..Self::default()
+        };
+        let palette = theme.palette();
         for (event, source) in Parser::new_ext(text, options).into_offset_iter() {
             output.event = source;
             match event {
@@ -293,17 +317,20 @@ impl MarkdownLines {
                 Event::Text(text) | Event::Html(text) | Event::InlineHtml(text) => {
                     output.multiline(&text, output.style());
                 }
-                Event::Code(text) => output.write(&text, output.style().fg(CODE)),
+                Event::Code(text) => output.write(
+                    &text,
+                    output.style().fg(palette.syntax(SyntaxColor::String)),
+                ),
                 Event::SoftBreak => output.write(" ", output.style()),
                 Event::HardBreak => output.line_break(),
                 Event::Rule => {
-                    output.write("────────────", TERMINAL_STYLE.fg(MUTED));
+                    output.write("────────────", palette.canvas().fg(palette.muted));
                     output.block_break();
                 }
                 Event::TaskListMarker(checked) => {
                     output.write(
                         if checked { "[x] " } else { "[ ] " },
-                        TERMINAL_STYLE.fg(HEADING),
+                        palette.canvas().fg(palette.syntax(SyntaxColor::Function)),
                     );
                 }
                 _ => {}
@@ -323,6 +350,7 @@ impl MarkdownLines {
     }
 
     fn start(&mut self, tag: Tag<'_>) {
+        let palette = self.palette();
         match tag {
             Tag::Heading { .. } => {
                 self.heading = true;
@@ -347,9 +375,9 @@ impl MarkdownLines {
                 if let Some(number) = self.lists.last_mut().and_then(Option::as_mut) {
                     let marker = format!("{number}. ");
                     *number = number.saturating_add(1);
-                    self.write(&marker, TERMINAL_STYLE.fg(MUTED));
+                    self.write(&marker, palette.canvas().fg(palette.muted));
                 } else {
-                    self.write("• ", TERMINAL_STYLE.fg(MUTED));
+                    self.write("• ", palette.canvas().fg(palette.muted));
                 }
             }
             Tag::TableHead | Tag::TableRow => {
@@ -361,12 +389,16 @@ impl MarkdownLines {
             Tag::Strong => self.push_style(Style::new().add_modifier(Modifier::BOLD)),
             Tag::Emphasis => self.push_style(Style::new().add_modifier(Modifier::ITALIC)),
             Tag::Strikethrough => self.push_style(Style::new().add_modifier(Modifier::CROSSED_OUT)),
-            Tag::Link { .. } => {
-                self.push_style(Style::new().fg(LINK).add_modifier(Modifier::UNDERLINED))
-            }
-            Tag::Image { .. } => {
-                self.push_style(Style::new().fg(MUTED).add_modifier(Modifier::ITALIC))
-            }
+            Tag::Link { .. } => self.push_style(
+                Style::new()
+                    .fg(palette.syntax(SyntaxColor::Type))
+                    .add_modifier(Modifier::UNDERLINED),
+            ),
+            Tag::Image { .. } => self.push_style(
+                Style::new()
+                    .fg(palette.muted)
+                    .add_modifier(Modifier::ITALIC),
+            ),
             _ => {}
         }
     }
@@ -424,15 +456,23 @@ impl MarkdownLines {
         }
     }
 
+    fn palette(&self) -> &'static Palette {
+        self.theme.palette()
+    }
+
     fn style(&self) -> Style {
+        let palette = self.palette();
+        let canvas = palette.canvas();
         let base = if self.heading {
-            TERMINAL_STYLE.fg(HEADING).add_modifier(Modifier::BOLD)
+            canvas
+                .fg(palette.syntax(SyntaxColor::Function))
+                .add_modifier(Modifier::BOLD)
         } else if self.table_head {
-            TERMINAL_STYLE.add_modifier(Modifier::BOLD)
+            canvas.add_modifier(Modifier::BOLD)
         } else if self.code {
-            TERMINAL_STYLE.fg(CODE)
+            canvas.fg(palette.syntax(SyntaxColor::String))
         } else {
-            TERMINAL_STYLE
+            canvas
         };
         self.inline.last().map_or(base, |style| base.patch(*style))
     }
@@ -464,13 +504,14 @@ impl MarkdownLines {
         if text.is_empty() {
             return;
         }
+        let palette = self.palette();
         let source = self.source.get_or_insert_with(|| self.event.clone());
         source.end = source.end.max(self.event.end);
         if self.line.is_empty() && self.table.is_none() {
             let indent = self.lists.len().saturating_sub(1).min(6) * 2 + usize::from(self.code) * 2;
             if self.quotes > 0 || indent > 0 {
                 let prefix = format!("{}{}", "│ ".repeat(self.quotes.min(6)), " ".repeat(indent));
-                append(&mut self.line, &prefix, TERMINAL_STYLE.fg(MUTED));
+                append(&mut self.line, &prefix, palette.canvas().fg(palette.muted));
             }
         }
         // Markdown entities and raw source can both contain terminal controls.

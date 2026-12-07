@@ -181,6 +181,12 @@ pub(crate) fn shortcuts(language: Language) -> impl Iterator<Item = ShortcutRow>
     .chain(shortcut_section(
         "shortcuts-section-explorer",
         [
+            Command::SearchPaths.details(),
+            Command::SearchText.details(),
+            ("shortcut-search-mode", "Tab"),
+            ("shortcut-search-case", "Alt+C"),
+            ("shortcut-search-whole-word", "Alt+W"),
+            ("shortcut-search-regex", "Alt+R"),
             ("shortcut-explorer-select", "↑ / ↓"),
             ("shortcut-explorer-toggle", "← / →"),
             ("shortcut-explorer-open", "Enter"),
@@ -206,6 +212,7 @@ pub(crate) fn shortcuts(language: Language) -> impl Iterator<Item = ShortcutRow>
             ("shortcut-redo", "Ctrl+Y / Ctrl+Shift+Z"),
             ("shortcut-delete", "Backspace / Delete"),
             ("shortcut-delete-word", "Ctrl+Backspace / Delete"),
+            ("shortcut-overwrite-mode", "Insert"),
             ("shortcut-completion", "Ctrl+Space / F4"),
             ("shortcut-indent", "Tab"),
             ("shortcut-newline", "Enter"),

@@ -36,8 +36,8 @@ fn editor_scrollbar_tracks_wheel_and_caret_and_disappears_when_the_file_fits() -
     assert_eq!(x + 2, screen.editor.right() - 1);
     assert_eq!(buffer[(x, y)].symbol(), DOUBLE_VERTICAL.thumb);
     assert_eq!(buffer[(x, bottom)].symbol(), DOUBLE_VERTICAL.track);
-    assert_eq!(buffer[(x, y)].bg, Color::Reset);
-    assert_eq!(buffer[(x, bottom)].bg, Color::Reset);
+    assert_eq!(buffer[(x, y)].bg, Color::Rgb(18, 18, 18));
+    assert_eq!(buffer[(x, bottom)].bg, Color::Rgb(18, 18, 18));
     assert_eq!(buffer[(x + 1, y)].symbol(), " ");
 
     for _ in 0..4 {
@@ -72,7 +72,7 @@ fn editor_scrollbar_tracks_wheel_and_caret_and_disappears_when_the_file_fits() -
     assert!(resized.editor_scroll.track.is_empty());
     assert_eq!(terminal.backend().buffer()[(x, y)].symbol(), " ");
     assert_eq!(
-        app.active_tab().expect("the long file is open").views[0].top,
+        app.active_text().expect("the long file is open").views[0].top,
         0
     );
     Ok(())
@@ -230,7 +230,10 @@ fn keeps_unsaved_edits_until_the_user_confirms_closing() -> io::Result<()> {
         "Close dirty.txt and discard unsaved changes?"
     ));
     click(&mut app, &screen, screen.cancel);
-    assert_eq!(app.tabs[0].document.buffer.as_str(), "unsaved original");
+    assert_eq!(
+        app.tabs[0].text().unwrap().document.buffer.as_str(),
+        "unsaved original"
+    );
     assert_eq!(app.active, Some(1));
 
     let screen = render(&mut terminal, &mut app);

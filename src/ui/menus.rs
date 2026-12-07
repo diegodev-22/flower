@@ -7,7 +7,6 @@
 //! supplies the selected item independently of what fits on screen.
 
 use ratatui::{
-    Frame,
     layout::Rect,
     style::{Color, Modifier, Style},
     widgets::Block,
@@ -19,26 +18,27 @@ use crate::{
     i18n::Language,
 };
 
-use super::{ACCENT, INK, PANE, Screen, TERMINAL_STYLE, TEXT, label, popup, row, style};
+use super::{Screen, UiFrame, label, palette::Palette, popup, row, style};
 
 pub(super) fn bar(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     area: Rect,
     language: Language,
     overlay: &Overlay,
     border: Color,
     screen: &mut Screen,
 ) {
+    let palette = frame.palette;
     screen.topbar = area;
     let content = if area.height >= 3 {
         let block = Block::bordered()
             .border_style(Style::new().fg(border))
-            .style(TERMINAL_STYLE);
+            .style(palette.canvas());
         let content = block.inner(area);
         frame.render_widget(block, area);
         content
     } else {
-        frame.render_widget(Block::default().style(TERMINAL_STYLE), area);
+        frame.render_widget(Block::default().style(palette.canvas()), area);
         area
     };
     let mut x = content.x;
@@ -48,9 +48,9 @@ pub(super) fn bar(
         let target = Rect::new(x, content.y, width, content.height);
         let active = matches!(overlay, Overlay::Menu { menu: active, .. } if menu == *active);
         let button_style = if active {
-            style(INK, ACCENT)
+            style(palette.ink, palette.accent)
         } else {
-            TERMINAL_STYLE
+            palette.canvas()
         };
         label(
             frame,
@@ -65,23 +65,19 @@ pub(super) fn bar(
     let width = display_width(&brand) as u16 + 1;
     if width <= content.right().saturating_sub(x) {
         let branding = Rect::new(content.right() - width, content.y, width, content.height);
-        label(
-            frame,
-            branding,
-            &brand,
-            TERMINAL_STYLE.add_modifier(Modifier::DIM),
-        );
+        label(frame, branding, &brand, palette.canvas().fg(palette.muted));
     }
 }
 
 pub(super) fn dropdown(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     menu: Menu,
     selected: usize,
     language: Language,
     border: Color,
     screen: &mut Screen,
 ) {
+    let palette = frame.palette;
     let bounds = frame.area();
     let items = menu.items();
     let width = bounds.width.min(match menu {
@@ -122,14 +118,19 @@ pub(super) fn dropdown(
         };
         let title = format!(" {}{suffix}", language.text(title));
         let text = columns(&title, shortcut, target.width, 16);
-        label(frame, target, &text, option_style(selected == index));
+        label(
+            frame,
+            target,
+            &text,
+            option_style(palette, selected == index),
+        );
         screen.menu_rows.push((item, target));
     }
 }
 
 /// Draws the Explorer popup beside the pointer, clamped to the terminal edges.
 pub(super) fn explorer_menu(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     target: &ExplorerTarget,
     anchor: ratatui::layout::Position,
     selected: usize,
@@ -137,6 +138,7 @@ pub(super) fn explorer_menu(
     border: Color,
     screen: &mut Screen,
 ) {
+    let palette = frame.palette;
     let items = ExplorerAction::items(target.directory);
     let name = file_name(&target.path);
     let width = items
@@ -165,7 +167,12 @@ pub(super) fn explorer_menu(
     {
         let rect = row(inner, (index - start) as u16);
         let title = format!(" {}", language.text(item.label()));
-        label(frame, rect, &title, option_style(selected == index));
+        label(
+            frame,
+            rect,
+            &title,
+            option_style(palette, selected == index),
+        );
         screen.explorer_actions.push((index, rect));
     }
 }
@@ -183,10 +190,10 @@ fn columns(title: &str, keys: &str, width: u16, desired_keys: usize) -> String {
     format!("{text}{:gap$}{}", "", clip_line(keys, 0, keys_width))
 }
 
-fn option_style(selected: bool) -> Style {
+fn option_style(palette: &Palette, selected: bool) -> Style {
     if selected {
-        style(INK, ACCENT)
+        style(palette.ink, palette.accent)
     } else {
-        style(TEXT, PANE)
+        style(palette.text, palette.pane)
     }
 }

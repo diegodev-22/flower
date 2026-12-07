@@ -7,6 +7,7 @@
 
 pub(crate) mod console;
 mod file_dialog;
+mod graphics;
 #[cfg(windows)]
 mod tab_title;
 
@@ -70,6 +71,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
     // The backend flushes at frame boundaries; batch its small escape sequences.
     let output = BufWriter::new(stdout.lock());
     let mut terminal = Some(Terminal::new(CrosstermBackend::new(output))?);
+    let mut graphics = graphics::SixelImages::for_terminal();
     #[cfg(windows)]
     let mut tab_title = tab_title::TabTitle::new();
     let mut terminal_height = terminal
@@ -88,6 +90,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
         redraw |= app.consoles.drain() | app.poll_source_control();
         redraw |= app.git.hover.poll(now);
         redraw |= app.poll_completion();
+        redraw |= app.poll_project_search(now);
         if now >= next_refresh {
             app.refresh();
             app.checkpoint_workspace();
@@ -104,6 +107,8 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
         }
         let edits_ready = now >= edit_idle_until;
         redraw |= app.expire_status(now);
+        redraw |= app.update_images();
+        redraw |= graphics.poll();
         redraw |= app.update_syntax(edits_ready, terminal_height);
         redraw |= app.update_line_markers(now, edits_ready);
         if redraw {
@@ -115,7 +120,13 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
             );
             let active_terminal = terminal.as_mut().expect("the terminal is active");
             active_terminal.draw(|frame| {
-                screen = ui::draw(frame, app, session.pointer_reset.is_none());
+                screen = ui::draw(
+                    frame,
+                    app,
+                    session.pointer_reset.is_none(),
+                    graphics.enabled(),
+                );
+                graphics.draw(frame.buffer_mut(), &screen.image_views, app.language());
             })?;
             app.update_commit_hover(&screen, Instant::now());
             session.set_resize_pointer(active_terminal.backend_mut(), screen.resize_pointer)?;
@@ -134,10 +145,14 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
             selection_scroll,
             app.completion_deadline(),
             app.git.hover.deadline(),
+            app.search.deadline(),
             app.status_deadline(),
             (!app.consoles.sessions.is_empty()
                 || app.git.needs_poll()
                 || app.git.hover.needs_poll()
+                || app.search.needs_poll()
+                || app.images_busy()
+                || graphics.busy()
                 || app.completion_busy()
                 || app.line_markers_busy())
             .then(|| now + PANEL_POLL_INTERVAL),
@@ -148,7 +163,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
         if event::poll(deadline.saturating_duration_since(Instant::now()))? {
             let previous = app
                 .active_tab_index()
-                .zip(app.active_tab().map(|tab| tab.document.buffer.revision()));
+                .zip(app.active_text().map(|tab| tab.document.buffer.revision()));
             let event = event::read()?;
             if let event::Event::Resize(_, height) = event {
                 terminal_height = height;
@@ -157,12 +172,13 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
             if let Some((index, revision)) = previous
                 && app.active_tab_index() == Some(index)
                 && app
-                    .active_tab()
+                    .active_text()
                     .is_some_and(|tab| tab.document.buffer.revision() != revision)
             {
                 // Draw the edit first, then wait for a pause before parsing or polling files.
                 edit_idle_until = Instant::now() + EDIT_IDLE;
                 next_refresh = next_refresh.max(edit_idle_until);
+                app.refresh_project_search();
             }
             if let Some(command) = app.take_path_picker_request() {
                 let directory = app.path_picker_directory().to_path_buf();

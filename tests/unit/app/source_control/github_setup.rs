@@ -90,7 +90,7 @@ fn guides_users_through_installation_and_sign_in_when_github_cli_is_missing() ->
 fn render(terminal: &mut Terminal<TestBackend>, app: &mut App) -> (ui::Screen, String) {
     let mut screen = ui::Screen::default();
     terminal
-        .draw(|frame| screen = ui::draw(frame, app, true))
+        .draw(|frame| screen = ui::draw(frame, app, true, false))
         .expect("test backend renders");
     let text = terminal
         .backend()

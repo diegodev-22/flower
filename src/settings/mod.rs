@@ -22,7 +22,7 @@ use directories::ProjectDirs;
 use crate::i18n::Language;
 pub(crate) use border_color::BorderColor;
 pub(crate) use editing::{EditingOption, EditingPreferences};
-pub(crate) use interface::ExplorerSide;
+pub(crate) use interface::{ExplorerSide, Theme};
 pub(crate) use workspace::{
     PanelSession, ProjectSession, SessionFocus, WorkspaceSession, WorkspaceStore,
 };
@@ -33,6 +33,7 @@ pub(crate) struct Preferences {
     pub(crate) language: Language,
     pub(crate) border_color: BorderColor,
     pub(crate) explorer_side: ExplorerSide,
+    pub(crate) theme: Theme,
     pub(crate) editing: EditingPreferences,
 }
 
@@ -71,6 +72,11 @@ impl Preferences {
                     .find(|side| side.details().0 == text)
             },
         );
+        let theme = read_choice(folder, "theme", previous.theme, Theme::default(), |text| {
+            Theme::ALL
+                .into_iter()
+                .find(|theme| theme.details().0 == text)
+        });
         let mut editing = EditingPreferences::default();
         for option in EditingOption::ALL {
             let enabled = read_choice(
@@ -86,6 +92,7 @@ impl Preferences {
             language,
             border_color,
             explorer_side,
+            theme,
             editing,
         }
     }
@@ -101,6 +108,9 @@ impl Preferences {
         }
         if self.explorer_side != baseline.explorer_side {
             updated.explorer_side = self.explorer_side;
+        }
+        if self.theme != baseline.theme {
+            updated.theme = self.theme;
         }
         for option in EditingOption::ALL {
             let enabled = self.editing.enabled(option);
@@ -196,7 +206,13 @@ impl Settings {
         } else {
             Ok(())
         };
-        let mut result = language.and(border).and(explorer_side);
+        let theme = if preferences.theme != self.saved_preferences.theme {
+            self.write_preference("theme", preferences.theme.details().0)
+                .map(|()| self.saved_preferences.theme = preferences.theme)
+        } else {
+            Ok(())
+        };
+        let mut result = language.and(border).and(explorer_side).and(theme);
         for option in EditingOption::ALL {
             let enabled = preferences.editing.enabled(option);
             if self.saved_preferences.editing.enabled(option) != enabled {

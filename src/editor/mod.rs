@@ -6,6 +6,7 @@
 //! external changes and deciding whether it is safe to replace the file.
 
 mod history;
+pub(crate) mod image;
 pub(crate) mod line_changes;
 pub(crate) mod snippets;
 pub(crate) mod syntax;

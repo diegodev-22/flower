@@ -5,6 +5,8 @@
 //! Keeping dispatch in the application lets workbench tests submit terminal
 //! events and use the same command paths as interactive sessions.
 
+use std::time::Instant;
+
 mod keyboard;
 mod mouse;
 
@@ -18,14 +20,19 @@ use super::App;
 impl App {
     /// Handles input and returns whether the workbench needs to be redrawn.
     pub(crate) fn handle(&mut self, event: Event, screen: &Screen) -> bool {
+        let query_revision = self.search.input.revision();
         match event {
             Event::Key(key) if key.kind != KeyEventKind::Release => {
                 self.scroll_drag = None;
+                self.console_mouse_capture = None;
                 self.selecting_text = false;
                 self.pointer = None;
                 self.key(key, screen);
             }
             Event::Mouse(mouse) if mouse.kind == MouseEventKind::Moved => {
+                if self.forward_console_mouse(mouse, screen) {
+                    return true;
+                }
                 return self.mouse_moved(Position::new(mouse.column, mouse.row), screen);
             }
             Event::Mouse(mouse) => self.mouse(mouse, screen),
@@ -35,6 +42,7 @@ impl App {
             }
             Event::Resize(..) => {
                 self.scroll_drag = None;
+                self.console_mouse_capture = None;
                 self.selecting_text = false;
                 self.reveal_editor_cursors();
                 if let Some(explorer) = &mut self.explorer {
@@ -46,9 +54,13 @@ impl App {
                 self.dismiss_completion();
                 self.pointer = None;
                 self.scroll_drag = None;
+                self.console_mouse_capture = None;
                 self.selecting_text = false;
             }
             _ => return false,
+        }
+        if self.search.input.revision() != query_revision && self.search.open {
+            self.search.request(Instant::now());
         }
         true
     }

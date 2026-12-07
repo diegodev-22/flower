@@ -75,7 +75,7 @@ impl App {
         {
             return None;
         }
-        let tab = self.active_tab()?;
+        let tab = self.active_text()?;
         let buffer = &tab.document.buffer;
         buffer.selection().is_none().then(|| Anchor {
             path: tab.document.path.clone(),
@@ -123,7 +123,7 @@ impl App {
             }
             return;
         };
-        let Some(tab) = self.active_tab() else {
+        let Some(tab) = self.active_text() else {
             return;
         };
         if tab.document.buffer.as_str().len() > lsp::MAX_DOCUMENT_BYTES {
@@ -174,7 +174,7 @@ impl App {
         let Some(client) = &self.completion.client else {
             return;
         };
-        let Some(tab) = self.active_tab() else {
+        let Some(tab) = self.active_text() else {
             return;
         };
         let buffer = &tab.document.buffer;
@@ -212,7 +212,7 @@ impl App {
     fn show_snippets(&mut self, anchor: &Anchor, language: Language, manual: bool) {
         let javascript = language.server == lsp::Server::TypeScript;
         let items: Vec<_> = self
-            .active_tab()
+            .active_text()
             .filter(|_| javascript || language.server == lsp::Server::Rust)
             .map(|tab| {
                 snippets::matching(&tab.document.buffer, manual)
@@ -238,7 +238,7 @@ impl App {
         };
         self.show_snippets(&anchor, language, false);
         if self.completion.items.is_empty()
-            && let Some(tab) = self.active_tab()
+            && let Some(tab) = self.active_text()
             && tab.document.buffer.as_str().len() <= lsp::MAX_DOCUMENT_BYTES
             && snippets::completion_prefix(
                 &tab.document.buffer,
@@ -370,7 +370,7 @@ impl App {
                     let suggestion = completion.items.swap_remove(completion.selected);
                     self.dismiss_completion();
                     let slot = self.editor_view_slot(self.editor_side);
-                    if let Some(tab) = self.active_tab_mut() {
+                    if let Some(tab) = self.active_text_mut() {
                         let buffer = &mut tab.document.buffer;
                         let applied = match suggestion {
                             Choice::Snippet(snippet, javascript) => {

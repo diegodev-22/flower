@@ -10,11 +10,12 @@ use ratatui::{
     Terminal,
     backend::TestBackend,
     layout::{Position, Rect},
-    style::Modifier,
+    style::{Color, Modifier},
 };
 
 use super::{App, click, key, mouse, render, screen_contains};
 use crate::app::EditorSide;
+use crate::settings::Theme;
 
 #[test]
 fn toggles_between_markdown_source_and_formatted_read_only_text() -> io::Result<()> {
@@ -84,11 +85,18 @@ fn toggles_between_markdown_source_and_formatted_read_only_text() -> io::Result<
             .modifier
             .contains(Modifier::CROSSED_OUT)
     );
+    let heading = find_text(&terminal, rect, "Project title").expect("heading is visible");
+    assert_eq!(cells[heading].fg, Color::Rgb(139, 217, 232));
+    app.settings.preferences.theme = Theme::Light;
+    let preview = render(&mut terminal, &mut app);
+    let cells = terminal.backend().buffer();
+    assert_eq!(cells[heading].fg, Color::Rgb(12, 85, 100));
+    assert_eq!(cells[heading].bg, Color::Rgb(245, 247, 250));
 
     key(&mut app, &preview, KeyCode::Char('x'), KeyModifiers::NONE);
     app.handle(Event::Paste("no edit".to_owned()), &preview);
     assert_eq!(
-        app.active_tab()
+        app.active_text()
             .expect("Markdown is open")
             .document
             .buffer
@@ -150,7 +158,7 @@ fn updates_a_split_preview_from_unsaved_edits_and_scrolls_both_ways() -> io::Res
         find_text(&terminal, preview_view.area, "Section 03").map(|p| p.y),
         Some(preview_view.area.y + 1)
     );
-    let earlier = app.tabs[0].views[0].top;
+    let earlier = app.tabs[0].text().unwrap().views[0].top;
     mouse(
         &mut app,
         &split,
@@ -158,7 +166,7 @@ fn updates_a_split_preview_from_unsaved_edits_and_scrolls_both_ways() -> io::Res
         preview_view.area.as_position(),
     );
     let split = render(&mut terminal, &mut app);
-    assert!(app.tabs[0].views[0].top > earlier);
+    assert!(app.tabs[0].text().unwrap().views[0].top > earlier);
     let preview_view = split
         .editor_view(EditorSide::Secondary)
         .expect("preview pane");
@@ -194,11 +202,11 @@ fn updates_a_split_preview_from_unsaved_edits_and_scrolls_both_ways() -> io::Res
     key(&mut app, &scrolled, KeyCode::Home, KeyModifiers::NONE);
     let top = render(&mut terminal, &mut app);
     assert!(find_text(&terminal, right.area, "Unsaved heading").is_some());
-    assert_eq!(app.tabs[0].views[0].top, 0);
+    assert_eq!(app.tabs[0].text().unwrap().views[0].top, 0);
     key(&mut app, &top, KeyCode::Char('w'), KeyModifiers::CONTROL);
     assert_eq!(app.tabs.len(), 1);
     assert!(!app.editor_is_preview(EditorSide::Secondary));
-    assert!(app.tabs[0].document.is_dirty());
+    assert!(app.tabs[0].is_dirty());
     Ok(())
 }
 

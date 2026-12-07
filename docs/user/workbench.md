@@ -50,9 +50,10 @@ the running shells active. `Ctrl+Shift+V` pastes into the focused shell, while
 
 ## Settings
 
-- **General** selects the interface language, workbench border color, and
-  Explorer side. Use `Up` / `Down` to choose a setting and `Left` / `Right` to
-  change it; press `Enter` or select **Apply** to save.
+- **General** selects the interface language, workbench border color, Explorer
+  side, and Light or Dark theme. Use `Up` / `Down` to choose a setting and
+  `Left` / `Right` to change it. The theme previews immediately; press `Enter`
+  or select **Apply** to save it. Dark is the default.
 - **Editing** controls visual wrapping, line numbers, indentation guides, and
   automatic delimiter pairing. Use `Up` / `Down` to select an option and
   `Left` / `Right` or `Space` to change it; select **Apply** to save.

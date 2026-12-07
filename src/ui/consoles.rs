@@ -4,29 +4,29 @@
 //! session. Each visible grid has its own scrollbar and mouse target.
 
 use ratatui::{
-    Frame,
     layout::{Constraint, Layout, Rect},
-    style::{Color, Modifier, Style},
+    style::Modifier,
 };
 
 use crate::app::{App, ConsoleAction, Consoles, Focus, Overlay};
 use crate::editor::text::display_width;
 
 use super::{
-    ACCENT, Axis, BAR, ConsoleGridTarget, INK, MIN_CONSOLE_GRID_WIDTH, MUTED, Screen,
-    TERMINAL_STYLE, TEXT, label, pane, pane_scrollbar, row, style, workbench_border,
+    Axis, ConsoleGridTarget, MIN_CONSOLE_GRID_WIDTH, Screen, UiFrame, label, pane, pane_scrollbar,
+    row, style,
 };
 
-pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
+pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Screen) {
+    let palette = frame.palette;
     let area = screen.terminal_panel;
     if area.is_empty() {
         return;
     }
     let language = app.language();
     let focused = app.focus == Focus::Terminal && matches!(app.overlay, Overlay::None);
-    let border = workbench_border(app.settings.preferences.border_color, focused);
+    let border = palette.workbench_border(app.settings.preferences.border_color, focused);
     let title = format!(" {} ", language.text("terminal-title"));
-    let block = pane(&title, border, TERMINAL_STYLE);
+    let block = pane(&title, border, palette.canvas());
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let [header, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inner);
@@ -95,16 +95,21 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         ])
         .areas(area);
         if !split.is_empty() {
-            label(frame, split, split_marker, style(MUTED, BAR));
+            label(
+                frame,
+                split,
+                split_marker,
+                style(palette.muted, palette.bar),
+            );
         }
         let selection = if index == consoles.active {
-            style(INK, ACCENT)
+            style(palette.ink, palette.accent)
         } else {
-            style(MUTED, BAR)
+            style(palette.muted, palette.bar)
         };
         label(frame, select, &format!(" {title} "), selection);
         if !close.is_empty() {
-            label(frame, close, "×", style(MUTED, BAR));
+            label(frame, close, "×", style(palette.muted, palette.bar));
         }
         screen.console_buttons.extend([
             (ConsoleAction::Select(index), select),
@@ -169,6 +174,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         screen.console_grids.push(ConsoleGridTarget {
             index,
             area,
+            cells: grid_area,
             scroll,
         });
         let area = grid_area;
@@ -176,9 +182,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
             for x in 0..area.width {
                 if let Some(cell) = terminal.cell(y, x) {
                     let output = &mut frame.buffer_mut()[(area.x + x, area.y + y)];
-                    let mut style = Style::new()
-                        .fg(color(cell.fgcolor()))
-                        .bg(color(cell.bgcolor()));
+                    let mut style = palette.console(cell.fgcolor(), cell.bgcolor());
                     for (enabled, modifier) in [
                         (cell.bold(), Modifier::BOLD),
                         (cell.dim(), Modifier::DIM),
@@ -214,7 +218,8 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     }
 }
 
-fn draw_toolbar(frame: &mut Frame<'_>, area: Rect, targets: &mut Vec<(ConsoleAction, Rect)>) {
+fn draw_toolbar(frame: &mut UiFrame<'_, '_>, area: Rect, targets: &mut Vec<(ConsoleAction, Rect)>) {
+    let palette = frame.palette;
     let buttons = [
         (ConsoleAction::New, " + "),
         (ConsoleAction::Split, " ◫ "),
@@ -227,7 +232,7 @@ fn draw_toolbar(frame: &mut Frame<'_>, area: Rect, targets: &mut Vec<(ConsoleAct
             break;
         }
         let button = Rect::new(right - width, area.y, width, 1);
-        label(frame, button, title, style(TEXT, BAR));
+        label(frame, button, title, style(palette.text, palette.bar));
         targets.push((action, button));
         right = button.x;
     }
@@ -259,12 +264,4 @@ fn session_list_width(consoles: &Consoles, body_width: u16) -> u16 {
         .unwrap_or_default();
     let content_width = u16::try_from(content_width).unwrap_or(u16::MAX);
     content_width.min(21).min(body_width.saturating_sub(1) / 2)
-}
-
-fn color(color: vt100::Color) -> Color {
-    match color {
-        vt100::Color::Default => Color::Reset,
-        vt100::Color::Idx(index) => Color::Indexed(index),
-        vt100::Color::Rgb(r, g, b) => Color::Rgb(r, g, b),
-    }
 }

@@ -22,6 +22,7 @@ const SCROLL_LINES: isize = 3;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pane {
     Explorer,
+    Search,
     Editor(EditorSide),
     Console(usize),
     Git,
@@ -33,6 +34,7 @@ impl Pane {
         match (self, axis) {
             (Self::Explorer, Axis::Vertical) => screen.explorer_scroll,
             (Self::Explorer, Axis::Horizontal) => screen.explorer_horizontal,
+            (Self::Search, Axis::Vertical) => screen.search_scroll,
             (Self::Editor(side), Axis::Vertical) => screen
                 .editor_view(side)
                 .map_or(ScrollTarget::default(), |view| view.scroll),
@@ -45,7 +47,9 @@ impl Pane {
                 .find(|grid| grid.index == index)
                 .map_or_else(ScrollTarget::default, |grid| grid.scroll),
             (Self::Git, Axis::Vertical) => screen.git_scroll,
-            (Self::Console(_) | Self::Git, Axis::Horizontal) => ScrollTarget::default(),
+            (Self::Console(_) | Self::Git | Self::Search, Axis::Horizontal) => {
+                ScrollTarget::default()
+            }
             (Self::Shortcuts, _) => screen.shortcut_scroll,
         }
     }
@@ -121,10 +125,15 @@ impl App {
         if focus != Focus::Explorer {
             return false;
         }
-        let pane = Pane::Explorer;
         matches!(self.overlay, Overlay::None)
             && (self.pointer.is_some_and(|point| area.contains(point))
-                || matches!(self.scroll_drag, Some(ScrollDrag::Bar { pane: target, .. }) if target == pane))
+                || matches!(
+                    self.scroll_drag,
+                    Some(ScrollDrag::Bar {
+                        pane: Pane::Explorer | Pane::Search,
+                        ..
+                    })
+                ))
     }
 
     /// Shows only the scrollbars belonging to the hovered or dragged editor group.
@@ -340,7 +349,11 @@ impl App {
             Overlay::None if screen.terminal_panel.contains(point) => screen
                 .console_at(point)
                 .map(|grid| Pane::Console(grid.index)),
-            Overlay::None if screen.explorer.contains(point) => Some(Pane::Explorer),
+            Overlay::None if screen.explorer.contains(point) => Some(if self.search.open {
+                Pane::Search
+            } else {
+                Pane::Explorer
+            }),
             Overlay::None if screen.editor.contains(point) => screen
                 .editor_view_at(point)
                 .map(|view| Pane::Editor(view.side)),
@@ -382,6 +395,11 @@ impl App {
         position: impl FnOnce(usize) -> usize,
     ) {
         let (origin, last) = match (&mut self.overlay, pane) {
+            (Overlay::None, Pane::Search) if axis == Axis::Vertical => {
+                self.search.reveal_selection = false;
+                let last = last_row(self.search.results.matches.len(), screen.search_results);
+                (&mut self.search.top, last)
+            }
             (Overlay::None, Pane::Explorer) => {
                 let Some(explorer) = &mut self.explorer else {
                     return;
@@ -421,7 +439,7 @@ impl App {
                     return;
                 }
                 let slot = self.editor_view_slot(side);
-                let Some(tab) = self.tabs.get_mut(tab_index) else {
+                let Some(tab) = self.tabs.get_mut(tab_index).and_then(super::Tab::text_mut) else {
                     return;
                 };
                 let view = &mut tab.views[slot];

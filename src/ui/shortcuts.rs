@@ -5,7 +5,6 @@
 //! participate in scrolling and page calculations.
 
 use ratatui::{
-    Frame,
     layout::{Constraint, Layout, Rect},
     style::{Color, Modifier},
 };
@@ -16,18 +15,16 @@ use crate::{
     i18n::Language,
 };
 
-use super::{
-    ACCENT, Axis, BAR, INK, MUTED, PANE, Screen, TEXT, label, row, scrollbar, settings_dialog,
-    style,
-};
+use super::{Axis, Screen, UiFrame, label, row, scrollbar, settings_dialog, style};
 
 pub(super) fn draw(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     language: Language,
     border: Color,
     top: &mut usize,
     screen: &mut Screen,
 ) {
+    let palette = frame.palette;
     let inner = settings_dialog(frame, (86, 27), language, "settings-shortcuts", border);
     let padding = u16::from(inner.height >= 9);
     let [_, list, _, footer] = Layout::vertical([
@@ -63,15 +60,20 @@ pub(super) fn draw(
                 frame,
                 row(bindings, index),
                 &language.text(title),
-                style(border, PANE).add_modifier(Modifier::BOLD),
+                style(border, palette.pane).add_modifier(Modifier::BOLD),
             ),
             ShortcutRow::Binding { action, keys: text } => {
                 let action = format!("  {}", language.text(action));
-                label(frame, row(actions, index), &action, style(TEXT, PANE));
+                label(
+                    frame,
+                    row(actions, index),
+                    &action,
+                    style(palette.text, palette.pane),
+                );
                 let text = format!(" {text} ");
                 let mut keycap = row(keys, index);
                 keycap.width = keycap.width.min(display_width(&text) as u16);
-                label(frame, keycap, &text, style(TEXT, BAR));
+                label(frame, keycap, &text, style(palette.text, palette.bar));
             }
         }
     }
@@ -83,20 +85,21 @@ pub(super) fn draw(
             Axis::Vertical,
             *top,
             last,
-            style(border, PANE),
-            style(MUTED, PANE),
+            style(border, palette.pane),
+            style(palette.muted, palette.pane),
         );
     }
     draw_footer(frame, footer, language, screen);
 }
 
-fn draw_footer(frame: &mut Frame<'_>, area: Rect, language: Language, screen: &mut Screen) {
+fn draw_footer(frame: &mut UiFrame<'_, '_>, area: Rect, language: Language, screen: &mut Screen) {
+    let palette = frame.palette;
     let close = format!(" {} [Esc] ", language.text("button-close"));
     let [_, button] = Layout::horizontal([
         Constraint::Min(0),
         Constraint::Length(area.width.min(display_width(&close) as u16)),
     ])
     .areas(area);
-    label(frame, button, &close, style(INK, ACCENT));
+    label(frame, button, &close, style(palette.ink, palette.accent));
     screen.cancel = button;
 }

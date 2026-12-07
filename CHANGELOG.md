@@ -9,6 +9,21 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Toggle overwrite mode in editable files with `Insert`, with an `INS`/`OVR`
+  indicator in the status bar.
+- Forward mouse input, including wheel scrolling, to terminal applications
+  that request it, with page-key scrolling for alternate-screen apps without
+  mouse support.
+- Give the integrated terminal more space by default, advertise truecolor, and
+  keep split sessions wide enough for interactive command-line interfaces.
+- Open PNG, JPEG, WebP, GIF, BMP, and ICO files in read-only editor tabs.
+  Images fit the pane, keep their aspect ratio, and show their original
+  dimensions. Animated images show their first frame.
+- Search project files, folders, and text from the Explorer toolbar. Use
+  `Ctrl+P` for paths or `Ctrl+Shift+F` for content, and open text matches
+  directly in the editor.
+- Choose a Light or Dark theme in General settings. Preview the theme before
+  applying it across the workbench and other open Noria instances.
 - Hover over a commit in Git / GitHub to see its author, date and time, commit
   message and short hash, and counts for changed files, insertions, and deletions.
   Long messages wrap, with mouse-wheel scrolling when they exceed the terminal height.
@@ -113,6 +128,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Draw continuous Explorer tree branches with elbows for the last sibling.
+  The guides also follow provisional files and folders during creation.
 - Synchronize vertical scrolling between Markdown source and its split preview.
 - Group the refresh, expand, and close buttons in the Git / GitHub toolbar.
 - Expand Rust source and test documentation to explain module responsibilities,
@@ -131,9 +148,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - The top bar shows **Noria** at the right, and the bottom bar shows the path
   of the active file or project folder.
 - The tab close button has its own background and highlights on hover.
-- The default Terminal theme inherits the terminal background, including its
-  color and transparency. General settings uses compact language and border
-  color selectors.
+- General settings uses compact selectors for language, border color, and theme.
 - Settings uses roomier layouts and groups keyboard shortcuts by task.
   The selected border color also applies to menus and dialogs.
 - Settings keeps descriptions and navigation instructions out of the menus
@@ -171,6 +186,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Render image previews with native Sixel pixels in Windows Terminal, keeping
+  fine details that were lost in character-cell previews.
 - Keep the Git commit tooltip next to the mouse pointer and flip it away from
   the terminal edge when needed.
 - Wait one second before showing the tooltip for a hovered Git commit.

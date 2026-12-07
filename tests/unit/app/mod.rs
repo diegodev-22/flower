@@ -9,11 +9,13 @@ mod editing;
 mod editor_split;
 mod explorer;
 mod general;
+mod images;
 mod line_markers;
 mod markdown;
 mod panels;
 mod path_dialog;
 mod scroll;
+mod search;
 mod tabs;
 mod workspace;
 mod workspace_session;
@@ -135,7 +137,7 @@ fn selects_copies_and_pastes_between_the_editor_and_path_dialog() -> io::Result<
     key(&mut app, &screen, KeyCode::Char('v'), control);
     key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
     let buffer = &app
-        .active_tab()
+        .active_text()
         .expect("second file opened")
         .document
         .buffer;
@@ -150,14 +152,14 @@ fn selects_copies_and_pastes_between_the_editor_and_path_dialog() -> io::Result<
     );
     key(&mut app, &screen, KeyCode::Char('x'), control);
     let buffer = &app
-        .active_tab()
+        .active_text()
         .expect("second file remains active")
         .document
         .buffer;
     assert!(buffer.as_str().is_empty());
     key(&mut app, &screen, KeyCode::Char('v'), control);
     let buffer = &app
-        .active_tab()
+        .active_text()
         .expect("second file remains active")
         .document
         .buffer;
@@ -287,7 +289,7 @@ fn screen_contains(terminal: &Terminal<TestBackend>, text: &str) -> bool {
 }
 
 fn active_selection(app: &App) -> Option<&str> {
-    app.active_tab()?.document.buffer.selected_text()
+    app.active_text()?.document.buffer.selected_text()
 }
 
 fn render(terminal: &mut Terminal<TestBackend>, app: &mut App) -> Screen {
@@ -310,7 +312,7 @@ fn render(terminal: &mut Terminal<TestBackend>, app: &mut App) -> Screen {
 fn render_frame(terminal: &mut Terminal<TestBackend>, app: &mut App) -> Screen {
     let mut screen = Screen::default();
     terminal
-        .draw(|frame| screen = ui::draw(frame, app, true))
+        .draw(|frame| screen = ui::draw(frame, app, true, false))
         .expect("test backend renders");
     screen
 }

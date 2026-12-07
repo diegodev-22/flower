@@ -5,7 +5,6 @@
 //! comparison so input can dispatch the action represented by the cell.
 
 use ratatui::{
-    Frame,
     layout::{Constraint, Layout, Margin, Position, Rect},
     style::{Color, Modifier},
     text::{Line, Span},
@@ -24,19 +23,20 @@ use crate::{
 };
 
 use super::{
-    ACCENT, Axis, BAR, INK, MUTED, PANE, Screen, TERMINAL_STYLE, TEXT, WARNING, buttons,
-    buttons_in_row, dialog, dialogs::field, label, pane, pane_scrollbar, popup, popup_content, row,
-    style, text::wrap_line, workbench_border,
+    Axis, Screen, UiFrame, buttons, buttons_in_row, dialog, dialogs::field, label, pane,
+    pane_scrollbar, popup, popup_content, row, style, text::wrap_line,
 };
 
-pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
+pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Screen) {
+    let palette = frame.palette;
+    let base = palette.canvas();
     let area = screen.git_panel;
     if area.is_empty() {
         return;
     }
     let language = app.language();
     let focused = app.focus == Focus::Git && matches!(app.overlay, Overlay::None);
-    let border = workbench_border(app.settings.preferences.border_color, focused);
+    let border = palette.workbench_border(app.settings.preferences.border_color, focused);
     let git = &mut app.git;
     let title = language.text("git-menu");
     let title = if display_width(&title) + 4 <= usize::from(area.width) {
@@ -45,7 +45,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
         "Git"
     };
     let title = format!(" {title} ");
-    let block = pane(&title, border, TERMINAL_STYLE);
+    let block = pane(&title, border, base);
     let inner = block.inner(area);
     frame.render_widget(block, area);
     if inner.is_empty() {
@@ -65,7 +65,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
                 |notice| notice.render(language),
             )
         };
-        label(frame, line, &format!(" {text}"), TERMINAL_STYLE.fg(MUTED));
+        label(frame, line, &format!(" {text}"), base.fg(palette.muted));
         if inner.height >= 3 && !git.needs_poll() && git.notice.is_none() {
             let init = language.text("git-init");
             buttons_in_row(
@@ -95,12 +95,17 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
             frame,
             input,
             &language.text("git-message"),
-            style(MUTED, BAR),
+            style(palette.muted, palette.bar),
         );
     } else {
         field(frame, input, &git.message, &mut git.message_left, editing);
     }
-    label(frame, button, &format!(" {commit} "), style(INK, ACCENT));
+    label(
+        frame,
+        button,
+        &format!(" {commit} "),
+        style(palette.ink, palette.accent),
+    );
     screen.git_buttons.push((GitAction::Commit, button));
     if inner.height < 4 {
         return;
@@ -116,7 +121,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
     screen.git_list = Rect::new(inner.x, inner.y + list_top, inner.width, height);
     if let Some(notice) = notice.filter(|_| notice_height != 0) {
         let row = row(inner, inner.height - 2);
-        label(frame, row, &notice, TERMINAL_STYLE.fg(MUTED));
+        label(frame, row, &notice, base.fg(palette.muted));
         screen.git_buttons.push((GitAction::Output, row));
     }
     let last = git.list_len().saturating_sub(usize::from(height));
@@ -131,11 +136,12 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
 
 /// Shows commit metadata beside the pointer without changing the row's click target.
 pub(super) fn draw_commit_tooltip(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     app: &App,
     screen: &mut Screen,
     border: Color,
 ) {
+    let palette = frame.palette;
     let Some((index, point)) = app.hovered_git_commit(screen) else {
         return;
     };
@@ -162,13 +168,13 @@ pub(super) fn draw_commit_tooltip(
     let message = details
         .flatten()
         .map_or(commit.summary.as_str(), |details| &details.message);
-    let muted = style(MUTED, PANE);
+    let muted = style(palette.muted, palette.pane);
     let text = |value: &str| clip_line(value, 0, display_width(value));
     let metadata = format!("{} · {}", commit.author, commit.author_date);
     let header = Line::from(Span::styled(text(&metadata), muted));
     let body: Vec<_> = message
         .lines()
-        .map(|line| Line::from(Span::styled(text(line), style(TEXT, PANE))))
+        .map(|line| Line::from(Span::styled(text(line), style(palette.text, palette.pane))))
         .collect();
     let footer = match details {
         Some(Some(details)) => {
@@ -181,12 +187,12 @@ pub(super) fn draw_commit_tooltip(
                 Span::styled(", ", muted),
                 Span::styled(
                     count("git-commit-insertions", details.insertions),
-                    style(Color::Green, PANE),
+                    style(palette.added, palette.pane),
                 ),
                 Span::styled(", ", muted),
                 Span::styled(
                     count("git-commit-deletions", details.deletions),
-                    style(Color::Red, PANE),
+                    style(palette.removed, palette.pane),
                 ),
             ])
         }
@@ -232,6 +238,7 @@ pub(super) fn draw_commit_tooltip(
         .clamp(bounds.top(), bounds.bottom() - area.height);
     let last = rows.len() - visible;
     screen.git_tooltip_last = last;
+    screen.git_tooltip_area = area;
     let title = if last > 0 {
         format!("↕ {title}")
     } else {
@@ -291,7 +298,8 @@ fn commit_tooltip_columns(
     (width >= 4).then_some((x, width))
 }
 
-fn draw_controls(frame: &mut Frame<'_>, area: Rect, expanded: bool, screen: &mut Screen) {
+fn draw_controls(frame: &mut UiFrame<'_, '_>, area: Rect, expanded: bool, screen: &mut Screen) {
+    let palette = frame.palette;
     let controls = [
         (GitAction::Toggle, "×"),
         (GitAction::Expand, if expanded { "↘" } else { "↗" }),
@@ -309,19 +317,20 @@ fn draw_controls(frame: &mut Frame<'_>, area: Rect, expanded: bool, screen: &mut
         } else {
             symbol.to_owned()
         };
-        label(frame, button, &text, style(TEXT, BAR));
+        label(frame, button, &text, style(palette.text, palette.bar));
         screen.git_buttons.push((action, button));
         x = button.x;
     }
 }
 
 fn draw_branch(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     area: Rect,
     repo: &Repository,
     language: Language,
     screen: &mut Screen,
 ) {
+    let palette = frame.palette;
     let (action, title) = if repo.upstream {
         (GitAction::Sync, language.text("git-sync-short"))
     } else {
@@ -332,7 +341,12 @@ fn draw_branch(
     if width + 8 <= area.width {
         branch_area.width -= width + 1;
         let button = Rect::new(area.right() - width, area.y, width, 1);
-        label(frame, button, &format!(" {title} "), style(TEXT, BAR));
+        label(
+            frame,
+            button,
+            &format!(" {title} "),
+            style(palette.text, palette.bar),
+        );
         screen.git_buttons.push((action, button));
     }
     let detached = language.text("git-detached");
@@ -341,7 +355,7 @@ fn draw_branch(
         frame,
         branch_area,
         &truncate_end(&format!(" ⎇ {branch}"), branch_area.width),
-        style(TEXT, BAR),
+        style(palette.text, palette.bar),
     );
     screen
         .git_buttons
@@ -349,12 +363,14 @@ fn draw_branch(
 }
 
 fn draw_entries(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     repo: &Repository,
     language: Language,
     git: &SourceControl,
     screen: &mut Screen,
 ) {
+    let palette = frame.palette;
+    let base = palette.canvas();
     let list = screen.git_list;
     let history = repo.history_row();
     let graph_limit = (list.width / 4).clamp(1, HISTORY_GRAPH_COLUMNS);
@@ -393,7 +409,7 @@ fn draw_entries(
                 frame,
                 area,
                 &format!(" {title}"),
-                TERMINAL_STYLE.add_modifier(Modifier::BOLD),
+                base.add_modifier(Modifier::BOLD),
             );
         } else if index < history {
             let file_index = index - 1;
@@ -428,9 +444,14 @@ fn draw_entries(
             } else {
                 format!("{}{}", file.index, file.worktree)
             };
-            label(frame, target, &format!("{status} {name}"), TERMINAL_STYLE);
-            label(frame, stage, stage_label, style(TEXT, BAR));
-            label(frame, unstage, unstage_label, style(TEXT, BAR));
+            label(frame, target, &format!("{status} {name}"), base);
+            label(frame, stage, stage_label, style(palette.text, palette.bar));
+            label(
+                frame,
+                unstage,
+                unstage_label,
+                style(palette.text, palette.bar),
+            );
             screen.git_buttons.extend([
                 (GitAction::Diff(file_index), target),
                 (GitAction::Stage(file_index), stage),
@@ -477,18 +498,15 @@ fn draw_entries(
     }
 }
 
-fn draw_commit_file(frame: &mut Frame<'_>, area: Rect, file: &crate::app::CommitFile) {
+fn draw_commit_file(frame: &mut UiFrame<'_, '_>, area: Rect, file: &crate::app::CommitFile) {
+    let palette = frame.palette;
+    let base = palette.canvas();
     let color = match file.status {
-        'A' => Color::Green,
-        'D' => Color::Red,
-        _ => WARNING,
+        'A' => palette.added,
+        'D' => palette.removed,
+        _ => palette.warning,
     };
-    label(
-        frame,
-        area,
-        &file.status.to_string(),
-        TERMINAL_STYLE.fg(color),
-    );
+    label(frame, area, &file.status.to_string(), base.fg(color));
     let inset = area.width.min(2);
     let target = Rect::new(area.x + inset, area.y, area.width - inset, 1);
     let path = file.path.to_string_lossy();
@@ -499,11 +517,13 @@ fn draw_commit_file(frame: &mut Frame<'_>, area: Rect, file: &crate::app::Commit
     } else {
         path.into_owned()
     };
-    label(frame, target, &name, TERMINAL_STYLE);
+    label(frame, target, &name, base);
 }
 
 /// Renders Git's ASCII graph in a bounded gutter and returns the space for text.
-fn draw_graph(frame: &mut Frame<'_>, area: Rect, row: &HistoryRow, width: u16) -> Rect {
+fn draw_graph(frame: &mut UiFrame<'_, '_>, area: Rect, row: &HistoryRow, width: u16) -> Rect {
+    let palette = frame.palette;
+    let base = palette.canvas();
     let width = width.min(area.width.saturating_sub(2));
     let visible = usize::from(width);
     let graph = row.graph.as_bytes();
@@ -533,29 +553,10 @@ fn draw_graph(frame: &mut Frame<'_>, area: Rect, row: &HistoryRow, width: u16) -
         };
         frame.buffer_mut()[(area.x + column as u16, area.y)]
             .set_symbol(symbol)
-            .set_style(TERMINAL_STYLE.fg(branch_color(row.lane_colors[lane])));
+            .set_style(base.fg(palette.branch(row.lane_colors[lane])));
     }
     let offset = width + u16::from(width != 0);
     Rect::new(area.x + offset, area.y, area.width - offset, area.height)
-}
-
-/// Produces a vivid terminal color from a branch's stable color index.
-fn branch_color(index: usize) -> Color {
-    if index == 0 {
-        return Color::Rgb(218, 153, 95);
-    }
-
-    let hue = (index * 137 % 360) as u16;
-    let rising = (207 * (hue % 60) / 60) as u8;
-    let falling = 255 - rising;
-    match hue / 60 {
-        0 => Color::Rgb(255, 48 + rising, 48),
-        1 => Color::Rgb(falling, 255, 48),
-        2 => Color::Rgb(48, 255, 48 + rising),
-        3 => Color::Rgb(48, falling, 255),
-        4 => Color::Rgb(48 + rising, 48, 255),
-        _ => Color::Rgb(255, 48, falling),
-    }
 }
 
 /// Assigns a diagonal to the lane it continues toward on the next graph row.
@@ -595,9 +596,11 @@ fn graph_symbol(graph: &[u8], column: usize, line: u8, visible: usize) -> &'stat
 }
 
 /// Gives the subject priority and adds muted author text only in spare cells.
-fn draw_commit_summary(frame: &mut Frame<'_>, area: Rect, summary: &str, author: &str) {
+fn draw_commit_summary(frame: &mut UiFrame<'_, '_>, area: Rect, summary: &str, author: &str) {
+    let palette = frame.palette;
+    let base = palette.canvas();
     let title = truncate_end(summary, area.width);
-    label(frame, area, &title, TERMINAL_STYLE);
+    label(frame, area, &title, base);
     let offset = display_width(summary) + 1;
     if author.is_empty() || offset + 4 > usize::from(area.width) {
         return;
@@ -608,13 +611,14 @@ fn draw_commit_summary(frame: &mut Frame<'_>, area: Rect, summary: &str, author:
         frame,
         Rect::new(area.x + offset, area.y, width, 1),
         &truncate_end(author, width),
-        TERMINAL_STYLE.fg(Color::Rgb(145, 150, 159)),
+        base.fg(palette.git_author),
     );
 }
 
-fn draw_empty(frame: &mut Frame<'_>, area: Rect, language: Language, message: &'static str) {
+fn draw_empty(frame: &mut UiFrame<'_, '_>, area: Rect, language: Language, message: &'static str) {
+    let palette = frame.palette;
     let text = truncate_end(&format!(" {}", language.text(message)), area.width);
-    label(frame, area, &text, TERMINAL_STYLE.fg(MUTED));
+    label(frame, area, &text, palette.canvas().fg(palette.muted));
 }
 
 /// Adds an ellipsis within the available terminal cells without splitting graphemes.
@@ -629,12 +633,13 @@ pub(super) fn truncate_end(text: &str, width: u16) -> String {
 }
 
 pub(super) fn draw_dialog(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     git: &mut GitDialog,
     language: Language,
     border: Color,
     screen: &mut Screen,
 ) {
+    let palette = frame.palette;
     let (title, height) = match git {
         GitDialog::GithubSetup { feedback } => {
             draw_github_setup(frame, feedback.as_ref(), language, border, screen);
@@ -659,7 +664,7 @@ pub(super) fn draw_dialog(
                 frame,
                 row(body, 0),
                 &language.text("git-branch-name"),
-                style(TEXT, PANE),
+                style(palette.text, palette.pane),
             );
             screen.git_input = row(body, 1);
             field(frame, screen.git_input, input, left, true);
@@ -676,9 +681,9 @@ pub(super) fn draw_dialog(
             {
                 let target = row(body, (index - top) as u16);
                 let color = if index == *selected {
-                    style(MUTED, BAR)
+                    style(palette.muted, palette.bar)
                 } else {
-                    style(TEXT, PANE)
+                    style(palette.text, palette.pane)
                 };
                 label(frame, target, name, color);
                 screen.git_choices.push((index, target));
@@ -694,20 +699,20 @@ pub(super) fn draw_dialog(
                 .enumerate()
             {
                 let color = if line.starts_with('+') {
-                    Color::Green
+                    palette.added
                 } else if line.starts_with('-') {
-                    Color::Red
+                    palette.removed
                 } else if line.starts_with("@@") {
-                    WARNING
+                    palette.warning
                 } else {
-                    TEXT
+                    palette.text
                 };
                 let target = row(body, index as u16);
                 label(
                     frame,
                     target,
                     &clip_line(line, *left, usize::from(target.width)),
-                    style(color, PANE),
+                    style(color, palette.pane),
                 );
             }
         }
@@ -723,12 +728,13 @@ pub(super) fn draw_dialog(
 
 /// Shows the ordered installation and sign-in steps with individual copy targets.
 fn draw_github_setup(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     feedback: Option<&Message>,
     language: Language,
     border: Color,
     screen: &mut Screen,
 ) {
+    let palette = frame.palette;
     let (install, paste_install, copy_install, paste_sign_in) = if cfg!(windows) {
         (
             "github-cli-install-command",
@@ -791,7 +797,7 @@ fn draw_github_setup(
         height: actions_start.saturating_sub(u16::from(feedback.is_some())),
         ..inner
     };
-    let command_style = style(TEXT, BAR);
+    let command_style = style(palette.text, palette.bar);
     frame.render_widget(
         Paragraph::new(vec![
             Line::from(language.text("github-cli-missing")),
@@ -805,7 +811,7 @@ fn draw_github_setup(
             Line::from(language.text(paste_sign_in)),
             Line::from(language.text("github-cli-finish-sign-in")),
         ])
-        .style(style(TEXT, PANE))
+        .style(style(palette.text, palette.pane))
         .wrap(Wrap { trim: true }),
         body,
     );
@@ -814,7 +820,7 @@ fn draw_github_setup(
             frame,
             row(inner, body.height),
             &feedback.render(language),
-            style(TEXT, PANE),
+            style(palette.text, palette.pane),
         );
     }
 }

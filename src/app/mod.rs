@@ -11,10 +11,12 @@ mod consoles;
 mod editor_tabs;
 mod explorer;
 mod general;
+mod images;
 mod input;
 mod line_markers;
 mod menu;
 mod scroll;
+mod search;
 mod source_control;
 #[cfg(test)]
 #[path = "../../tests/unit/app/mod.rs"]
@@ -42,7 +44,9 @@ pub(crate) use explorer::{
     Entry, EntryNameAction, ExplorerAction, ExplorerTarget, NewEntryKind, OPEN_FOLDER_ICON,
 };
 pub(crate) use general::{Editing, General, GeneralField};
+pub(crate) use images::{ImageState, ImageTab};
 pub(crate) use menu::{Menu, MenuItem, ShortcutRow, shortcut_count, shortcuts};
+pub(crate) use search::{ProjectSearch, SearchAction, SearchMode};
 pub(crate) use source_control::{
     CommitComparison, CommitFile, DiffLine, GITHUB_CLI_INSTALL, GitAction, GitDecoration,
     GitDialog, GithubSetupAction, HISTORY_GRAPH_COLUMNS, HistoryRow, Repository, SourceControl,
@@ -71,6 +75,8 @@ pub(crate) enum Focus {
 pub(crate) enum Command {
     OpenFolder,
     OpenFile,
+    SearchPaths,
+    SearchText,
     Save,
     SaveAll,
     MarkdownPreview,
@@ -85,6 +91,8 @@ impl Command {
         match self {
             Self::OpenFolder => ("command-open-folder", "Ctrl+Shift+O"),
             Self::OpenFile => ("command-open-file", "Ctrl+O"),
+            Self::SearchPaths => ("command-search-paths", "Ctrl+P"),
+            Self::SearchText => ("command-search-text", "Ctrl+Shift+F"),
             Self::Save => ("command-save", "Ctrl+S"),
             Self::SaveAll => ("command-save-all", "Ctrl+Shift+S"),
             Self::MarkdownPreview => ("command-markdown-preview", "F9"),
@@ -159,7 +167,9 @@ pub(crate) struct App {
     pub(crate) settings: Settings,
     workspace_save_failed: bool,
     pub(crate) explorer: Option<Explorer>,
+    pub(crate) search: ProjectSearch,
     pub(crate) tabs: Vec<Tab>,
+    image_job: Option<images::ImageJob>,
     pending_project: Option<Explorer>,
     /// Active tab in the primary editor group.
     pub(crate) active: Option<usize>,
@@ -182,6 +192,7 @@ pub(crate) struct App {
     syntax_worker: SyntaxWorker,
     marker_job: Option<line_markers::MarkerJob>,
     scroll_drag: Option<scroll::ScrollDrag>,
+    console_mouse_capture: Option<usize>,
     selecting_text: bool,
     pub(crate) should_exit: bool,
     // Keep the presence lock until the rest of the workbench has shut down.
@@ -197,7 +208,9 @@ impl App {
             settings: Settings::default(),
             workspace_save_failed: false,
             explorer: None,
+            search: ProjectSearch::default(),
             tabs: Vec::new(),
+            image_job: None,
             pending_project: None,
             active: None,
             split_active: None,
@@ -216,6 +229,7 @@ impl App {
             syntax_worker: SyntaxWorker::default(),
             marker_job: None,
             scroll_drag: None,
+            console_mouse_capture: None,
             selecting_text: false,
             should_exit: false,
             workspace_store: None,
@@ -289,12 +303,15 @@ impl App {
             let _ = explorer.refresh();
         }
         self.refresh_active();
+        self.refresh_images();
         self.refresh_source_control(false);
     }
 
     fn command(&mut self, command: Command) {
         self.overlay = Overlay::None;
         match command {
+            Command::SearchPaths => self.open_search(SearchMode::Paths),
+            Command::SearchText => self.open_search(SearchMode::Text),
             Command::OpenFolder | Command::OpenFile => {
                 self.overlay = Overlay::OpenPath {
                     command,
@@ -332,7 +349,7 @@ impl App {
                 &self.tabs
             }
         };
-        if affected.iter().any(|tab| tab.document.is_dirty()) {
+        if affected.iter().any(|tab| tab.is_dirty()) {
             self.overlay = Overlay::ConfirmDiscard(action);
         } else {
             self.discard(action);

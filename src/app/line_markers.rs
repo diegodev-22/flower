@@ -19,6 +19,7 @@ use crate::editor::{
 
 use super::{
     App, Tab,
+    editor_tabs::TextTab,
     source_control::{LineBaseline, read_line_baseline},
 };
 
@@ -69,7 +70,7 @@ impl DocumentMarkers {
     }
 }
 
-impl Tab {
+impl TextTab {
     /// Refreshes the baseline on its own schedule and debounces text comparisons.
     fn prepare_markers(&mut self, now: Instant, allow_edits: bool) -> Option<MarkerJob> {
         let markers = &mut self.line_markers;
@@ -117,9 +118,10 @@ impl App {
                 continue;
             }
             if let Some(index) = self.editor_tab_index(side)
-                && let Some(job) = self.tabs[index].prepare_markers(now, allow_edits)
+                && let Some(tab) = self.tabs[index].text_mut()
+                && let Some(job) = tab.prepare_markers(now, allow_edits)
             {
-                self.tabs[index].line_markers.pending = true;
+                tab.line_markers.pending = true;
                 self.marker_job = Some(job);
                 break;
             }
@@ -146,6 +148,7 @@ impl App {
         let Some(tab) = self
             .tabs
             .iter_mut()
+            .filter_map(Tab::text_mut)
             .find(|tab| tab.line_markers.pending && tab.document.path == job.path)
         else {
             return false;

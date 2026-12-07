@@ -66,20 +66,20 @@ fn offers_templates_from_the_keyboard_and_while_typing_without_cargo() -> io::Re
     let screen = render(&mut terminal, &mut app);
     assert!(screen_contains(&terminal, "for item in iterable"));
     key(&mut app, &screen, KeyCode::Tab, KeyModifiers::NONE);
-    let buffer = &app.active_tab().expect("open Rust file").document.buffer;
+    let buffer = &app.active_text().expect("open Rust file").document.buffer;
     assert_eq!(buffer.selected_text(), Some("item"));
     assert_eq!(
         buffer.as_str(),
         "fn demo() {\r\n    for item in iterable {\r\n        \r\n    }\r\n}"
     );
     key(&mut app, &screen, KeyCode::Char('z'), KeyModifiers::CONTROL);
-    let buffer = &app.active_tab().expect("open Rust file").document.buffer;
+    let buffer = &app.active_text().expect("open Rust file").document.buffer;
     assert_eq!(buffer.as_str(), "fn demo() {\r\n    fo\r\n}");
     key(&mut app, &screen, KeyCode::Char('r'), KeyModifiers::NONE);
     let screen = render(&mut terminal, &mut app);
     assert!(app.completion_choices().is_some());
     key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
-    let buffer = &app.active_tab().expect("open Rust file").document.buffer;
+    let buffer = &app.active_text().expect("open Rust file").document.buffer;
     assert_eq!(buffer.as_str(), "fn demo() {\r\n    for\r\n    \r\n}");
     Ok(())
 }
@@ -129,7 +129,7 @@ fn completes_unsaved_rust_text_with_the_local_server() -> io::Result<()> {
     assert!(screen_contains(&terminal, "result_value"));
     key(&mut app, &screen, KeyCode::Tab, KeyModifiers::NONE);
     assert!(
-        app.active_tab()
+        app.active_text()
             .expect("Rust file open")
             .document
             .buffer
@@ -161,7 +161,7 @@ fn completes_unsaved_rust_text_with_the_local_server() -> io::Result<()> {
     );
     key(&mut app, &screen, KeyCode::Tab, KeyModifiers::NONE);
     assert!(
-        app.active_tab()
+        app.active_text()
             .expect("Rust file open")
             .document
             .buffer
@@ -293,7 +293,11 @@ fn check_server_completion(file: &std::path::Path, expected: &str) -> io::Result
         key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
     }
     key(&mut app, &screen, KeyCode::Tab, KeyModifiers::NONE);
-    let buffer = &app.active_tab().expect("file remains open").document.buffer;
+    let buffer = &app
+        .active_text()
+        .expect("file remains open")
+        .document
+        .buffer;
     assert!(buffer.as_str().contains(&format!(".{expected}")));
     Ok(())
 }

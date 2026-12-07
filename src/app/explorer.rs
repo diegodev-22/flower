@@ -88,46 +88,71 @@ pub(crate) enum EntryNameAction {
     Rename(ExplorerTarget),
 }
 
-/// A file or directory in the flattened tree, with its indentation level.
+/// A file or directory in the flattened tree and the guides leading to it.
 pub(crate) struct Entry {
     pub(crate) path: PathBuf,
-    pub(crate) depth: usize,
     pub(crate) directory: bool,
     pub(crate) expanded: bool,
+    last_siblings: Vec<bool>,
 }
 
 impl Entry {
-    /// Returns one compact vertical guide for each parent folder.
-    pub(crate) fn tree_prefix(depth: usize) -> String {
-        let mut prefix = String::with_capacity(1 + depth * "│ ".len());
+    pub(crate) fn depth(&self) -> usize {
+        self.last_siblings.len() - 1
+    }
+
+    /// Draws the ancestors that have more siblings, then joins the current entry.
+    ///
+    /// `continue_at` keeps a branch open when a provisional row follows its
+    /// former last sibling.
+    fn tree_prefix(last_siblings: &[bool], continue_at: Option<usize>) -> String {
+        let depth = last_siblings.len() - 1;
+        let mut prefix = String::with_capacity(1 + depth * "│ ".len() + "└─".len());
         prefix.push(' ');
-        for _ in 0..depth {
-            prefix.push_str("│ ");
+        for (level, &last) in last_siblings[..depth].iter().enumerate() {
+            prefix.push_str(if last && continue_at != Some(level) {
+                "  "
+            } else {
+                "│ "
+            });
         }
+        prefix.push_str(if last_siblings[depth] && continue_at != Some(depth) {
+            "└─"
+        } else {
+            "├─"
+        });
         prefix
     }
 
-    /// Returns the expansion marker and folder icon, each padded on the right.
-    /// Files have no markers, so their names start immediately after the guides.
-    pub(crate) fn markers(&self) -> (&'static str, &'static str) {
-        Self::markers_for(self.directory, self.expanded)
+    pub(crate) fn guides(&self, continue_at: Option<usize>) -> String {
+        Self::tree_prefix(&self.last_siblings, continue_at)
     }
 
-    /// Provides the same markers for a provisional row that has no disk entry yet.
-    pub(crate) fn markers_for(directory: bool, expanded: bool) -> (&'static str, &'static str) {
+    pub(crate) fn icon(&self) -> &'static str {
+        Self::icon_for(self.directory, self.expanded)
+    }
+
+    /// The folder icon also shows whether its children are visible.
+    fn icon_for(directory: bool, expanded: bool) -> &'static str {
         match (directory, expanded) {
-            (true, true) => ("v ", OPEN_FOLDER_ICON),
-            (true, false) => ("> ", CLOSED_FOLDER_ICON),
-            (false, _) => ("", ""),
+            (true, true) => OPEN_FOLDER_ICON,
+            (true, false) => CLOSED_FOLDER_ICON,
+            (false, _) => "",
         }
     }
 
     fn width(&self) -> usize {
-        let (chevron, icon) = self.markers();
-        let prefix = 1 + self.depth * TREE_INDENT + chevron.len();
-        let name_column = prefix + display_width_from(icon, prefix);
+        let prefix = 1 + self.last_siblings.len() * TREE_INDENT;
+        let name_column = prefix + display_width_from(self.icon(), prefix);
         name_column + display_width_from(&file_name(&self.path), name_column)
     }
+}
+
+/// A pending child and the rows whose branch must extend to the insertion point.
+pub(crate) struct CreationRow {
+    pub(crate) index: usize,
+    pub(crate) prefix: String,
+    pub(crate) continuation: Option<(usize, usize)>,
 }
 
 /// Holds the root, persisted expansion choices, and keyboard selection.
@@ -181,7 +206,7 @@ impl Explorer {
 
     /// Rebuilds the visible tree without following symlinks or junctions.
     pub(super) fn refresh(&mut self) -> io::Result<()> {
-        let mut pending = children(&self.root, 0, &self.expanded)?;
+        let mut pending = children(&self.root, &[], &self.expanded)?;
         self.languages = project_languages::languages(
             pending
                 .iter()
@@ -193,7 +218,7 @@ impl Explorer {
         while let Some(mut entry) = pending.pop() {
             if entry.expanded {
                 // A disappearing subfolder should not hide its siblings.
-                match children(&entry.path, entry.depth + 1, &self.expanded) {
+                match children(&entry.path, &entry.last_siblings, &self.expanded) {
                     Ok(children) => {
                         expanded.insert(entry.path.clone());
                         pending.extend(children);
@@ -263,20 +288,23 @@ impl Explorer {
         folder: &Path,
         directory: bool,
         name: &str,
-    ) -> Option<(usize, usize)> {
-        let (start, depth) = if folder == self.root {
-            (0, 0)
+    ) -> Option<CreationRow> {
+        let (start, parents) = if folder == self.root {
+            (0, &[][..])
         } else {
             let index = self
                 .rows
                 .iter()
                 .position(|entry| entry.path == folder && entry.expanded)?;
-            (index + 1, self.rows[index].depth + 1)
+            (index + 1, self.rows[index].last_siblings.as_slice())
         };
+        let depth = parents.len();
         let new_key = (!directory, name.to_lowercase(), OsStr::new(name));
         let mut index = start;
-        while let Some(entry) = self.rows.get(index).filter(|entry| entry.depth >= depth) {
-            if entry.depth == depth {
+        let mut previous_sibling = None;
+        let mut has_next_sibling = false;
+        while let Some(entry) = self.rows.get(index).filter(|entry| entry.depth() >= depth) {
+            if entry.depth() == depth {
                 let name = entry.path.file_name().unwrap_or_default();
                 let key = (
                     !entry.directory,
@@ -284,12 +312,24 @@ impl Explorer {
                     name,
                 );
                 if key >= new_key {
+                    has_next_sibling = true;
                     break;
                 }
+                previous_sibling = Some(index);
             }
             index += 1;
         }
-        Some((index, depth))
+        let mut last_siblings = parents.to_vec();
+        last_siblings.push(!has_next_sibling);
+        let mut prefix = Entry::tree_prefix(&last_siblings, None);
+        prefix.push_str(Entry::icon_for(directory, false));
+        Some(CreationRow {
+            index,
+            prefix,
+            continuation: previous_sibling
+                .filter(|_| !has_next_sibling)
+                .map(|previous| (previous, depth)),
+        })
     }
 
     /// Creates exactly one child without replacing an existing file or directory.
@@ -342,6 +382,18 @@ impl Explorer {
             self.select(row);
         }
         Ok(())
+    }
+
+    /// Opens every parent of a folder and selects that folder in the tree.
+    pub(super) fn reveal_folder(&mut self, path: &Path) -> io::Result<()> {
+        fs::read_dir(path)?;
+        self.expanded.extend(
+            path.ancestors()
+                .take_while(|folder| *folder != self.root)
+                .map(Path::to_path_buf),
+        );
+        self.left = 0;
+        self.refresh_and_select(path)
     }
 
     /// Updates the selected directory after checking that it can be read.
@@ -415,9 +467,10 @@ impl App {
                 entry_name_prompt(EntryNameAction::Rename(target), name)
             }
             ExplorerAction::Delete => {
-                let dirty = self.tabs.iter().any(|tab| {
-                    tab.document.path.starts_with(&target.path) && tab.document.is_dirty()
-                });
+                let dirty = self
+                    .tabs
+                    .iter()
+                    .any(|tab| tab.path().starts_with(&target.path) && tab.is_dirty());
                 Overlay::DeleteEntry {
                     target,
                     dirty,
@@ -505,6 +558,7 @@ impl App {
             self.set_status(Some(Message::error("status-file-error", error)));
         }
         self.refresh_source_control(false);
+        self.refresh_project_search();
     }
 
     fn entry_name_error(&mut self, message: &'static str, reason: io::Error) {
@@ -569,7 +623,7 @@ impl App {
         self.overlay = Overlay::None;
         let result = explorer.refresh();
         for index in (0..self.tabs.len()).rev() {
-            if self.tabs[index].document.path.starts_with(&path) {
+            if self.tabs[index].path().starts_with(&path) {
                 self.close_tab(index);
             }
         }
@@ -673,13 +727,13 @@ fn valid_entry_name(name: &str) -> bool {
     true
 }
 
-fn hidden_entry_name(name: &str) -> bool {
+pub(super) fn hidden_entry_name(name: &str) -> bool {
     name.eq_ignore_ascii_case(".git")
         || (name.starts_with(SAVE_PREFIX) && name.ends_with(SAVE_SUFFIX))
 }
 
 /// Returns siblings in reverse display order for a last-in, first-out traversal.
-fn children(root: &Path, depth: usize, expanded: &HashSet<PathBuf>) -> io::Result<Vec<Entry>> {
+fn children(root: &Path, parents: &[bool], expanded: &HashSet<PathBuf>) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(root)? {
         let Ok(entry) = entry else { continue };
@@ -703,7 +757,7 @@ fn children(root: &Path, depth: usize, expanded: &HashSet<PathBuf>) -> io::Resul
         entries.push(Entry {
             directory: kind.is_dir(),
             expanded: kind.is_dir() && expanded.contains(&path),
-            depth,
+            last_siblings: parents.to_vec(),
             path,
         });
     }
@@ -717,11 +771,15 @@ fn children(root: &Path, depth: usize, expanded: &HashSet<PathBuf>) -> io::Resul
             std::cmp::Reverse(entry.path.clone()),
         )
     });
+    // The first entry will be popped last because siblings are stored in reverse.
+    for (index, entry) in entries.iter_mut().enumerate() {
+        entry.last_siblings.push(index == 0);
+    }
     Ok(entries)
 }
 
 #[cfg(windows)]
-fn is_reparse_point(metadata: &fs::Metadata) -> bool {
+pub(super) fn is_reparse_point(metadata: &fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
 
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
@@ -729,6 +787,6 @@ fn is_reparse_point(metadata: &fs::Metadata) -> bool {
 }
 
 #[cfg(not(windows))]
-fn is_reparse_point(_: &fs::Metadata) -> bool {
+pub(super) fn is_reparse_point(_: &fs::Metadata) -> bool {
     false
 }

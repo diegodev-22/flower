@@ -5,10 +5,19 @@
 //! Rebuild the snapshot each frame so hidden panes and clipped controls do
 //! not keep mouse targets from an earlier layout.
 
-use ratatui::layout::{Position, Rect};
+use std::sync::Arc;
+
+use image::RgbaImage;
+use ratatui::{
+    layout::{Position, Rect},
+    style::Color,
+};
 
 use crate::{
-    app::{ConsoleAction, EditorSide, GeneralField, GitAction, GithubSetupAction, Menu, MenuItem},
+    app::{
+        ConsoleAction, EditorSide, GeneralField, GitAction, GithubSetupAction, Menu, MenuItem,
+        SearchAction,
+    },
     settings::EditingOption,
 };
 
@@ -22,6 +31,7 @@ pub(crate) struct Screen {
     pub(crate) explorer: Rect,
     pub(crate) explorer_rail: Rect,
     pub(crate) explorer_toggle: Rect,
+    pub(crate) explorer_search: Rect,
     pub(crate) explorer_new_file: Rect,
     pub(crate) explorer_new_folder: Rect,
     pub(crate) explorer_actions: Vec<(usize, Rect)>,
@@ -29,8 +39,14 @@ pub(crate) struct Screen {
     pub(crate) explorer_scroll: ScrollTarget,
     pub(crate) explorer_horizontal: ScrollTarget,
     pub(crate) explorer_left_limit: usize,
+    pub(crate) search_input: Rect,
+    pub(crate) search_buttons: Vec<(SearchAction, Rect)>,
+    pub(crate) search_results: Rect,
+    pub(crate) search_scroll: ScrollTarget,
     pub(crate) editor: Rect,
     pub(crate) editor_views: Vec<EditorViewTarget>,
+    pub(crate) image_views: Vec<ImageTarget>,
+    pub(super) native_images: bool,
     pub(crate) editor_text: Rect,
     pub(super) editor_caret: Option<Position>,
     pub(crate) editor_scroll: ScrollTarget,
@@ -67,8 +83,17 @@ pub(crate) struct Screen {
     pub(crate) git_list: Rect,
     pub(crate) git_scroll: ScrollTarget,
     pub(crate) git_tooltip_last: usize,
+    pub(super) git_tooltip_area: Rect,
     pub(crate) git_choices: Vec<(usize, Rect)>,
     pub(crate) github_setup_buttons: Vec<(GithubSetupAction, Rect)>,
+}
+
+/// An image pane that the terminal can paint at pixel resolution.
+pub(crate) struct ImageTarget {
+    pub(crate) side: EditorSide,
+    pub(crate) area: Rect,
+    pub(crate) raster: Arc<RgbaImage>,
+    pub(crate) background: Color,
 }
 
 /// A vertically resizable panel and its enclosing column.
@@ -89,6 +114,8 @@ pub(crate) struct TabTarget {
 pub(crate) struct ConsoleGridTarget {
     pub(crate) index: usize,
     pub(crate) area: Rect,
+    /// Cell area sent to the PTY, excluding the adjacent scroll bar.
+    pub(crate) cells: Rect,
     pub(crate) scroll: ScrollTarget,
 }
 
@@ -154,6 +181,12 @@ impl Screen {
         self.console_grids
             .iter()
             .find(|grid| grid.area.contains(point))
+    }
+
+    pub(crate) fn console_cells_at(&self, point: Position) -> Option<&ConsoleGridTarget> {
+        self.console_grids
+            .iter()
+            .find(|grid| grid.cells.contains(point))
     }
 
     pub(crate) fn panel_divider_at(&self, point: Position) -> Option<(Panel, u16, u16)> {

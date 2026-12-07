@@ -5,13 +5,13 @@
 //! The captured editor side remains the selection target even when a drag
 //! leaves its text area, so scrolling can extend that selection predictably.
 
-use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::layout::Position;
 
 use crate::{
     app::{
         App, Command, ConsoleAction, DiscardAction, EditorSide, ExplorerAction, Focus, GitAction,
-        GitDialog, NewEntryKind, Overlay,
+        GitDialog, NewEntryKind, Overlay, SearchAction, SearchMode,
     },
     ui::Screen,
 };
@@ -41,8 +41,13 @@ impl App {
                 screen.markdown_preview_button.contains(point),
                 screen.markdown_side_button.contains(point),
                 screen.explorer_toggle.contains(point),
+                screen.explorer_search.contains(point),
                 screen.explorer_new_file.contains(point),
                 screen.explorer_new_folder.contains(point),
+                screen
+                    .search_buttons
+                    .iter()
+                    .position(|(_, area)| area.contains(point)),
             )
         };
         let context_at = |point| {
@@ -107,6 +112,9 @@ impl App {
         let previous = self.pointer.replace(point);
         self.pointer_hover = false;
         if mouse.kind == MouseEventKind::Down(MouseButton::Right) {
+            if self.forward_console_mouse(mouse, screen) {
+                return;
+            }
             self.right_click(point, screen);
             return;
         }
@@ -139,6 +147,9 @@ impl App {
                 _ => {}
             }
         }
+        if self.forward_console_mouse(mouse, screen) {
+            return;
+        }
         if self.panel_wheel(mouse.kind, point, screen) {
             self.scroll_drag = None;
             return;
@@ -148,6 +159,86 @@ impl App {
         {
             self.click(point, screen, mouse.modifiers.contains(KeyModifiers::SHIFT));
         }
+    }
+
+    /// Routes tracked mouse input to the child terminal instead of the workbench.
+    pub(super) fn forward_console_mouse(&mut self, mouse: MouseEvent, screen: &Screen) -> bool {
+        if !matches!(self.overlay, Overlay::None) {
+            return false;
+        }
+        let point = Position::new(mouse.column, mouse.row);
+        let captured = matches!(mouse.kind, MouseEventKind::Drag(_) | MouseEventKind::Up(_))
+            .then_some(self.console_mouse_capture)
+            .flatten();
+        let wheel = matches!(
+            mouse.kind,
+            MouseEventKind::ScrollUp
+                | MouseEventKind::ScrollDown
+                | MouseEventKind::ScrollLeft
+                | MouseEventKind::ScrollRight
+        );
+        let grid = captured
+            .and_then(|index| screen.console_grids.iter().find(|grid| grid.index == index))
+            .or_else(|| screen.console_cells_at(point));
+        let grid = grid.or_else(|| wheel.then(|| screen.console_at(point)).flatten());
+        let Some(grid) = grid else {
+            if matches!(mouse.kind, MouseEventKind::Up(_)) {
+                self.console_mouse_capture = None;
+            }
+            return false;
+        };
+        if grid.cells.is_empty() {
+            return false;
+        }
+        let column = point.x.clamp(grid.cells.left(), grid.cells.right() - 1) - grid.cells.x + 1;
+        let row = point.y.clamp(grid.cells.top(), grid.cells.bottom() - 1) - grid.cells.y + 1;
+        let index = grid.index;
+        let event_kind = mouse.kind;
+        let result = self.consoles.sessions.get_mut(index).map(|session| {
+            let console = &mut session.console;
+            let mouse_mode = console.screen().mouse_protocol_mode();
+            if mouse_mode == vt100::MouseProtocolMode::None
+                && matches!(
+                    event_kind,
+                    MouseEventKind::ScrollUp | MouseEventKind::ScrollDown
+                )
+                && console.screen().alternate_screen()
+            {
+                let key = if event_kind == MouseEventKind::ScrollUp {
+                    KeyCode::PageUp
+                } else {
+                    KeyCode::PageDown
+                };
+                console
+                    .key(KeyEvent::new(key, KeyModifiers::NONE))
+                    .map(|()| true)
+            } else if captured.is_some() && mouse_mode == vt100::MouseProtocolMode::None {
+                Ok(true)
+            } else {
+                console.mouse(mouse, column, row)
+            }
+        });
+        let handled = match result {
+            Some(Ok(handled)) => handled || captured.is_some(),
+            Some(Err(error)) => {
+                self.set_status(Some(crate::i18n::Message::error("terminal-error", error)));
+                true
+            }
+            None => captured.is_some(),
+        };
+        if matches!(event_kind, MouseEventKind::Down(_)) && handled {
+            self.console_mouse_capture = Some(index);
+        } else if matches!(event_kind, MouseEventKind::Up(_)) {
+            self.console_mouse_capture = None;
+        }
+        if handled {
+            self.consoles.active = index;
+            self.focus = crate::app::Focus::Terminal;
+            self.pointer = Some(point);
+            self.pointer_hover = false;
+            self.scroll_drag = None;
+        }
+        handled
     }
 
     fn right_click(&mut self, point: Position, screen: &Screen) {
@@ -252,7 +343,12 @@ impl App {
             return;
         };
         let slot = self.editor_view_slot(side);
-        let Some(tab) = self.tabs.get_mut(index).filter(|_| !area.is_empty()) else {
+        let Some(tab) = self
+            .tabs
+            .get_mut(index)
+            .and_then(crate::app::Tab::text_mut)
+            .filter(|_| !area.is_empty())
+        else {
             return;
         };
         let view = &mut tab.views[slot];
@@ -436,6 +532,12 @@ impl App {
 
         if screen.explorer_toggle.contains(point) {
             self.set_explorer_collapsed(!self.explorer_collapsed);
+        } else if screen.explorer_search.contains(point) {
+            if self.search.open {
+                self.search_action(SearchAction::Close);
+            } else {
+                self.open_search(SearchMode::All);
+            }
         } else if screen.explorer_new_file.contains(point) {
             self.prompt_create_entry(NewEntryKind::File);
         } else if screen.explorer_new_folder.contains(point) {
@@ -483,7 +585,22 @@ impl App {
             }
         } else if screen.explorer.contains(point) {
             self.focus = Focus::Explorer;
-            if screen.explorer_rows.contains(point)
+            if screen.search_input.contains(point) {
+                let column = self.search.left + usize::from(point.x - screen.search_input.x);
+                self.search.input.move_to(0, column, extend);
+            } else if let Some(&(action, _)) = screen
+                .search_buttons
+                .iter()
+                .find(|(_, area)| area.contains(point))
+            {
+                self.search_action(action);
+            } else if screen.search_results.contains(point) {
+                let index = self.search.top + usize::from(point.y - screen.search_results.y);
+                if index < self.search.results.matches.len() {
+                    self.search.select(index);
+                    self.open_search_match(index);
+                }
+            } else if screen.explorer_rows.contains(point)
                 && let Some(explorer) = &mut self.explorer
             {
                 let index = explorer.top + usize::from(point.y - screen.explorer_rows.y);
@@ -507,7 +624,7 @@ impl App {
                 if text.contains(point) && self.active_tab_index().is_some() {
                     self.move_editor_pointer_in(point, text, side, extend);
                     self.selecting_text = true;
-                } else if !extend && let Some(tab) = self.active_tab_mut() {
+                } else if !extend && let Some(tab) = self.active_text_mut() {
                     tab.document.buffer.clear_selection();
                 }
             }

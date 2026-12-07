@@ -7,21 +7,18 @@
 use std::ops::Range;
 
 use ratatui::{
-    Frame,
     layout::Rect,
-    style::{Color, Style},
+    style::Style,
     text::{Line, Span},
 };
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::editor::{
-    syntax::SyntaxRun,
+    syntax::{SyntaxColor, SyntaxRun},
     text::{display_width, display_width_from, single_cell_ascii, visible_graphemes},
 };
 
-use super::{TEXT, style};
-
-const SELECTION_BG: Color = Color::Rgb(64, 64, 64);
+use super::{UiFrame, style};
 
 /// A logical line or wrapped fragment and the coordinates used to style it.
 ///
@@ -42,7 +39,8 @@ pub(super) struct TextLine<'a> {
 
 impl TextLine<'_> {
     /// Draws the horizontally visible cells with syntax and selection styles.
-    pub(super) fn draw(self, frame: &mut Frame<'_>, area: Rect) {
+    pub(super) fn draw(self, frame: &mut UiFrame<'_, '_>, area: Rect) {
+        let palette = frame.palette;
         let width = usize::from(area.width);
         if width == 0 || area.height == 0 {
             return;
@@ -60,12 +58,12 @@ impl TextLine<'_> {
                 .next_if(|run| run.end <= self.line_byte_offset + offset)
                 .is_some()
             {}
-            let foreground = syntax.peek().map(|run| {
-                let [r, g, b] = run.foreground;
-                Color::Rgb(r, g, b)
-            });
+            let foreground = syntax
+                .peek()
+                .filter(|run| run.foreground != SyntaxColor::Plain)
+                .map(|run| palette.syntax(run.foreground));
             if is_selected(offset) {
-                style(foreground.unwrap_or(TEXT), SELECTION_BG)
+                style(foreground.unwrap_or(palette.text), palette.selection)
             } else if let Some(color) = foreground {
                 self.base.fg(color)
             } else {
@@ -105,7 +103,7 @@ impl TextLine<'_> {
             {
                 buffer[(area.x + column as u16, area.y)]
                     .set_char(' ')
-                    .set_style(style(TEXT, SELECTION_BG));
+                    .set_style(style(palette.text, palette.selection));
             }
         }
     }

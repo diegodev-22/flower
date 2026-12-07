@@ -157,6 +157,22 @@ fn expands_commit_files_and_compares_the_selected_revisions() -> io::Result<()> 
     assert!(row_text(&terminal, before.area, y + 3).contains("3     // same"));
     assert!(row_text(&terminal, after.area, y + 3).contains("4     // same"));
 
+    app.settings.preferences.theme = crate::settings::Theme::Light;
+    render(&mut terminal, &mut app);
+    let cells = terminal.backend().buffer();
+    assert_eq!(
+        cells[(before.text.x + 4, y + 1)].bg,
+        Color::Rgb(246, 225, 228)
+    );
+    assert_eq!(
+        cells[(after.text.x + 4, y + 1)].bg,
+        Color::Rgb(219, 238, 226)
+    );
+    assert_eq!(
+        cells[(before.text.x + 4, y + 1)].fg,
+        Color::Rgb(101, 53, 134)
+    );
+
     app.settings
         .preferences
         .editing
@@ -189,7 +205,7 @@ fn expands_commit_files_and_compares_the_selected_revisions() -> io::Result<()> 
     assert_eq!(fs::read_to_string(&path)?, "worktree contents");
     click(&mut app, &scrolled, scrolled.comparison_close);
     assert_eq!(
-        app.active_tab().unwrap().document.buffer.as_str(),
+        app.active_text().unwrap().document.buffer.as_str(),
         "unsaved worktree contents"
     );
 

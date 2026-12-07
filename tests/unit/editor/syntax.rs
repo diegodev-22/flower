@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use super::{CHECKPOINT_INTERVAL, SyntaxHighlight};
+use super::{CHECKPOINT_INTERVAL, SyntaxColor, SyntaxHighlight};
 use crate::editor::text::TextBuffer;
 
 #[test]
@@ -16,42 +16,42 @@ fn colors_common_languages_and_configuration_formats() {
             "def greet():\n    return \"hello\"\n",
             "Python",
             "def",
-            [209, 170, 250],
+            SyntaxColor::Keyword,
         ),
         (
             "example.mjs",
             "const greeting = \"hello\";\n",
             "JavaScript",
             "const",
-            [209, 170, 250],
+            SyntaxColor::Keyword,
         ),
         (
             "example.ts",
             "const greeting: string = \"hello\";\n",
             "TypeScript",
             "const",
-            [209, 170, 250],
+            SyntaxColor::Keyword,
         ),
         (
             "example.html",
             "<main id=\"content\"></main>\n",
             "HTML",
             "main",
-            [209, 170, 250],
+            SyntaxColor::Keyword,
         ),
         (
             "Cargo.toml",
             "[package]\nname = \"example\"\n",
             "TOML",
             "\"example\"",
-            [167, 223, 161],
+            SyntaxColor::String,
         ),
         (
             "Dockerfile",
             "FROM alpine\nRUN echo hello\n",
             "Dockerfile",
             "FROM",
-            [209, 170, 250],
+            SyntaxColor::Keyword,
         ),
     ] {
         let syntax = SyntaxHighlight::prepare(Path::new(file), source, false, None, 0, |_| true)
@@ -79,9 +79,9 @@ fn highlights_rust_comments_strings_and_keywords_with_distinct_colors() {
     let syntax = SyntaxHighlight::prepare(Path::new("MAIN.RS"), source, false, None, 0, |_| true)
         .expect("Rust grammar");
     for (token, color) in [
-        ("let", [209, 170, 250]),
-        ("// string", [167, 223, 161]),
-        ("// comment", [201, 201, 201]),
+        ("let", SyntaxColor::Keyword),
+        ("// string", SyntaxColor::String),
+        ("// comment", SyntaxColor::Comment),
     ] {
         let byte = source.find(token).expect("test token exists");
         let run = syntax
@@ -106,11 +106,11 @@ fn keeps_multiline_grammar_state_when_publishing_the_first_screen() {
     })
     .expect("Rust grammar");
     let first_screen = first_screen.expect("first screen published");
-    assert_eq!(first_screen.line(0)[0].foreground, [201, 201, 201]);
+    assert_eq!(first_screen.line(0)[0].foreground, SyntaxColor::Comment);
     assert!(first_screen.line(1).is_empty());
     assert!(std::ptr::eq(first_screen.line(0), full.line(0)));
-    assert_eq!(full.line(1)[0].foreground, [201, 201, 201]);
-    assert_eq!(full.line(3)[0].foreground, [209, 170, 250]);
+    assert_eq!(full.line(1)[0].foreground, SyntaxColor::Comment);
+    assert_eq!(full.line(3)[0].foreground, SyntaxColor::Keyword);
 }
 
 #[test]
@@ -121,7 +121,7 @@ fn invalidates_downstream_grammar_state_when_a_multiline_comment_is_edited() {
     let syntax = SyntaxHighlight::prepare(path, buffer.as_str(), false, None, 0, |_| true)
         .expect("Rust grammar");
     let key_row = CHECKPOINT_INTERVAL + 1;
-    assert_eq!(syntax.line(key_row)[0].foreground, [201, 201, 201]);
+    assert_eq!(syntax.line(key_row)[0].foreground, SyntaxColor::Comment);
     buffer.clear_change();
     buffer.move_to(CHECKPOINT_INTERVAL, 0, false);
     buffer.delete();
@@ -132,7 +132,7 @@ fn invalidates_downstream_grammar_state_when_a_multiline_comment_is_edited() {
             true
         })
         .expect("Rust grammar");
-    assert_eq!(syntax.line(key_row)[0].foreground, [201, 201, 201]);
+    assert_eq!(syntax.line(key_row)[0].foreground, SyntaxColor::Comment);
     assert!(std::ptr::eq(syntax.line(0), updated.line(0)));
-    assert_eq!(updated.line(key_row)[0].foreground, [209, 170, 250]);
+    assert_eq!(updated.line(key_row)[0].foreground, SyntaxColor::Keyword);
 }

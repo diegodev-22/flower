@@ -17,8 +17,9 @@ use std::{
     thread,
 };
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use vt100::{MouseProtocolEncoding, MouseProtocolMode};
 
 const OUTPUT_CHUNK: usize = 8192;
 const SCROLLBACK_ROWS: usize = 2000;
@@ -52,6 +53,7 @@ impl Console {
         #[cfg(not(windows))]
         command.cwd(cwd);
         command.env("TERM", "xterm-256color");
+        command.env("COLORTERM", "truecolor");
         let size = PtySize::default();
         let pair = native_pty_system()
             .openpty(size)
@@ -170,6 +172,27 @@ impl Console {
     /// Returns an error if the input queue is full or has disconnected.
     pub(crate) fn key(&mut self, key: KeyEvent) -> io::Result<()> {
         self.send(key_bytes(key, self.screen().application_cursor()))
+    }
+
+    /// Sends a mouse event using the protocol requested by the child process.
+    ///
+    /// Coordinates are one-based cells local to the PTY. Returns `false` when
+    /// the child has not enabled mouse input.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the input queue is full or has disconnected.
+    pub(crate) fn mouse(&mut self, event: MouseEvent, column: u16, row: u16) -> io::Result<bool> {
+        let screen = self.screen();
+        let mode = screen.mouse_protocol_mode();
+        if !reports_mouse_event(mode, event.kind) {
+            return Ok(false);
+        }
+        if let Some(bytes) = mouse_bytes(event, column, row, mode, screen.mouse_protocol_encoding())
+        {
+            self.send(bytes)?;
+        }
+        Ok(true)
     }
 
     /// Pastes text using bracketed paste when the child has requested it.
@@ -346,3 +369,113 @@ fn control_byte(character: char) -> Option<u8> {
         _ => None,
     }
 }
+
+fn mouse_bytes(
+    event: MouseEvent,
+    column: u16,
+    row: u16,
+    mode: MouseProtocolMode,
+    encoding: MouseProtocolEncoding,
+) -> Option<Vec<u8>> {
+    let mut button = match event.kind {
+        MouseEventKind::Down(button) | MouseEventKind::Up(button) => mouse_button(button),
+        MouseEventKind::Drag(button) => {
+            if !matches!(
+                mode,
+                MouseProtocolMode::ButtonMotion | MouseProtocolMode::AnyMotion
+            ) {
+                return None;
+            }
+            mouse_button(button) | 32
+        }
+        MouseEventKind::Moved => {
+            if mode != MouseProtocolMode::AnyMotion {
+                return None;
+            }
+            35
+        }
+        MouseEventKind::ScrollUp => 64,
+        MouseEventKind::ScrollDown => 65,
+        MouseEventKind::ScrollLeft => 66,
+        MouseEventKind::ScrollRight => 67,
+    };
+    let release = matches!(event.kind, MouseEventKind::Up(_));
+    if release && mode == MouseProtocolMode::Press {
+        return None;
+    }
+    button += mouse_modifiers(event);
+    if matches!(event.kind, MouseEventKind::Up(_)) {
+        button = match encoding {
+            MouseProtocolEncoding::Sgr => button,
+            MouseProtocolEncoding::Default | MouseProtocolEncoding::Utf8 => {
+                3 + mouse_modifiers(event)
+            }
+        };
+    }
+
+    match encoding {
+        MouseProtocolEncoding::Sgr => Some(
+            format!(
+                "\x1b[<{button};{column};{row}{}",
+                if release { 'm' } else { 'M' }
+            )
+            .into_bytes(),
+        ),
+        MouseProtocolEncoding::Default => {
+            let [button, column, row] = [
+                u8::try_from(button + 32).ok()?,
+                u8::try_from(column + 32).ok()?,
+                u8::try_from(row + 32).ok()?,
+            ];
+            Some(vec![0x1b, b'[', b'M', button, column, row])
+        }
+        MouseProtocolEncoding::Utf8 => {
+            let mut bytes = vec![0x1b, b'[', b'M'];
+            for value in [button, column, row] {
+                bytes.extend_from_slice(
+                    char::from_u32(u32::from(value) + 32)?
+                        .encode_utf8(&mut [0; 4])
+                        .as_bytes(),
+                );
+            }
+            Some(bytes)
+        }
+    }
+}
+
+fn reports_mouse_event(mode: MouseProtocolMode, event: MouseEventKind) -> bool {
+    match event {
+        MouseEventKind::Moved => mode == MouseProtocolMode::AnyMotion,
+        MouseEventKind::Drag(_) => {
+            matches!(
+                mode,
+                MouseProtocolMode::ButtonMotion | MouseProtocolMode::AnyMotion
+            )
+        }
+        MouseEventKind::Up(_) => mode != MouseProtocolMode::None,
+        MouseEventKind::Down(_)
+        | MouseEventKind::ScrollUp
+        | MouseEventKind::ScrollDown
+        | MouseEventKind::ScrollLeft
+        | MouseEventKind::ScrollRight => mode != MouseProtocolMode::None,
+    }
+}
+
+fn mouse_button(button: MouseButton) -> u16 {
+    match button {
+        MouseButton::Left => 0,
+        MouseButton::Middle => 1,
+        MouseButton::Right => 2,
+    }
+}
+
+fn mouse_modifiers(event: MouseEvent) -> u16 {
+    let modifiers = event.modifiers;
+    u16::from(modifiers.contains(KeyModifiers::SHIFT)) * 4
+        + u16::from(modifiers.contains(KeyModifiers::ALT)) * 8
+        + u16::from(modifiers.contains(KeyModifiers::CONTROL)) * 16
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/terminal/console.rs"]
+mod tests;

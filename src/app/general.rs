@@ -6,10 +6,10 @@
 
 use crate::{
     i18n::{Language, Message},
-    settings::{BorderColor, EditingOption, ExplorerSide, Preferences},
+    settings::{BorderColor, EditingOption, ExplorerSide, Preferences, Theme},
 };
 
-use super::{App, Overlay};
+use super::{App, Overlay, Tab};
 
 impl App {
     /// Adopts settings saved by another instance and rebases any open dialog.
@@ -58,7 +58,12 @@ impl App {
             .into_iter()
             .any(|option| previous.editing.enabled(option) != current.editing.enabled(option))
         {
-            for view in self.tabs.iter_mut().flat_map(|tab| &mut tab.views) {
+            for view in self
+                .tabs
+                .iter_mut()
+                .filter_map(Tab::text_mut)
+                .flat_map(|tab| &mut tab.views)
+            {
                 view.reveal_cursor = true;
             }
         }
@@ -88,16 +93,22 @@ impl Editing {
     }
 }
 
-/// The fields that accept input. The terminal theme is the only theme for now.
+/// The editable fields in General, in display and keyboard order.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GeneralField {
     Language,
     BorderColor,
     ExplorerSide,
+    Theme,
 }
 
 impl GeneralField {
-    pub(crate) const ALL: [Self; 3] = [Self::Language, Self::BorderColor, Self::ExplorerSide];
+    pub(crate) const ALL: [Self; 4] = [
+        Self::Language,
+        Self::BorderColor,
+        Self::ExplorerSide,
+        Self::Theme,
+    ];
 }
 
 /// A snapshot of the pending preferences and the field targeted by arrow keys.
@@ -132,6 +143,9 @@ impl General {
             GeneralField::ExplorerSide => {
                 self.preferences.explorer_side =
                     cycle(&ExplorerSide::ALL, self.preferences.explorer_side, forward);
+            }
+            GeneralField::Theme => {
+                self.preferences.theme = cycle(&Theme::ALL, self.preferences.theme, forward);
             }
         }
     }

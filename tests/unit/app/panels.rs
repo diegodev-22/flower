@@ -20,7 +20,7 @@ use ratatui::{
 
 use super::{App, Settings, click, key, mouse, render, screen_contains};
 use crate::app::{ConsoleAction, Focus, GitAction};
-use crate::settings::ExplorerSide;
+use crate::settings::{ExplorerSide, Theme};
 
 #[test]
 fn collapses_explorer_and_git_at_the_scrollbar_header() -> std::io::Result<()> {
@@ -277,6 +277,10 @@ fn aligns_terminal_controls_and_resizes_compact_split_sessions() -> std::io::Res
 
     let mut terminal = Terminal::new(TestBackend::new(100, 40)).expect("test backend initializes");
     let screen = render(&mut terminal, &mut app);
+    assert!(
+        screen.terminal_panel.height > screen.editor.height,
+        "the initial terminal gives interactive apps more vertical space"
+    );
     let button = |action| {
         screen
             .console_buttons
@@ -367,9 +371,76 @@ fn aligns_terminal_controls_and_resizes_compact_split_sessions() -> std::io::Res
         MouseEventKind::Up(MouseButton::Left),
         target,
     );
-    assert_eq!(app.consoles.split_width, Some(12));
+    assert_eq!(app.consoles.split_width, Some(25));
     let resized = render(&mut terminal, &mut app);
-    assert_eq!(resized.console_grids[0].area.width, 12);
+    assert_eq!(resized.console_grids[0].area.width, 25);
+
+    terminal.backend_mut().resize(60, 40);
+    let narrow = render(&mut terminal, &mut app);
+    assert_eq!(
+        narrow.console_grids.len(),
+        1,
+        "split sessions collapse rather than becoming unusably narrow"
+    );
+    assert_eq!(
+        app.consoles.sessions[1].console.screen().size(),
+        (
+            std::num::NonZeroU16::new(narrow.console_grids[0].cells.height)
+                .expect("the terminal grid has rows"),
+            std::num::NonZeroU16::new(narrow.console_grids[0].cells.width)
+                .expect("the terminal grid has columns")
+        ),
+        "the PTY tracks the resized cell area"
+    );
+    Ok(())
+}
+
+#[test]
+fn scrolls_an_alternate_screen_cli_with_page_keys_when_mouse_is_disabled() -> std::io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut app = App::new(root.path().to_path_buf());
+    let command = if cfg!(windows) {
+        (
+            "powershell.exe",
+            &[
+                "-NoProfile",
+                "-Command",
+                "[Console]::Out.Write([char]27 + '[?1049h'); Start-Sleep -Seconds 30",
+            ][..],
+        )
+    } else {
+        ("sh", &["-c", "printf '\\033[?1049h'; sleep 30"][..])
+    };
+    app.launch_console(false, Some(command));
+
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).expect("test backend initializes");
+    render(&mut terminal, &mut app);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        app.consoles.drain();
+        if app.consoles.sessions[0].console.screen().alternate_screen() {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "alternate-screen mode was not received"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    let screen = render(&mut terminal, &mut app);
+    let grid = &screen.console_grids[0];
+    app.focus = Focus::Editor;
+    app.handle(
+        Event::Mouse(MouseEvent {
+            kind: MouseEventKind::ScrollDown,
+            column: grid.cells.x + 2,
+            row: grid.cells.y + 2,
+            modifiers: KeyModifiers::NONE,
+        }),
+        &screen,
+    );
+    assert!(app.focus == Focus::Terminal);
+    assert_eq!(app.consoles.sessions[0].console.screen().scrollback(), 0);
     Ok(())
 }
 
@@ -591,7 +662,7 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     let author = &buffer[(review.x + 12, review.y)];
     assert_eq!(author.symbol(), "N");
     assert_ne!(author.fg, buffer[(review.x + 5, review.y)].fg);
-    assert_eq!(author.bg, Color::Reset);
+    assert_eq!(author.bg, Color::Rgb(18, 18, 18));
     assert!(screen.git_scroll.track.is_empty());
 
     assert!(!screen_contains(&terminal, "Commit Details"));
@@ -619,7 +690,7 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     assert!(move_to(&mut app, &pending, move_inside_row));
     app.update_commit_hover(&pending, reveal_at - Duration::from_millis(1));
     assert_eq!(app.git.hover.deadline(), Some(reveal_at));
-    let hovered = finish_commit_hover(&mut terminal, &mut app);
+    finish_commit_hover(&mut terminal, &mut app);
     let buffer = terminal.backend().buffer();
     let lines: Vec<String> = buffer
         .content
@@ -636,6 +707,20 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     }));
     assert!(screen_contains(&terminal, "full message marker."));
     assert!(screen_contains(&terminal, "1 file changed, 2 (+), 1 (-)"));
+    app.settings.preferences.theme = Theme::Light;
+    let hovered = render(&mut terminal, &mut app);
+    let cells = terminal.backend().buffer();
+    for (digit, color) in [
+        ("2", Color::Rgb(25, 98, 57)),
+        ("1", Color::Rgb(161, 37, 57)),
+    ] {
+        assert!(
+            cells.content.iter().any(|cell| {
+                cell.symbol() == digit && cell.fg == color && cell.bg == Color::Rgb(255, 255, 255)
+            }),
+            "Git tooltip should recolor its statistics in the light theme"
+        );
+    }
     let moved_again = Position::new(move_inside_row.x + 1, move_inside_row.y);
     assert!(move_to(&mut app, &hovered, moved_again));
     let hovered = render(&mut terminal, &mut app);

@@ -30,13 +30,14 @@ fn catalogs_parse_and_define_the_same_messages() {
     let status = Message::new("status-position")
         .with("syntax", "Rust")
         .with("row", 3)
-        .with("column", 7);
+        .with("column", 7)
+        .with("mode", "INS");
     assert_eq!(
         status.render(Language::English),
-        "Rust  |  Ln 3, Col 7  |  UTF-8"
+        "Rust  |  Ln 3, Col 7  |  UTF-8  |  INS"
     );
     assert_eq!(
         status.render(Language::Spanish),
-        "Rust  |  Lín. 3, col. 7  |  UTF-8"
+        "Rust  |  Lín. 3, col. 7  |  UTF-8  |  INS"
     );
 }

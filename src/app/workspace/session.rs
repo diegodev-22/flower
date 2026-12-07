@@ -99,7 +99,7 @@ impl App {
             tabs: self
                 .tabs
                 .iter()
-                .map(|tab| native_path(&tab.document.path))
+                .map(|tab| native_path(tab.path()))
                 .collect(),
             active: self.active,
             split_active: self.split_active,

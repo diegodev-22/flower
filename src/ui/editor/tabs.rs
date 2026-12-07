@@ -3,24 +3,20 @@
 //! The visible strip is fitted around the active tab. A close target exists
 //! only when its button is drawn; the reserved title width stays stable on hover.
 
-use ratatui::{
-    Frame,
-    layout::Rect,
-    style::{Color, Modifier},
-};
+use ratatui::{layout::Rect, style::Modifier};
 
 use crate::{
     app::{App, file_name},
     editor::text::display_width,
 };
 
-use crate::ui::{ACCENT, BAR, INK, MUTED, Screen, TEXT, TabTarget, label, style};
+use crate::ui::{Screen, TabTarget, UiFrame, label, style};
 
 const CLOSE_WIDTH: u16 = 3;
 pub(super) const MIN_TAB_WIDTH: u16 = 6;
-const CLOSE_BACKGROUND: Color = Color::Rgb(76, 76, 76);
 
-pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, screen: &mut Screen) {
+pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &App, area: Rect, screen: &mut Screen) {
+    let palette = frame.palette;
     let Some(active) = app
         .active_tab_index()
         .filter(|_| area.width > 0 && area.height > 0)
@@ -31,13 +27,14 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, screen: &mut Sc
         .tabs
         .iter()
         .map(|tab| {
-            let marker = match (tab.document.disk_conflict, tab.document.is_dirty()) {
+            let conflict = tab.text().is_some_and(|tab| tab.document.disk_conflict);
+            let marker = match (conflict, tab.is_dirty()) {
                 (true, true) => "!*",
                 (true, false) => "! ",
                 (false, true) => "* ",
                 (false, false) => "  ",
             };
-            format!("{marker}{}", file_name(&tab.document.path))
+            format!("{marker}{}", file_name(tab.path()))
         })
         .collect();
     let widths: Vec<_> = labels
@@ -64,9 +61,9 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, screen: &mut Sc
         }
         let tab = Rect::new(x, area.y, widths[index].min(available), 1);
         let tab_style = if index == active {
-            style(INK, ACCENT).add_modifier(Modifier::BOLD)
+            style(palette.ink, palette.accent).add_modifier(Modifier::BOLD)
         } else {
-            style(TEXT, BAR)
+            style(palette.text, palette.bar)
         };
 
         // Reserve space even when the close button is hidden so titles don't
@@ -79,9 +76,9 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &App, area: Rect, screen: &mut Sc
             if index == active || app.pointer.is_some_and(|point| tab.contains(point)) {
                 close = button;
                 let button_style = if app.pointer.is_some_and(|point| button.contains(point)) {
-                    style(INK, MUTED)
+                    style(palette.ink, palette.muted)
                 } else {
-                    style(TEXT, CLOSE_BACKGROUND)
+                    style(palette.text, palette.tab_close)
                 };
                 label(
                     frame,

@@ -18,7 +18,7 @@ use crate::{
     ui::{MarkdownAnchor, MarkdownPreview, Screen},
 };
 
-use super::{App, Focus, explorer::relocated_path, file_name, line_markers, reveal};
+use super::{App, Focus, ImageTab, explorer::relocated_path, file_name, line_markers, reveal};
 
 /// Selects the editor group whose document receives keyboard and mouse input.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -41,8 +41,14 @@ impl EditorSide {
     }
 }
 
-/// Stores a single document and its caches shared by both editor groups.
-pub(crate) struct Tab {
+/// An open file shared by the editor groups.
+pub(crate) enum Tab {
+    Text(Box<TextTab>),
+    Image(Box<ImageTab>),
+}
+
+/// Owns editable text and the caches that depend on its contents.
+pub(crate) struct TextTab {
     pub(crate) document: Document,
     pub(crate) syntax: SyntaxDocument,
     pub(crate) line_markers: line_markers::DocumentMarkers,
@@ -52,25 +58,56 @@ pub(crate) struct Tab {
 
 impl Tab {
     pub(super) fn open(path: PathBuf) -> io::Result<Self> {
-        Ok(Self {
+        if crate::editor::image::supports_path(&path) {
+            return Ok(Self::Image(Box::new(ImageTab::open(path)?)));
+        }
+        Ok(Self::Text(Box::new(TextTab {
             document: Document::open(path)?,
             syntax: SyntaxDocument::default(),
             line_markers: line_markers::DocumentMarkers::default(),
             views: Default::default(),
-        })
+        })))
+    }
+
+    /// Returns the canonical filesystem path, independent of the editor view.
+    pub(crate) fn path(&self) -> &Path {
+        match self {
+            Self::Text(tab) => &tab.document.path,
+            Self::Image(tab) => &tab.path,
+        }
+    }
+
+    pub(crate) fn text(&self) -> Option<&TextTab> {
+        match self {
+            Self::Text(tab) => Some(tab),
+            Self::Image(_) => None,
+        }
+    }
+
+    pub(crate) fn text_mut(&mut self) -> Option<&mut TextTab> {
+        match self {
+            Self::Text(tab) => Some(tab),
+            Self::Image(_) => None,
+        }
+    }
+
+    /// Reports whether closing the tab would lose local edits.
+    pub(crate) fn is_dirty(&self) -> bool {
+        self.text().is_some_and(|tab| tab.document.is_dirty())
     }
 
     /// Reports whether the document path is supported by Markdown preview.
     pub(super) fn is_markdown(&self) -> bool {
-        self.document
-            .path
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .is_some_and(|extension| {
-                ["md", "markdown", "mdown", "mkd"]
-                    .iter()
-                    .any(|candidate| extension.eq_ignore_ascii_case(candidate))
-            })
+        self.text().is_some()
+            && self
+                .path()
+                .extension()
+                .and_then(|extension| extension.to_str())
+                .is_some_and(|extension| {
+                    ["md", "markdown", "mdown", "mkd"]
+                        .iter()
+                        .any(|candidate| extension.eq_ignore_ascii_case(candidate))
+                })
     }
 }
 
@@ -134,13 +171,11 @@ impl EditorView {
 impl App {
     /// Returns the active file's path, or the project root when no file is open.
     pub(crate) fn current_path(&self) -> Option<&Path> {
-        self.active_tab()
-            .map(|tab| tab.document.path.as_path())
-            .or_else(|| {
-                self.explorer
-                    .as_ref()
-                    .map(|explorer| explorer.root.as_path())
-            })
+        self.active_tab().map(Tab::path).or_else(|| {
+            self.explorer
+                .as_ref()
+                .map(|explorer| explorer.root.as_path())
+        })
     }
 
     pub(crate) fn active_tab(&self) -> Option<&Tab> {
@@ -148,9 +183,13 @@ impl App {
             .and_then(|index| self.tabs.get(index))
     }
 
-    pub(crate) fn active_tab_mut(&mut self) -> Option<&mut Tab> {
-        self.active_tab_index()
-            .and_then(|index| self.tabs.get_mut(index))
+    pub(crate) fn active_text(&self) -> Option<&TextTab> {
+        self.active_tab()?.text()
+    }
+
+    pub(crate) fn active_text_mut(&mut self) -> Option<&mut TextTab> {
+        let index = self.active_tab_index()?;
+        self.tabs.get_mut(index)?.text_mut()
     }
 
     pub(crate) fn active_tab_index(&self) -> Option<usize> {
@@ -171,7 +210,7 @@ impl App {
 
     /// Recognizes the active file's programming language by its path.
     pub(super) fn active_language(&self) -> Option<crate::lsp::Language> {
-        self.active_tab()
+        self.active_text()
             .and_then(|tab| crate::lsp::Language::for_path(&tab.document.path))
     }
 
@@ -196,7 +235,7 @@ impl App {
         side: EditorSide,
         height: u16,
     ) -> Option<MarkdownAnchor> {
-        let tab = self.tabs.get(self.editor_tab_index(side)?)?;
+        let tab = self.tabs.get(self.editor_tab_index(side)?)?.text()?;
         Some(tab.views[self.editor_view_slot(side)].markdown_anchor(&tab.document.buffer, height))
     }
 
@@ -230,7 +269,9 @@ impl App {
         }
         preview.top = top;
         if let Some((index, slot, height)) = source {
-            let tab = &mut self.tabs[index];
+            let Some(tab) = self.tabs[index].text_mut() else {
+                return;
+            };
             let buffer = &tab.document.buffer;
             let view = &mut tab.views[slot];
             view.follow_markdown(preview.anchor(last), buffer, height);
@@ -246,7 +287,7 @@ impl App {
         let index = self.editor_tab_index(side)?;
         Some((
             self.previews[side.slot()].as_mut()?,
-            &self.tabs.get(index)?.document.buffer,
+            &self.tabs.get(index)?.text()?.document.buffer,
         ))
     }
 
@@ -300,7 +341,9 @@ impl App {
         for side in [EditorSide::Primary, EditorSide::Secondary] {
             if let Some(index) = self.editor_tab_index(side) {
                 let slot = self.editor_view_slot(side);
-                self.tabs[index].views[slot].reveal_cursor = true;
+                if let Some(tab) = self.tabs[index].text_mut() {
+                    tab.views[slot].reveal_cursor = true;
+                }
             }
         }
     }
@@ -312,13 +355,14 @@ impl App {
             && let Some(tab) = self
                 .tabs
                 .iter_mut()
+                .filter_map(Tab::text_mut)
                 .find(|tab| result.belongs_to(&tab.syntax))
         {
             redraw = tab.syntax.accept(&mut tab.document.buffer, result);
         }
         let focused = self.active_tab_index();
-        if let Some(index) = focused {
-            self.syntax_worker.prioritize(&self.tabs[index].syntax);
+        if let Some(tab) = focused.and_then(|index| self.tabs[index].text()) {
+            self.syntax_worker.prioritize(&tab.syntax);
         }
         if !self.syntax_worker.busy() {
             let other = match self.editor_side {
@@ -329,7 +373,9 @@ impl App {
                 .into_iter()
                 .chain(other.filter(|&index| Some(index) != focused))
             {
-                let tab = &mut self.tabs[index];
+                let Some(tab) = self.tabs[index].text_mut() else {
+                    continue;
+                };
                 if self.syntax_worker.submit(
                     &tab.document.path,
                     &mut tab.document.buffer,
@@ -353,7 +399,7 @@ impl App {
     }
 
     pub(super) fn refresh_active(&mut self) {
-        let Some(tab) = self.active_tab_mut() else {
+        let Some(tab) = self.active_text_mut() else {
             return;
         };
         let already_conflicted = tab.document.disk_conflict;
@@ -393,9 +439,14 @@ impl App {
         }
         self.set_editor_tab(self.editor_side, index);
         self.focus = Focus::Editor;
-        self.tabs[index].document.buffer.break_typing();
         let slot = self.editor_view_slot(self.editor_side);
-        self.tabs[index].views[slot].reveal_cursor = true;
+        if let Some(tab) = self.tabs[index].text_mut() {
+            tab.document.buffer.break_typing();
+            tab.views[slot].reveal_cursor = true;
+        }
+        if let Tab::Image(tab) = &mut self.tabs[index] {
+            tab.refresh();
+        }
         self.refresh_active();
         self.refresh_source_control(false);
     }
@@ -498,10 +549,18 @@ impl App {
     pub(super) fn relocate_open_tabs(&mut self, from: &Path, to: &Path) {
         self.dismiss_completion();
         for tab in &mut self.tabs {
-            if let Some(path) = relocated_path(&tab.document.path, from, to) {
-                tab.document.path = path;
-                tab.syntax = SyntaxDocument::default();
-                tab.line_markers = line_markers::DocumentMarkers::default();
+            if let Some(path) = relocated_path(tab.path(), from, to) {
+                match tab {
+                    Tab::Text(tab) => {
+                        tab.document.path = path;
+                        tab.syntax = SyntaxDocument::default();
+                        tab.line_markers = line_markers::DocumentMarkers::default();
+                    }
+                    Tab::Image(tab) => {
+                        tab.path = path;
+                        tab.refresh();
+                    }
+                }
             }
         }
         for side in [EditorSide::Primary, EditorSide::Secondary] {
@@ -515,7 +574,7 @@ impl App {
 
     /// Reuses a tab for an already open canonical path to keep edits together.
     pub(super) fn open_file(&mut self, path: PathBuf) -> io::Result<()> {
-        if let Some(index) = self.tabs.iter().position(|tab| tab.document.path == path) {
+        if let Some(index) = self.tabs.iter().position(|tab| tab.path() == path) {
             self.activate(index);
         } else {
             let tab = Tab::open(path)?;
@@ -531,7 +590,11 @@ impl App {
     }
 
     pub(super) fn save_active(&mut self) {
-        let message = match self.active_tab_mut() {
+        if matches!(self.active_tab(), Some(Tab::Image(_))) {
+            self.set_status(Some(Message::new("status-image-read-only")));
+            return;
+        }
+        let message = match self.active_text_mut() {
             None => Message::new("status-no-active-file"),
             Some(tab) if !tab.document.is_dirty() => Message::new("status-no-changes"),
             Some(tab) => match tab.document.save() {
@@ -547,7 +610,12 @@ impl App {
         let mut saved = 0;
         let mut failed = 0;
         let mut first_failure = String::new();
-        for tab in self.tabs.iter_mut().filter(|tab| tab.document.is_dirty()) {
+        for tab in self
+            .tabs
+            .iter_mut()
+            .filter_map(Tab::text_mut)
+            .filter(|tab| tab.document.is_dirty())
+        {
             match tab.document.save() {
                 Ok(()) => saved += 1,
                 Err(error) => {

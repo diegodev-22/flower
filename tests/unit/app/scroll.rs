@@ -42,7 +42,7 @@ fn scrollbars_drag_independently_in_editor_explorer_and_shortcuts() -> io::Resul
     );
     let screen = render(&mut terminal, &mut app);
     drag_to_end(&mut app, &screen, screen.editor_scroll);
-    let tab = app.active_tab().expect("file is still open");
+    let tab = app.active_text().expect("file is still open");
     assert_eq!(
         tab.views[0].top,
         101 - usize::from(screen.editor_text.height)
@@ -56,7 +56,7 @@ fn scrollbars_drag_independently_in_editor_explorer_and_shortcuts() -> io::Resul
         screen.editor_scroll.thumb.as_position(),
     );
     assert_eq!(
-        app.active_tab().expect("file is open").views[0].top,
+        app.active_text().expect("file is open").views[0].top,
         98 - usize::from(screen.editor_text.height)
     );
     let screen = render(&mut terminal, &mut app);
@@ -73,7 +73,7 @@ fn scrollbars_drag_independently_in_editor_explorer_and_shortcuts() -> io::Resul
         MouseEventKind::Up(MouseButton::Left),
         bar.track.as_position(),
     );
-    assert_eq!(app.active_tab().expect("file is open").views[0].top, 0);
+    assert_eq!(app.active_text().expect("file is open").views[0].top, 0);
 
     let screen = render(&mut terminal, &mut app);
     mouse(
@@ -252,7 +252,7 @@ fn wraps_visually_and_persists_turning_wrap_off() -> io::Result<()> {
     );
     assert!(screen_contains(&terminal, "tail"));
     assert_eq!(
-        app.active_tab().expect("file is open").views[0]
+        app.active_text().expect("file is open").views[0]
             .viewport
             .row_count,
         4
@@ -264,7 +264,7 @@ fn wraps_visually_and_persists_turning_wrap_off() -> io::Result<()> {
     assert_eq!(buffer[(x + 4, y + 1)].symbol(), "a");
     assert_eq!(buffer[(x + 4, y + 2)].symbol(), "a");
     key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
-    let tab = app.active_tab().expect("file is open");
+    let tab = app.active_text().expect("file is open");
     assert_eq!(
         tab.document.buffer.position(),
         (0, usize::from(screen.editor_text.width))
@@ -330,7 +330,7 @@ fn wraps_visually_and_persists_turning_wrap_off() -> io::Result<()> {
     );
     render(&mut terminal, &mut app);
     assert!(screen_contains(&terminal, "tail"));
-    let tab = app.active_tab().expect("file is open");
+    let tab = app.active_text().expect("file is open");
     assert_eq!(tab.document.buffer.as_str(), source);
     assert!(!tab.document.is_dirty());
     assert_eq!(fs::read_to_string(path)?, source);
@@ -373,12 +373,12 @@ fn wrapped_rows_keep_wide_characters_and_mouse_coordinates_aligned() -> io::Resu
         MouseEventKind::Down(MouseButton::Left),
         Position::new(point.x - 4, point.y),
     );
-    let buffer = &app.active_tab().expect("file is open").document.buffer;
+    let buffer = &app.active_text().expect("file is open").document.buffer;
     assert_eq!(buffer.position(), (0, width - 1));
     render(&mut terminal, &mut app);
     assert_eq!(terminal.backend_mut().get_cursor_position(), Ok(point));
     key(&mut app, &screen, KeyCode::Right, KeyModifiers::SHIFT);
-    let buffer = &app.active_tab().expect("file is open").document.buffer;
+    let buffer = &app.active_text().expect("file is open").document.buffer;
     assert_eq!(buffer.selected_text(), Some("雪"));
     Ok(())
 }
