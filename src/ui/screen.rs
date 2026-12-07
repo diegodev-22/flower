@@ -8,7 +8,10 @@
 use ratatui::layout::{Position, Rect};
 
 use crate::{
-    app::{ConsoleAction, EditorSide, GeneralField, GitAction, GithubSetupAction, Menu, MenuItem},
+    app::{
+        ConsoleAction, EditorSide, GeneralField, GitAction, GithubSetupAction, Menu, MenuItem,
+        SearchAction,
+    },
     settings::EditingOption,
 };
 
@@ -22,6 +25,7 @@ pub(crate) struct Screen {
     pub(crate) explorer: Rect,
     pub(crate) explorer_rail: Rect,
     pub(crate) explorer_toggle: Rect,
+    pub(crate) explorer_search: Rect,
     pub(crate) explorer_new_file: Rect,
     pub(crate) explorer_new_folder: Rect,
     pub(crate) explorer_actions: Vec<(usize, Rect)>,
@@ -29,6 +33,10 @@ pub(crate) struct Screen {
     pub(crate) explorer_scroll: ScrollTarget,
     pub(crate) explorer_horizontal: ScrollTarget,
     pub(crate) explorer_left_limit: usize,
+    pub(crate) search_input: Rect,
+    pub(crate) search_buttons: Vec<(SearchAction, Rect)>,
+    pub(crate) search_results: Rect,
+    pub(crate) search_scroll: ScrollTarget,
     pub(crate) editor: Rect,
     pub(crate) editor_views: Vec<EditorViewTarget>,
     pub(crate) editor_text: Rect,

@@ -9,7 +9,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use crate::{
     app::{
         App, Command, ConsoleAction, EditorSide, ExplorerAction, Focus, GitAction, GitDialog,
-        GithubSetupAction, Menu, Overlay, clipboard::ClipboardAction, shortcut_count,
+        GithubSetupAction, Menu, Overlay, SearchAction, SearchMode, clipboard::ClipboardAction,
+        shortcut_count,
     },
     editor::text::{Indentation, Movement, TextBuffer},
     i18n::Message,
@@ -73,6 +74,7 @@ impl App {
             KeyCode::F(5) if key.modifiers.is_empty() => {
                 self.refresh();
                 self.refresh_source_control(true);
+                self.refresh_project_search();
             }
             KeyCode::F(6) if key.modifiers.is_empty() => {
                 self.focus = match self.focus {
@@ -108,6 +110,7 @@ impl App {
             KeyCode::F(7) if key.modifiers.is_empty() => self.cycle_tab(false),
             KeyCode::F(8) if key.modifiers.is_empty() => self.cycle_tab(true),
             KeyCode::F(10) if key.modifiers.is_empty() => self.toggle_menu(Menu::File),
+            _ if self.search_focused() => self.search_key(key, screen),
             _ if self.focus == Focus::Editor => self.editor_key(key, screen),
             _ if self.focus == Focus::Git => self.git_key(key, screen),
             _ if self.focus == Focus::Explorer && key.modifiers.is_empty() => {
@@ -449,11 +452,50 @@ impl App {
         }
     }
 
+    fn search_key(&mut self, key: KeyEvent, screen: &Screen) {
+        if key.modifiers.is_empty() {
+            match key.code {
+                KeyCode::Esc => return self.search_action(SearchAction::Close),
+                KeyCode::Tab => return self.search_action(SearchAction::Mode),
+                KeyCode::Enter => return self.open_search_match(self.search.selected),
+                KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown => {
+                    self.search.select(scroll_index(
+                        self.search.selected,
+                        key.code,
+                        screen.search_results.height,
+                    ));
+                    return;
+                }
+                _ => {}
+            }
+        }
+        if key.modifiers == KeyModifiers::ALT
+            && let KeyCode::Char(character) = key.code
+        {
+            let action = match character.to_ascii_lowercase() {
+                'c' => Some(SearchAction::MatchCase),
+                'w' => Some(SearchAction::WholeWord),
+                'r' => Some(SearchAction::Regex),
+                _ => None,
+            };
+            if let Some(action) = action {
+                if self.search.options.mode == SearchMode::Paths
+                    && action != SearchAction::MatchCase
+                {
+                    return;
+                }
+                return self.search_action(action);
+            }
+        }
+        edit_text(&mut self.search.input, key, None);
+    }
+
     /// Pastes text into the focused editable control.
     pub(super) fn paste(&mut self, text: &str) {
         self.selecting_text = false;
         let editing_source =
             self.git.comparison.is_none() && !self.editor_is_preview(self.editor_side);
+        let searching = self.search_focused();
         match &mut self.overlay {
             Overlay::OpenPath { input, .. } | Overlay::EntryName { input, .. } => {
                 input.paste_single_line(text);
@@ -463,6 +505,7 @@ impl App {
                     input.paste_single_line(text);
                 }
             }
+            Overlay::None if searching => self.search.input.paste_single_line(text),
             Overlay::None
                 if self.focus == Focus::Git && self.git.editing_message && !self.git.busy() =>
             {
@@ -490,6 +533,7 @@ impl App {
     fn clipboard_action(&mut self, action: ClipboardAction) {
         let editing_source =
             self.git.comparison.is_none() && !self.editor_is_preview(self.editor_side);
+        let searching = self.search_focused();
         let result = match &mut self.overlay {
             Overlay::OpenPath { input, .. } | Overlay::EntryName { input, .. } => {
                 action.apply(&mut self.clipboard, input, true)
@@ -498,6 +542,9 @@ impl App {
                 GitDialog::Branch { input, .. } => action.apply(&mut self.clipboard, input, true),
                 _ => return,
             },
+            Overlay::None if searching => {
+                action.apply(&mut self.clipboard, &mut self.search.input, true)
+            }
             Overlay::None
                 if self.focus == Focus::Git && self.git.editing_message && !self.git.busy() =>
             {
@@ -635,6 +682,7 @@ fn shortcut(key: KeyEvent) -> Option<Command> {
     };
     match (character.to_ascii_lowercase(), modifiers) {
         ('o', KeyModifiers::CONTROL) => Some(Command::OpenFile),
+        ('p', KeyModifiers::CONTROL) => Some(Command::SearchPaths),
         ('s', KeyModifiers::CONTROL) => Some(Command::Save),
         ('w', KeyModifiers::CONTROL) => Some(Command::CloseTab),
         ('q', KeyModifiers::CONTROL) => Some(Command::Quit),
@@ -643,6 +691,9 @@ fn shortcut(key: KeyEvent) -> Option<Command> {
         }
         ('s', modifiers) if modifiers == KeyModifiers::CONTROL | KeyModifiers::SHIFT => {
             Some(Command::SaveAll)
+        }
+        ('f', modifiers) if modifiers == KeyModifiers::CONTROL | KeyModifiers::SHIFT => {
+            Some(Command::SearchText)
         }
         _ => None,
     }

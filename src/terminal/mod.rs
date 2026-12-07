@@ -88,6 +88,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
         redraw |= app.consoles.drain() | app.poll_source_control();
         redraw |= app.git.hover.poll(now);
         redraw |= app.poll_completion();
+        redraw |= app.poll_project_search(now);
         if now >= next_refresh {
             app.refresh();
             app.checkpoint_workspace();
@@ -134,10 +135,12 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
             selection_scroll,
             app.completion_deadline(),
             app.git.hover.deadline(),
+            app.search.deadline(),
             app.status_deadline(),
             (!app.consoles.sessions.is_empty()
                 || app.git.needs_poll()
                 || app.git.hover.needs_poll()
+                || app.search.needs_poll()
                 || app.completion_busy()
                 || app.line_markers_busy())
             .then(|| now + PANEL_POLL_INTERVAL),
@@ -163,6 +166,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
                 // Draw the edit first, then wait for a pause before parsing or polling files.
                 edit_idle_until = Instant::now() + EDIT_IDLE;
                 next_refresh = next_refresh.max(edit_idle_until);
+                app.refresh_project_search();
             }
             if let Some(command) = app.take_path_picker_request() {
                 let directory = app.path_picker_directory().to_path_buf();

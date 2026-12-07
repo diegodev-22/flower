@@ -43,6 +43,32 @@ button-cancel = Cancelar
 button-discard = Descartar
 button-close = Cerrar
 explorer-title = Explorador
+command-search-paths = Buscar archivos y carpetas
+command-search-text = Buscar en los archivos del proyecto
+shortcut-search-mode = Cambiar modo de búsqueda
+shortcut-search-case = Alternar mayúsculas y minúsculas
+shortcut-search-whole-word = Alternar palabra completa
+shortcut-search-regex = Alternar expresión regular
+search-placeholder = Buscar en el proyecto
+search-all = { " Todo " }
+search-paths = { " Rutas " }
+search-text = { " Texto " }
+search-all-short = Todo
+search-paths-short = Ruta
+search-text-short = Texto
+search-empty-query = Busca rutas o texto
+search-pending = Buscando…
+search-no-results = Sin resultados
+search-results = { $count ->
+    [one] Un resultado
+   *[other] { $count } resultados
+    }
+search-results-limited = Se muestran { $count } resultados
+search-error = Error en la búsqueda: { $error }
+search-regex-error = Expresión regular no válida
+search-worker-closed = La búsqueda terminó inesperadamente
+search-no-project = Abre una carpeta para buscar en el proyecto
+search-result-unavailable = Este resultado ya no está disponible
 explorer-no-folder = Sin carpeta
 explorer-open-hint = { menu-file } > { command-open-folder }
 explorer-empty = Carpeta vacía

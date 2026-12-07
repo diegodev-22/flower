@@ -250,6 +250,31 @@ impl TextBuffer {
         self.preferred_column = None;
     }
 
+    /// Selects line-relative byte offsets, including any graphemes they overlap.
+    pub(crate) fn select_line_bytes(&mut self, row: usize, bytes: Range<usize>) {
+        let (start, line) = self.line(row.min(self.line_count() - 1));
+        let boundary = |offset: usize, forward| {
+            let byte = line.floor_char_boundary(offset.min(line.len()));
+            let mut cursor = GraphemeCursor::new(byte, line.len(), true);
+            if cursor.is_boundary(line, 0) == Ok(true) {
+                byte
+            } else if forward {
+                cursor
+                    .next_boundary(line, 0)
+                    .ok()
+                    .flatten()
+                    .unwrap_or(line.len())
+            } else {
+                cursor.prev_boundary(line, 0).ok().flatten().unwrap_or(0)
+            }
+        };
+        let anchor = (!bytes.is_empty()).then(|| start + boundary(bytes.start, false));
+        self.cursor_byte = start + boundary(bytes.end, !bytes.is_empty());
+        self.anchor_byte = anchor;
+        self.history.break_typing();
+        self.preferred_column = None;
+    }
+
     /// Keeps the desired column across visual rows with different lengths.
     pub(crate) fn visual_column(&self, current: usize) -> usize {
         self.preferred_column.unwrap_or(current)

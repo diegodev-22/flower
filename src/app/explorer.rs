@@ -344,6 +344,18 @@ impl Explorer {
         Ok(())
     }
 
+    /// Opens every parent of a folder and selects that folder in the tree.
+    pub(super) fn reveal_folder(&mut self, path: &Path) -> io::Result<()> {
+        fs::read_dir(path)?;
+        self.expanded.extend(
+            path.ancestors()
+                .take_while(|folder| *folder != self.root)
+                .map(Path::to_path_buf),
+        );
+        self.left = 0;
+        self.refresh_and_select(path)
+    }
+
     /// Updates the selected directory after checking that it can be read.
     pub(super) fn set_expanded(&mut self, expand: bool) -> io::Result<()> {
         let Some(entry) = self.rows.get(self.selected).filter(|entry| entry.directory) else {
@@ -505,6 +517,7 @@ impl App {
             self.set_status(Some(Message::error("status-file-error", error)));
         }
         self.refresh_source_control(false);
+        self.refresh_project_search();
     }
 
     fn entry_name_error(&mut self, message: &'static str, reason: io::Error) {
@@ -673,7 +686,7 @@ fn valid_entry_name(name: &str) -> bool {
     true
 }
 
-fn hidden_entry_name(name: &str) -> bool {
+pub(super) fn hidden_entry_name(name: &str) -> bool {
     name.eq_ignore_ascii_case(".git")
         || (name.starts_with(SAVE_PREFIX) && name.ends_with(SAVE_SUFFIX))
 }
@@ -721,7 +734,7 @@ fn children(root: &Path, depth: usize, expanded: &HashSet<PathBuf>) -> io::Resul
 }
 
 #[cfg(windows)]
-fn is_reparse_point(metadata: &fs::Metadata) -> bool {
+pub(super) fn is_reparse_point(metadata: &fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt;
 
     const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
@@ -729,6 +742,6 @@ fn is_reparse_point(metadata: &fs::Metadata) -> bool {
 }
 
 #[cfg(not(windows))]
-fn is_reparse_point(_: &fs::Metadata) -> bool {
+pub(super) fn is_reparse_point(_: &fs::Metadata) -> bool {
     false
 }

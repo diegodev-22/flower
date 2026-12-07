@@ -11,7 +11,7 @@ use ratatui::layout::Position;
 use crate::{
     app::{
         App, Command, ConsoleAction, DiscardAction, EditorSide, ExplorerAction, Focus, GitAction,
-        GitDialog, NewEntryKind, Overlay,
+        GitDialog, NewEntryKind, Overlay, SearchAction, SearchMode,
     },
     ui::Screen,
 };
@@ -41,8 +41,13 @@ impl App {
                 screen.markdown_preview_button.contains(point),
                 screen.markdown_side_button.contains(point),
                 screen.explorer_toggle.contains(point),
+                screen.explorer_search.contains(point),
                 screen.explorer_new_file.contains(point),
                 screen.explorer_new_folder.contains(point),
+                screen
+                    .search_buttons
+                    .iter()
+                    .position(|(_, area)| area.contains(point)),
             )
         };
         let context_at = |point| {
@@ -436,6 +441,12 @@ impl App {
 
         if screen.explorer_toggle.contains(point) {
             self.set_explorer_collapsed(!self.explorer_collapsed);
+        } else if screen.explorer_search.contains(point) {
+            if self.search.open {
+                self.search_action(SearchAction::Close);
+            } else {
+                self.open_search(SearchMode::All);
+            }
         } else if screen.explorer_new_file.contains(point) {
             self.prompt_create_entry(NewEntryKind::File);
         } else if screen.explorer_new_folder.contains(point) {
@@ -483,7 +494,22 @@ impl App {
             }
         } else if screen.explorer.contains(point) {
             self.focus = Focus::Explorer;
-            if screen.explorer_rows.contains(point)
+            if screen.search_input.contains(point) {
+                let column = self.search.left + usize::from(point.x - screen.search_input.x);
+                self.search.input.move_to(0, column, extend);
+            } else if let Some(&(action, _)) = screen
+                .search_buttons
+                .iter()
+                .find(|(_, area)| area.contains(point))
+            {
+                self.search_action(action);
+            } else if screen.search_results.contains(point) {
+                let index = self.search.top + usize::from(point.y - screen.search_results.y);
+                if index < self.search.results.matches.len() {
+                    self.search.select(index);
+                    self.open_search_match(index);
+                }
+            } else if screen.explorer_rows.contains(point)
                 && let Some(explorer) = &mut self.explorer
             {
                 let index = explorer.top + usize::from(point.y - screen.explorer_rows.y);

@@ -14,6 +14,7 @@ mod markdown;
 mod panels;
 mod path_dialog;
 mod scroll;
+mod search;
 mod tabs;
 mod workspace;
 mod workspace_session;

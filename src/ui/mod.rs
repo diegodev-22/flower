@@ -14,6 +14,7 @@ mod menus;
 mod palette;
 mod screen;
 mod scrollbar;
+mod search;
 mod shortcuts;
 mod source_control;
 mod status;

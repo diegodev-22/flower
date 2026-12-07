@@ -15,6 +15,7 @@ mod input;
 mod line_markers;
 mod menu;
 mod scroll;
+mod search;
 mod source_control;
 #[cfg(test)]
 #[path = "../../tests/unit/app/mod.rs"]
@@ -43,6 +44,7 @@ pub(crate) use explorer::{
 };
 pub(crate) use general::{Editing, General, GeneralField};
 pub(crate) use menu::{Menu, MenuItem, ShortcutRow, shortcut_count, shortcuts};
+pub(crate) use search::{ProjectSearch, SearchAction, SearchMode};
 pub(crate) use source_control::{
     CommitComparison, CommitFile, DiffLine, GITHUB_CLI_INSTALL, GitAction, GitDecoration,
     GitDialog, GithubSetupAction, HISTORY_GRAPH_COLUMNS, HistoryRow, Repository, SourceControl,
@@ -71,6 +73,8 @@ pub(crate) enum Focus {
 pub(crate) enum Command {
     OpenFolder,
     OpenFile,
+    SearchPaths,
+    SearchText,
     Save,
     SaveAll,
     MarkdownPreview,
@@ -85,6 +89,8 @@ impl Command {
         match self {
             Self::OpenFolder => ("command-open-folder", "Ctrl+Shift+O"),
             Self::OpenFile => ("command-open-file", "Ctrl+O"),
+            Self::SearchPaths => ("command-search-paths", "Ctrl+P"),
+            Self::SearchText => ("command-search-text", "Ctrl+Shift+F"),
             Self::Save => ("command-save", "Ctrl+S"),
             Self::SaveAll => ("command-save-all", "Ctrl+Shift+S"),
             Self::MarkdownPreview => ("command-markdown-preview", "F9"),
@@ -159,6 +165,7 @@ pub(crate) struct App {
     pub(crate) settings: Settings,
     workspace_save_failed: bool,
     pub(crate) explorer: Option<Explorer>,
+    pub(crate) search: ProjectSearch,
     pub(crate) tabs: Vec<Tab>,
     pending_project: Option<Explorer>,
     /// Active tab in the primary editor group.
@@ -197,6 +204,7 @@ impl App {
             settings: Settings::default(),
             workspace_save_failed: false,
             explorer: None,
+            search: ProjectSearch::default(),
             tabs: Vec::new(),
             pending_project: None,
             active: None,
@@ -295,6 +303,8 @@ impl App {
     fn command(&mut self, command: Command) {
         self.overlay = Overlay::None;
         match command {
+            Command::SearchPaths => self.open_search(SearchMode::Paths),
+            Command::SearchText => self.open_search(SearchMode::Text),
             Command::OpenFolder | Command::OpenFile => {
                 self.overlay = Overlay::OpenPath {
                     command,

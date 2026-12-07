@@ -46,7 +46,7 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
     let inner = block.inner(screen.explorer);
     frame.render_widget(block, screen.explorer);
     let title_area = draw_toolbar(frame, app, screen.explorer, row(inner, 0), screen);
-    screen.explorer_rows = Rect::new(
+    let body = Rect::new(
         inner.x,
         inner.y.saturating_add(1),
         inner.width,
@@ -74,6 +74,12 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
     if title_area.width >= 2 && title_area.height > 0 {
         frame.buffer_mut()[(title_area.x + 1, title_area.y)].set_fg(folder_icon_color);
     }
+    // Show the tree during inline creation so the provisional row stays visible.
+    if app.search.open && !matches!(app.overlay, Overlay::EntryName { .. }) {
+        super::search::draw(frame, app, screen, body, show_scrollbars);
+        return;
+    }
+    screen.explorer_rows = body;
     let rows = screen.explorer_rows;
     let vertical_space = if rows.width >= 4 { 2 } else { 0 };
     screen.explorer_rows.width -= vertical_space;
@@ -219,7 +225,7 @@ fn draw_toolbar(
         return header;
     };
     let has_creation = !app.explorer_collapsed && app.explorer.is_some();
-    let width = if has_creation && header.width < 9 {
+    let width = if has_creation && header.width < 12 {
         1
     } else {
         header.width.min(3)
@@ -231,12 +237,14 @@ fn draw_toolbar(
         (ExplorerSide::Left, false) | (ExplorerSide::Right, true) => (" ‹ ", "‹"),
         (ExplorerSide::Left, true) | (ExplorerSide::Right, false) => (" › ", "›"),
     };
-    let can_create = has_creation && header.width >= width * 3;
-    let mut button = |symbol, compact| {
+    let can_create = has_creation && header.width >= width * 4;
+    let mut button = |symbol, compact, active| {
         header.width -= width;
         let area = Rect::new(header.right(), header.y, width, 1);
         let colors = if area.contains(point) {
             style(palette.ink, palette.muted)
+        } else if active {
+            style(palette.text, palette.selection).add_modifier(Modifier::BOLD)
         } else {
             style(palette.text, palette.bar)
         };
@@ -248,10 +256,11 @@ fn draw_toolbar(
         );
         area
     };
-    screen.explorer_toggle = button(symbol, compact);
+    screen.explorer_toggle = button(symbol, compact, false);
     if can_create {
-        screen.explorer_new_folder = button(" 🗀+", "🗀");
-        screen.explorer_new_file = button(" ▤+", "▤");
+        screen.explorer_new_folder = button(" 🗀+", "🗀", false);
+        screen.explorer_new_file = button(" ▤+", "▤", false);
+        screen.explorer_search = button(" ⌕ ", "⌕", app.search.open);
     }
     header
 }

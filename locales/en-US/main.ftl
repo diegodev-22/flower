@@ -43,6 +43,32 @@ button-cancel = Cancel
 button-discard = Discard
 button-close = Close
 explorer-title = Explorer
+command-search-paths = Find project files and folders
+command-search-text = Find in project files
+shortcut-search-mode = Switch search mode
+shortcut-search-case = Toggle match case
+shortcut-search-whole-word = Toggle whole word
+shortcut-search-regex = Toggle regular expression
+search-placeholder = Search project
+search-all = { " All " }
+search-paths = { " Paths " }
+search-text = { " Text " }
+search-all-short = { " All " }
+search-paths-short = Path
+search-text-short = Text
+search-empty-query = Find paths or text
+search-pending = Searching…
+search-no-results = No results
+search-results = { $count ->
+    [one] One result
+   *[other] { $count } results
+    }
+search-results-limited = Showing { $count } results
+search-error = Search failed: { $error }
+search-regex-error = Invalid regular expression
+search-worker-closed = Search ended unexpectedly
+search-no-project = Open a folder to search the project
+search-result-unavailable = This result is no longer available
 explorer-no-folder = No folder
 explorer-open-hint = { menu-file } > { command-open-folder }
 explorer-empty = Empty folder

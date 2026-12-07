@@ -9,6 +9,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Search project files, folders, and text from the Explorer toolbar. Use
+  `Ctrl+P` for paths or `Ctrl+Shift+F` for content, and open text matches
+  directly in the editor.
 - Choose a Light or Dark theme in General settings. Preview the theme before
   applying it across the workbench and other open Noria instances.
 - Hover over a commit in Git / GitHub to see its author, date and time, commit
