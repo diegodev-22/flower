@@ -18,7 +18,7 @@ use crate::{
     ui::{MarkdownAnchor, MarkdownPreview, Screen},
 };
 
-use super::{App, Focus, explorer::relocated_path, file_name, line_markers, reveal};
+use super::{App, Focus, ImageTab, explorer::relocated_path, file_name, line_markers, reveal};
 
 /// Selects the editor group whose document receives keyboard and mouse input.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -44,6 +44,7 @@ impl EditorSide {
 /// An open file shared by the editor groups.
 pub(crate) enum Tab {
     Text(Box<TextTab>),
+    Image(Box<ImageTab>),
 }
 
 /// Owns editable text and the caches that depend on its contents.
@@ -57,6 +58,9 @@ pub(crate) struct TextTab {
 
 impl Tab {
     pub(super) fn open(path: PathBuf) -> io::Result<Self> {
+        if crate::editor::image::supports_path(&path) {
+            return Ok(Self::Image(Box::new(ImageTab::open(path)?)));
+        }
         Ok(Self::Text(Box::new(TextTab {
             document: Document::open(path)?,
             syntax: SyntaxDocument::default(),
@@ -69,18 +73,21 @@ impl Tab {
     pub(crate) fn path(&self) -> &Path {
         match self {
             Self::Text(tab) => &tab.document.path,
+            Self::Image(tab) => &tab.path,
         }
     }
 
     pub(crate) fn text(&self) -> Option<&TextTab> {
         match self {
             Self::Text(tab) => Some(tab),
+            Self::Image(_) => None,
         }
     }
 
     pub(crate) fn text_mut(&mut self) -> Option<&mut TextTab> {
         match self {
             Self::Text(tab) => Some(tab),
+            Self::Image(_) => None,
         }
     }
 
@@ -437,6 +444,9 @@ impl App {
             tab.document.buffer.break_typing();
             tab.views[slot].reveal_cursor = true;
         }
+        if let Tab::Image(tab) = &mut self.tabs[index] {
+            tab.refresh();
+        }
         self.refresh_active();
         self.refresh_source_control(false);
     }
@@ -546,6 +556,10 @@ impl App {
                         tab.syntax = SyntaxDocument::default();
                         tab.line_markers = line_markers::DocumentMarkers::default();
                     }
+                    Tab::Image(tab) => {
+                        tab.path = path;
+                        tab.refresh();
+                    }
                 }
             }
         }
@@ -576,6 +590,10 @@ impl App {
     }
 
     pub(super) fn save_active(&mut self) {
+        if matches!(self.active_tab(), Some(Tab::Image(_))) {
+            self.set_status(Some(Message::new("status-image-read-only")));
+            return;
+        }
         let message = match self.active_text_mut() {
             None => Message::new("status-no-active-file"),
             Some(tab) if !tab.document.is_dirty() => Message::new("status-no-changes"),

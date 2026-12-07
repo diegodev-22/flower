@@ -9,6 +9,7 @@ mod editing;
 mod editor_split;
 mod explorer;
 mod general;
+mod images;
 mod line_markers;
 mod markdown;
 mod panels;

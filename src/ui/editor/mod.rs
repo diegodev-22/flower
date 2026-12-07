@@ -6,6 +6,7 @@
 //! effects are measured in the same cells as the rendered text.
 
 mod comparison;
+pub(super) mod image;
 mod line_markers;
 mod markdown;
 mod tabs;
@@ -17,7 +18,7 @@ use ratatui::{
 };
 
 use crate::{
-    app::{App, EditorSide, Focus, Overlay},
+    app::{App, EditorSide, Focus, Overlay, Tab},
     editor::text::{display_width, leading_indent},
     settings::EditingOption,
 };
@@ -258,9 +259,17 @@ fn draw_editor_view(
     }
     let slot = app.editor_view_slot(side);
     let editing = app.settings.preferences.editing;
-    let Some(tab) = app.tabs.get_mut(index).and_then(crate::app::Tab::text_mut) else {
+    let Some(tab) = app.tabs.get_mut(index) else {
         screen.editor_views.push(target);
         return;
+    };
+    let tab = match tab {
+        Tab::Text(tab) => tab,
+        Tab::Image(tab) => {
+            image::draw(frame, tab, area, slot, language);
+            screen.editor_views.push(target);
+            return;
+        }
     };
 
     let buffer = &tab.document.buffer;

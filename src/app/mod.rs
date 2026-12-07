@@ -11,6 +11,7 @@ mod consoles;
 mod editor_tabs;
 mod explorer;
 mod general;
+mod images;
 mod input;
 mod line_markers;
 mod menu;
@@ -43,6 +44,7 @@ pub(crate) use explorer::{
     Entry, EntryNameAction, ExplorerAction, ExplorerTarget, NewEntryKind, OPEN_FOLDER_ICON,
 };
 pub(crate) use general::{Editing, General, GeneralField};
+pub(crate) use images::{ImageState, ImageTab};
 pub(crate) use menu::{Menu, MenuItem, ShortcutRow, shortcut_count, shortcuts};
 pub(crate) use search::{ProjectSearch, SearchAction, SearchMode};
 pub(crate) use source_control::{
@@ -167,6 +169,7 @@ pub(crate) struct App {
     pub(crate) explorer: Option<Explorer>,
     pub(crate) search: ProjectSearch,
     pub(crate) tabs: Vec<Tab>,
+    image_job: Option<images::ImageJob>,
     pending_project: Option<Explorer>,
     /// Active tab in the primary editor group.
     pub(crate) active: Option<usize>,
@@ -206,6 +209,7 @@ impl App {
             explorer: None,
             search: ProjectSearch::default(),
             tabs: Vec::new(),
+            image_job: None,
             pending_project: None,
             active: None,
             split_active: None,
@@ -297,6 +301,7 @@ impl App {
             let _ = explorer.refresh();
         }
         self.refresh_active();
+        self.refresh_images();
         self.refresh_source_control(false);
     }
 

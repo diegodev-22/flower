@@ -11,7 +11,7 @@ use ratatui::{
 };
 
 use crate::{
-    app::App,
+    app::{App, Tab},
     editor::text::{clip_line, display_width},
     i18n::Message,
 };
@@ -25,19 +25,19 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &App, area: Rect) {
     let base = palette.canvas();
     frame.render_widget(Block::default().style(base), area);
     let language = app.language();
-    let tab = app.active_text();
-    let conflict = tab.is_some_and(|tab| tab.document.disk_conflict);
-    let detail = tab.map_or_else(
-        || {
-            app.explorer
-                .as_ref()
-                .filter(|explorer| !explorer.languages.is_empty())
-                .map_or_else(
-                    || language.text("status-idle-hint").into_owned(),
-                    |explorer| explorer.languages.join(", "),
-                )
-        },
-        |tab| {
+    let active = app.active_tab();
+    let conflict = matches!(active, Some(Tab::Text(tab)) if tab.document.disk_conflict);
+    let detail = match active {
+        None => app
+            .explorer
+            .as_ref()
+            .filter(|explorer| !explorer.languages.is_empty())
+            .map_or_else(
+                || language.text("status-idle-hint").into_owned(),
+                |explorer| explorer.languages.join(", "),
+            ),
+        Some(Tab::Image(tab)) => super::editor::image::status(tab, language),
+        Some(Tab::Text(tab)) => {
             let syntax = if tab.syntax.loading() {
                 language.text("editor-loading")
             } else {
@@ -57,8 +57,8 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &App, area: Rect) {
             } else {
                 position.into_owned()
             }
-        },
-    );
+        }
+    };
     let width = (display_width(&detail) + 2).min(usize::from(area.width) * 2 / 3) as u16;
     let [summary, position] =
         Layout::horizontal([Constraint::Min(0), Constraint::Length(width)]).areas(area);

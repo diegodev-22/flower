@@ -105,6 +105,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
         }
         let edits_ready = now >= edit_idle_until;
         redraw |= app.expire_status(now);
+        redraw |= app.update_images();
         redraw |= app.update_syntax(edits_ready, terminal_height);
         redraw |= app.update_line_markers(now, edits_ready);
         if redraw {
@@ -141,6 +142,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
                 || app.git.needs_poll()
                 || app.git.hover.needs_poll()
                 || app.search.needs_poll()
+                || app.images_busy()
                 || app.completion_busy()
                 || app.line_markers_busy())
             .then(|| now + PANEL_POLL_INTERVAL),

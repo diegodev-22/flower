@@ -9,6 +9,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Open PNG, JPEG, WebP, GIF, BMP, and ICO files in read-only editor tabs.
+  Images fit the pane, keep their aspect ratio, and show their original
+  dimensions. Animated images show their first frame.
 - Search project files, folders, and text from the Explorer toolbar. Use
   `Ctrl+P` for paths or `Ctrl+Shift+F` for content, and open text matches
   directly in the editor.
