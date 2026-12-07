@@ -9,6 +9,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Forward mouse input, including wheel scrolling, to terminal applications
+  that request it, with page-key scrolling for alternate-screen apps without
+  mouse support.
+- Give the integrated terminal more space by default, advertise truecolor, and
+  keep split sessions wide enough for interactive command-line interfaces.
 - Open PNG, JPEG, WebP, GIF, BMP, and ICO files in read-only editor tabs.
   Images fit the pane, keep their aspect ratio, and show their original
   dimensions. Animated images show their first frame.

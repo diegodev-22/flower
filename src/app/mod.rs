@@ -192,6 +192,7 @@ pub(crate) struct App {
     syntax_worker: SyntaxWorker,
     marker_job: Option<line_markers::MarkerJob>,
     scroll_drag: Option<scroll::ScrollDrag>,
+    console_mouse_capture: Option<usize>,
     selecting_text: bool,
     pub(crate) should_exit: bool,
     // Keep the presence lock until the rest of the workbench has shut down.
@@ -228,6 +229,7 @@ impl App {
             syntax_worker: SyntaxWorker::default(),
             marker_job: None,
             scroll_drag: None,
+            console_mouse_capture: None,
             selecting_text: false,
             should_exit: false,
             workspace_store: None,

@@ -24,11 +24,15 @@ impl App {
         match event {
             Event::Key(key) if key.kind != KeyEventKind::Release => {
                 self.scroll_drag = None;
+                self.console_mouse_capture = None;
                 self.selecting_text = false;
                 self.pointer = None;
                 self.key(key, screen);
             }
             Event::Mouse(mouse) if mouse.kind == MouseEventKind::Moved => {
+                if self.forward_console_mouse(mouse, screen) {
+                    return true;
+                }
                 return self.mouse_moved(Position::new(mouse.column, mouse.row), screen);
             }
             Event::Mouse(mouse) => self.mouse(mouse, screen),
@@ -38,6 +42,7 @@ impl App {
             }
             Event::Resize(..) => {
                 self.scroll_drag = None;
+                self.console_mouse_capture = None;
                 self.selecting_text = false;
                 self.reveal_editor_cursors();
                 if let Some(explorer) = &mut self.explorer {
@@ -49,6 +54,7 @@ impl App {
                 self.dismiss_completion();
                 self.pointer = None;
                 self.scroll_drag = None;
+                self.console_mouse_capture = None;
                 self.selecting_text = false;
             }
             _ => return false,

@@ -42,8 +42,8 @@ pub(crate) use scrollbar::{Axis, ScrollTarget};
 const MIN_EXPLORER_WIDTH: u16 = 10;
 const EXPLORER_RAIL_WIDTH: u16 = 5;
 const MIN_EDITOR_WIDTH: u16 = 16;
-/// Minimum terminal width, in cells, for each side of a split session.
-pub(crate) const MIN_CONSOLE_GRID_WIDTH: u16 = 5;
+/// Minimum split width including its scrollbar, preserving 24 PTY columns.
+pub(crate) const MIN_CONSOLE_GRID_WIDTH: u16 = 25;
 
 /// Draws the workbench, then layers the current menu or dialog above it.
 ///
@@ -118,10 +118,21 @@ fn draw_workbench(
     let (explorer, git_panel) = if app.explorer_collapsed {
         (Rect::ZERO, Rect::ZERO)
     } else {
-        split_panel(sidebar, app.git.visible, app.git.expanded, app.git.height)
+        split_panel(
+            sidebar,
+            app.git.visible,
+            app.git.expanded,
+            app.git.height,
+            sidebar.height / 2,
+        )
     };
-    let (editor, terminal_panel) =
-        split_panel(editor, app.consoles.visible, false, app.consoles.height);
+    let (editor, terminal_panel) = split_panel(
+        editor,
+        app.consoles.visible,
+        false,
+        app.consoles.height,
+        editor.height.saturating_mul(2) / 3,
+    );
     let mut screen = Screen {
         native_images,
         explorer,
@@ -244,7 +255,13 @@ fn panel_divider(upper: Rect, lower: Rect) -> Rect {
 }
 
 /// Keeps enough rows for both panes unless the user expands the lower one.
-fn split_panel(area: Rect, visible: bool, expanded: bool, requested: Option<u16>) -> (Rect, Rect) {
+fn split_panel(
+    area: Rect,
+    visible: bool,
+    expanded: bool,
+    requested: Option<u16>,
+    default_height: u16,
+) -> (Rect, Rect) {
     if !visible || area.is_empty() {
         return (area, Rect::ZERO);
     }
@@ -252,7 +269,7 @@ fn split_panel(area: Rect, visible: bool, expanded: bool, requested: Option<u16>
         area.height
     } else {
         let max = area.height.saturating_sub(3);
-        requested.unwrap_or(area.height / 2).clamp(max.min(5), max)
+        requested.unwrap_or(default_height).clamp(max.min(5), max)
     };
     let upper = Rect {
         height: area.height - height,

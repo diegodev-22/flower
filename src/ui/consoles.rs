@@ -174,6 +174,7 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
         screen.console_grids.push(ConsoleGridTarget {
             index,
             area,
+            cells: grid_area,
             scroll,
         });
         let area = grid_area;

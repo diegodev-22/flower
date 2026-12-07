@@ -114,6 +114,8 @@ pub(crate) struct TabTarget {
 pub(crate) struct ConsoleGridTarget {
     pub(crate) index: usize,
     pub(crate) area: Rect,
+    /// Cell area sent to the PTY, excluding the adjacent scroll bar.
+    pub(crate) cells: Rect,
     pub(crate) scroll: ScrollTarget,
 }
 
@@ -179,6 +181,12 @@ impl Screen {
         self.console_grids
             .iter()
             .find(|grid| grid.area.contains(point))
+    }
+
+    pub(crate) fn console_cells_at(&self, point: Position) -> Option<&ConsoleGridTarget> {
+        self.console_grids
+            .iter()
+            .find(|grid| grid.cells.contains(point))
     }
 
     pub(crate) fn panel_divider_at(&self, point: Position) -> Option<(Panel, u16, u16)> {
