@@ -10,11 +10,12 @@ use ratatui::{
     Terminal,
     backend::TestBackend,
     layout::{Position, Rect},
-    style::Modifier,
+    style::{Color, Modifier},
 };
 
 use super::{App, click, key, mouse, render, screen_contains};
 use crate::app::EditorSide;
+use crate::settings::Theme;
 
 #[test]
 fn toggles_between_markdown_source_and_formatted_read_only_text() -> io::Result<()> {
@@ -84,6 +85,13 @@ fn toggles_between_markdown_source_and_formatted_read_only_text() -> io::Result<
             .modifier
             .contains(Modifier::CROSSED_OUT)
     );
+    let heading = find_text(&terminal, rect, "Project title").expect("heading is visible");
+    assert_eq!(cells[heading].fg, Color::Rgb(139, 217, 232));
+    app.settings.preferences.theme = Theme::Light;
+    let preview = render(&mut terminal, &mut app);
+    let cells = terminal.backend().buffer();
+    assert_eq!(cells[heading].fg, Color::Rgb(12, 85, 100));
+    assert_eq!(cells[heading].bg, Color::Rgb(245, 247, 250));
 
     key(&mut app, &preview, KeyCode::Char('x'), KeyModifiers::NONE);
     app.handle(Event::Paste("no edit".to_owned()), &preview);

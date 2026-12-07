@@ -11,6 +11,7 @@ mod editor;
 mod explorer;
 mod general;
 mod menus;
+mod palette;
 mod screen;
 mod scrollbar;
 mod shortcuts;
@@ -28,26 +29,15 @@ use ratatui::{
 use crate::{
     app::{App, Overlay},
     editor::text::{clip_line, display_width},
-    settings::{BorderColor, ExplorerSide},
+    settings::ExplorerSide,
 };
 use dialogs::{buttons, dialog, popup, popup_content, settings_dialog};
 pub(crate) use editor::{MIN_SPLIT_EDITOR_WIDTH, MarkdownAnchor, MarkdownPreview};
+use palette::UiFrame;
 use screen::{ConsoleGridTarget, EditingTarget, EditorViewTarget, GeneralTarget, TabTarget};
 pub(crate) use screen::{Panel, Screen};
 pub(crate) use scrollbar::{Axis, ScrollTarget};
 
-// Use the terminal's default colors on the workbench, including its background
-// images or transparency. Popups and selected controls supply their own colors.
-const TERMINAL_STYLE: Style = Style::new().fg(Color::Reset).bg(Color::Reset);
-const INK: Color = Color::Rgb(0, 0, 0);
-const PANE: Color = Color::Rgb(14, 14, 14);
-const BAR: Color = Color::Rgb(28, 28, 28);
-const TEXT: Color = Color::Rgb(232, 232, 232);
-const MUTED: Color = Color::Rgb(170, 170, 170);
-const ACCENT: Color = Color::Rgb(218, 218, 218);
-const WARNING: Color = Color::Rgb(245, 192, 101);
-const SCROLL_THUMB: Color = Color::Rgb(130, 130, 130);
-const SCROLL_TRACK: Color = Color::Rgb(74, 74, 74);
 const MIN_EXPLORER_WIDTH: u16 = 10;
 const EXPLORER_RAIL_WIDTH: u16 = 5;
 const MIN_EDITOR_WIDTH: u16 = 16;
@@ -58,10 +48,19 @@ pub(crate) const MIN_CONSOLE_GRID_WIDTH: u16 = 5;
 ///
 /// Set `show_divider_hint` when the terminal cannot show a native resize pointer.
 pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool) -> Screen {
+    let theme = match &app.overlay {
+        Overlay::General(draft) => draft.preferences.theme,
+        _ => app.settings.preferences.theme,
+    };
+    draw_workbench(&mut UiFrame::new(frame, theme), app, show_divider_hint)
+}
+
+fn draw_workbench(frame: &mut UiFrame<'_, '_>, app: &mut App, show_divider_hint: bool) -> Screen {
     let bounds = frame.area();
     let language = app.language();
-    let border = border_color(app.settings.preferences.border_color);
-    frame.render_widget(Block::default().style(TERMINAL_STYLE), bounds);
+    let palette = frame.palette;
+    let border = palette.border(app.settings.preferences.border_color);
+    frame.render_widget(Block::default().style(palette.canvas()), bounds);
     let topbar_height = if bounds.height >= 5 { 3 } else { 1 };
     let [topbar, workbench, footer] = Layout::vertical([
         Constraint::Length(topbar_height),
@@ -248,11 +247,12 @@ fn split_panel(area: Rect, visible: bool, expanded: bool, requested: Option<u16>
 }
 
 fn buttons_in_row<A: Copy>(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     area: Rect,
     items: impl IntoIterator<Item = (A, impl AsRef<str>)>,
     targets: &mut Vec<(A, Rect)>,
 ) {
+    let palette = frame.palette;
     let mut x = area.x;
     for (action, title) in items {
         let title = title.as_ref();
@@ -261,7 +261,7 @@ fn buttons_in_row<A: Copy>(
             break;
         }
         let button = Rect::new(x, area.y, width, 1);
-        label(frame, button, title, style(TEXT, BAR));
+        label(frame, button, title, style(palette.text, palette.bar));
         targets.push((action, button));
         x += width;
     }
@@ -280,20 +280,21 @@ pub(crate) fn clamp_explorer_width(width: i32, workbench_width: u16) -> u16 {
 }
 
 fn pane_scrollbar(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     area: Rect,
     axis: Axis,
     origin: usize,
     last: usize,
 ) -> ScrollTarget {
+    let palette = frame.palette;
     scrollbar::draw(
         frame,
         area,
         axis,
         origin,
         last,
-        TERMINAL_STYLE.fg(SCROLL_THUMB),
-        TERMINAL_STYLE.fg(SCROLL_TRACK),
+        palette.canvas().fg(palette.scroll_thumb),
+        palette.canvas().fg(palette.scroll_track),
     )
 }
 
@@ -302,29 +303,6 @@ fn pane(title: &str, border: Style, base: Style) -> Block<'_> {
         .title(title)
         .border_style(border)
         .style(base)
-}
-
-fn workbench_border(color: BorderColor, focused: bool) -> Style {
-    let border = Style::new().fg(border_color(color));
-    if focused {
-        border
-    } else {
-        border.add_modifier(Modifier::DIM)
-    }
-}
-
-fn border_color(color: BorderColor) -> Color {
-    match color {
-        BorderColor::Gray => ACCENT,
-        BorderColor::Pink => Color::Rgb(244, 155, 204),
-        BorderColor::Green => Color::Rgb(132, 219, 150),
-        BorderColor::Red => Color::Rgb(244, 119, 119),
-        BorderColor::Blue => Color::Rgb(121, 177, 250),
-        BorderColor::Purple => Color::Rgb(190, 149, 249),
-        BorderColor::Orange => Color::Rgb(247, 163, 98),
-        BorderColor::Yellow => Color::Rgb(246, 214, 113),
-        BorderColor::Cyan => Color::Rgb(105, 215, 222),
-    }
 }
 
 fn row(area: Rect, index: u16) -> Rect {

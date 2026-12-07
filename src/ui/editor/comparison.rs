@@ -3,11 +3,7 @@
 //! Both revisions use the same scroll origins so corresponding diff rows
 //! stay aligned. Narrow layouts stack the revisions instead of hiding one.
 
-use ratatui::{
-    Frame,
-    layout::Rect,
-    style::{Color, Style},
-};
+use ratatui::{layout::Rect, style::Style};
 
 use crate::{
     app::{CommitComparison, DiffLine, EditorSide},
@@ -17,7 +13,7 @@ use crate::{
 
 use super::MIN_SPLIT_EDITOR_WIDTH;
 use crate::ui::{
-    Axis, BAR, EditorViewTarget, MUTED, Screen, TERMINAL_STYLE, TEXT, label, pane_scrollbar, row,
+    Axis, EditorViewTarget, Screen, UiFrame, label, pane_scrollbar, row,
     source_control::truncate_end, style, text::TextLine,
 };
 
@@ -26,7 +22,7 @@ use crate::ui::{
 /// Scroll offsets are clamped to the area available after titles, gutters,
 /// and scrollbar space have been reserved.
 pub(super) fn draw(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     diff: &mut CommitComparison,
     area: Rect,
     language: Language,
@@ -34,6 +30,7 @@ pub(super) fn draw(
     show_numbers: bool,
     screen: &mut Screen,
 ) {
+    let palette = frame.palette;
     if area.is_empty() {
         return;
     }
@@ -44,7 +41,7 @@ pub(super) fn draw(
         frame,
         close,
         if close_width == 3 { " × " } else { "×" },
-        style(TEXT, BAR),
+        style(palette.text, palette.bar),
     );
     let title = Rect::new(area.x, area.y, area.width - close_width, 1);
     let name = diff.file.path.to_string_lossy();
@@ -64,7 +61,7 @@ pub(super) fn draw(
         frame,
         title,
         &truncate_end(&text, title.width),
-        style(TEXT, BAR),
+        style(palette.text, palette.bar),
     );
 
     let mut body = Rect::new(area.x, area.y + 1, area.width, area.height - 1);
@@ -73,7 +70,7 @@ pub(super) fn draw(
             frame,
             row(body, 0),
             &language.text(message),
-            TERMINAL_STYLE.fg(MUTED),
+            palette.canvas().fg(palette.muted),
         );
         if diff.rows.is_empty() || body.height == 0 {
             return;
@@ -135,7 +132,12 @@ pub(super) fn draw(
     {
         let pane = panes[index];
         let heading = format!(" {}", language.text(heading));
-        label(frame, row(pane, 0), &heading, style(TEXT, BAR));
+        label(
+            frame,
+            row(pane, 0),
+            &heading,
+            style(palette.text, palette.bar),
+        );
         let text = Rect::new(pane.x + gutters[index], pane.y + 1, widths[index], height);
         let mut target = EditorViewTarget {
             side,
@@ -172,7 +174,7 @@ pub(super) fn draw(
 }
 
 fn draw_line(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     gutter: Rect,
     code: Rect,
     line: Option<&DiffLine>,
@@ -180,23 +182,18 @@ fn draw_line(
     side: usize,
     left: usize,
 ) {
+    let palette = frame.palette;
     let Some(line) = line else {
         let gap = Rect::new(gutter.x, code.y, gutter.width + code.width, 1);
         frame
             .buffer_mut()
-            .set_style(gap, Style::new().bg(Color::Rgb(30, 30, 30)));
+            .set_style(gap, Style::new().bg(palette.bar));
         return;
     };
     let (marker, colors) = match (line.changed, side) {
-        (false, _) => (' ', TERMINAL_STYLE),
-        (true, 0) => (
-            '-',
-            style(Color::Rgb(255, 163, 166), Color::Rgb(60, 27, 29)),
-        ),
-        (true, _) => (
-            '+',
-            style(Color::Rgb(145, 222, 163), Color::Rgb(23, 52, 33)),
-        ),
+        (false, _) => (' ', palette.canvas()),
+        (true, 0) => ('-', palette.diff_removed),
+        (true, _) => ('+', palette.diff_added),
     };
     let number = if gutter.width > 1 {
         let width = usize::from(gutter.width.saturating_sub(3));
@@ -211,7 +208,7 @@ fn draw_line(
         if line.changed {
             colors
         } else {
-            colors.fg(MUTED)
+            colors.fg(palette.muted)
         },
     );
     TextLine {

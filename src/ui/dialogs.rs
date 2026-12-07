@@ -6,7 +6,6 @@
 //! border without repeating the terminal-size constraints.
 
 use ratatui::{
-    Frame,
     layout::{Constraint, Layout, Margin, Rect},
     style::{Color, Modifier, Style},
     widgets::{BorderType, Clear},
@@ -20,13 +19,14 @@ use crate::{
 
 use super::status::display_path;
 use super::{
-    ACCENT, BAR, INK, MUTED, PANE, Screen, TEXT, WARNING, editing, general, label, menus, pane,
-    row, shortcuts, source_control, style, text::TextLine,
+    Screen, UiFrame, editing, general, label, menus, pane, row, shortcuts, source_control, style,
+    text::TextLine,
 };
 
 /// Draws the open overlay and updates its interactive regions.
-pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, border: Color, screen: &mut Screen) {
+pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, border: Color, screen: &mut Screen) {
     let language = app.language();
+    let palette = frame.palette;
     match &mut app.overlay {
         Overlay::Menu { menu, selected } => {
             menus::dropdown(frame, *menu, *selected, language, border, screen)
@@ -50,7 +50,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, border: Color, screen: 
                 frame,
                 row(inner, 0),
                 &language.text("path-hint"),
-                style(MUTED, PANE),
+                style(palette.muted, palette.pane),
             );
             screen.path_input = row(inner, 1);
             field(frame, screen.path_input, input, left, true);
@@ -103,7 +103,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, border: Color, screen: 
                 frame,
                 row(inner, 0),
                 &hint.render(language),
-                style(MUTED, PANE),
+                style(palette.muted, palette.pane),
             );
             screen.path_input = row(inner, 1);
             field(frame, screen.path_input, input, left, true);
@@ -112,7 +112,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, border: Color, screen: 
                     frame,
                     row(inner, 2),
                     &error.render(language),
-                    style(WARNING, PANE),
+                    style(palette.warning, palette.pane),
                 );
             }
             buttons(
@@ -140,14 +140,14 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, border: Color, screen: 
                 frame,
                 row(inner, 0),
                 &question.render(language),
-                style(WARNING, PANE),
+                style(palette.warning, palette.pane),
             );
             if *dirty {
                 label(
                     frame,
                     row(inner, 1),
                     &language.text("explorer-delete-unsaved"),
-                    style(WARNING, PANE),
+                    style(palette.warning, palette.pane),
                 );
             }
             if let Some(error) = error {
@@ -155,7 +155,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, border: Color, screen: 
                     frame,
                     row(inner, 2),
                     &error.render(language),
-                    style(WARNING, PANE),
+                    style(palette.warning, palette.pane),
                 );
             } else {
                 let key = language.yes_key().to_ascii_uppercase().to_string();
@@ -164,7 +164,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, border: Color, screen: 
                     frame,
                     row(inner, 2),
                     &hint.render(language),
-                    style(MUTED, PANE),
+                    style(palette.muted, palette.pane),
                 );
             }
             buttons(
@@ -190,13 +190,13 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, border: Color, screen: 
                 frame,
                 row(inner, 0),
                 &question.render(language),
-                style(WARNING, PANE),
+                style(palette.warning, palette.pane),
             );
             label(
                 frame,
                 row(inner, 1),
                 &language.text("discard-hint"),
-                style(MUTED, PANE),
+                style(palette.muted, palette.pane),
             );
             buttons(
                 frame,
@@ -213,7 +213,7 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, border: Color, screen: 
 
 /// Renders a single-line text field, keeping its caret visible when focused.
 pub(super) fn field(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     area: Rect,
     input: &TextBuffer,
     left: &mut usize,
@@ -233,7 +233,7 @@ pub(super) fn field(
         selection: input.selection().as_ref(),
         syntax: &[],
         left: *left,
-        base: style(TEXT, BAR),
+        base: style(frame.palette.text, frame.palette.bar),
     }
     .draw(frame, area);
     if focused {
@@ -242,12 +242,18 @@ pub(super) fn field(
 }
 
 /// Centers a dialog of the requested cell size and returns its inner area.
-pub(super) fn dialog(frame: &mut Frame<'_>, size: (u16, u16), title: &str, border: Color) -> Rect {
-    dialog_in(frame, frame.area(), size, title, border)
+pub(super) fn dialog(
+    frame: &mut UiFrame<'_, '_>,
+    size: (u16, u16),
+    title: &str,
+    border: Color,
+) -> Rect {
+    let bounds = frame.area();
+    dialog_in(frame, bounds, size, title, border)
 }
 
 fn dialog_in(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     bounds: Rect,
     size: (u16, u16),
     title: &str,
@@ -266,7 +272,7 @@ fn dialog_in(
 
 /// Draws a settings dialog with its localized section title and content padding.
 pub(super) fn settings_dialog(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     size: (u16, u16),
     language: Language,
     section: &'static str,
@@ -295,13 +301,17 @@ pub(super) fn settings_selector(area: Rect) -> [Rect; 4] {
 }
 
 /// Clears the workbench behind a bordered popup and returns its inner area.
-pub(super) fn popup(frame: &mut Frame<'_>, area: Rect, title: &str, border: Color) -> Rect {
+pub(super) fn popup(frame: &mut UiFrame<'_, '_>, area: Rect, title: &str, border: Color) -> Rect {
     frame.render_widget(Clear, area);
     let title = format!(" {title} ");
     let border = Style::new().fg(border);
-    let block = pane(&title, border, style(TEXT, PANE))
-        .border_type(BorderType::Rounded)
-        .title_style(border.add_modifier(Modifier::BOLD));
+    let block = pane(
+        &title,
+        border,
+        style(frame.palette.text, frame.palette.pane),
+    )
+    .border_type(BorderType::Rounded)
+    .title_style(border.add_modifier(Modifier::BOLD));
     let inner = block.inner(area);
     frame.render_widget(block, area);
     inner
@@ -314,7 +324,7 @@ pub(super) fn popup_content(area: Rect) -> Rect {
 
 /// Draws accept and cancel buttons and records their mouse targets.
 pub(super) fn buttons(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     area: Rect,
     accept: &str,
     cancel: &str,
@@ -331,12 +341,23 @@ pub(super) fn buttons(
     .areas(area);
     screen.accept = accept_area;
     screen.cancel = cancel_area;
-    label(frame, accept_area, &accept, style(INK, ACCENT));
-    label(frame, cancel_area, &cancel, style(TEXT, BAR));
+    let palette = frame.palette;
+    label(
+        frame,
+        accept_area,
+        &accept,
+        style(palette.ink, palette.accent),
+    );
+    label(
+        frame,
+        cancel_area,
+        &cancel,
+        style(palette.text, palette.bar),
+    );
 }
 
 fn path_buttons(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     area: Rect,
     accept: &str,
     browse: &str,
@@ -358,7 +379,23 @@ fn path_buttons(
     screen.accept = accept_area;
     screen.browse = browse_area;
     screen.cancel = cancel_area;
-    label(frame, accept_area, &accept, style(INK, ACCENT));
-    label(frame, browse_area, &browse, style(TEXT, BAR));
-    label(frame, cancel_area, &cancel, style(TEXT, BAR));
+    let palette = frame.palette;
+    label(
+        frame,
+        accept_area,
+        &accept,
+        style(palette.ink, palette.accent),
+    );
+    label(
+        frame,
+        browse_area,
+        &browse,
+        style(palette.text, palette.bar),
+    );
+    label(
+        frame,
+        cancel_area,
+        &cancel,
+        style(palette.text, palette.bar),
+    );
 }

@@ -1,0 +1,81 @@
+//! Checks theme contrast for text and semantic colors on their actual surfaces.
+
+use super::*;
+
+#[test]
+fn both_palettes_keep_text_legible_across_editor_and_workbench_surfaces() {
+    for theme in Theme::ALL {
+        let palette = theme.palette();
+        for surface in [palette.background, palette.pane, palette.bar] {
+            for foreground in [
+                palette.text,
+                palette.muted,
+                palette.warning,
+                palette.added,
+                palette.removed,
+                palette.modified,
+                palette.git_author,
+            ] {
+                assert_contrast(theme, foreground, surface, 4.5);
+            }
+        }
+        for accent in [palette.accent, palette.muted] {
+            assert_contrast(theme, palette.ink, accent, 4.5);
+        }
+        for border in palette.borders {
+            assert_contrast(theme, border, palette.pane, 4.5);
+        }
+        for surface in [
+            palette.background,
+            palette.selection,
+            palette.diff_added.bg.expect("addition background"),
+            palette.diff_removed.bg.expect("removal background"),
+        ] {
+            for foreground in palette.syntax {
+                assert_contrast(theme, foreground, surface, 4.5);
+            }
+        }
+        for index in 0..16 {
+            let foreground = palette
+                .console(vt100::Color::Idx(index), vt100::Color::Default)
+                .fg
+                .expect("terminal foreground");
+            assert_contrast(theme, foreground, palette.background, 4.5);
+        }
+        let console = palette.console(vt100::Color::Default, vt100::Color::Default);
+        assert_eq!(console, palette.canvas());
+        for diff in [palette.diff_added, palette.diff_removed] {
+            assert_contrast(
+                theme,
+                diff.fg.expect("diff foreground"),
+                diff.bg.expect("diff background"),
+                4.5,
+            );
+        }
+        assert_contrast(theme, palette.scroll_thumb, palette.background, 3.0);
+    }
+}
+
+fn assert_contrast(theme: Theme, foreground: Color, background: Color, minimum: f64) {
+    let (first, second) = (luminance(foreground), luminance(background));
+    let ratio = (first.max(second) + 0.05) / (first.min(second) + 0.05);
+    assert!(
+        ratio >= minimum,
+        "{theme:?}: {foreground:?} on {background:?} has contrast {ratio:.2}:1, expected {minimum}:1",
+    );
+}
+
+fn luminance(color: Color) -> f64 {
+    let Color::Rgb(r, g, b) = color else {
+        panic!("theme palette should not depend on terminal defaults");
+    };
+    let linear = |component| {
+        let value = f64::from(component) / 255.0;
+        if value <= 0.04045 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    linear(r) * 0.2126 + linear(g) * 0.7152 + linear(b) * 0.0722
+}

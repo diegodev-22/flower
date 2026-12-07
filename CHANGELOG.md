@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Choose a Light or Dark theme in General settings. Preview the theme before
+  applying it across the workbench and other open Noria instances.
 - Hover over a commit in Git / GitHub to see its author, date and time, commit
   message and short hash, and counts for changed files, insertions, and deletions.
   Long messages wrap, with mouse-wheel scrolling when they exceed the terminal height.
@@ -131,9 +133,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - The top bar shows **Noria** at the right, and the bottom bar shows the path
   of the active file or project folder.
 - The tab close button has its own background and highlights on hover.
-- The default Terminal theme inherits the terminal background, including its
-  color and transparency. General settings uses compact language and border
-  color selectors.
+- General settings uses compact selectors for language, border color, and theme.
 - Settings uses roomier layouts and groups keyboard shortcuts by task.
   The selected border color also applies to menus and dialogs.
 - Settings keeps descriptions and navigation instructions out of the menus

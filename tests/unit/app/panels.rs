@@ -20,7 +20,7 @@ use ratatui::{
 
 use super::{App, Settings, click, key, mouse, render, screen_contains};
 use crate::app::{ConsoleAction, Focus, GitAction};
-use crate::settings::ExplorerSide;
+use crate::settings::{ExplorerSide, Theme};
 
 #[test]
 fn collapses_explorer_and_git_at_the_scrollbar_header() -> std::io::Result<()> {
@@ -591,7 +591,7 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     let author = &buffer[(review.x + 12, review.y)];
     assert_eq!(author.symbol(), "N");
     assert_ne!(author.fg, buffer[(review.x + 5, review.y)].fg);
-    assert_eq!(author.bg, Color::Reset);
+    assert_eq!(author.bg, Color::Rgb(18, 18, 18));
     assert!(screen.git_scroll.track.is_empty());
 
     assert!(!screen_contains(&terminal, "Commit Details"));
@@ -619,7 +619,7 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     assert!(move_to(&mut app, &pending, move_inside_row));
     app.update_commit_hover(&pending, reveal_at - Duration::from_millis(1));
     assert_eq!(app.git.hover.deadline(), Some(reveal_at));
-    let hovered = finish_commit_hover(&mut terminal, &mut app);
+    finish_commit_hover(&mut terminal, &mut app);
     let buffer = terminal.backend().buffer();
     let lines: Vec<String> = buffer
         .content
@@ -636,6 +636,20 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     }));
     assert!(screen_contains(&terminal, "full message marker."));
     assert!(screen_contains(&terminal, "1 file changed, 2 (+), 1 (-)"));
+    app.settings.preferences.theme = Theme::Light;
+    let hovered = render(&mut terminal, &mut app);
+    let cells = terminal.backend().buffer();
+    for (digit, color) in [
+        ("2", Color::Rgb(25, 98, 57)),
+        ("1", Color::Rgb(161, 37, 57)),
+    ] {
+        assert!(
+            cells.content.iter().any(|cell| {
+                cell.symbol() == digit && cell.fg == color && cell.bg == Color::Rgb(255, 255, 255)
+            }),
+            "Git tooltip should recolor its statistics in the light theme"
+        );
+    }
     let moved_again = Position::new(move_inside_row.x + 1, move_inside_row.y);
     assert!(move_to(&mut app, &hovered, moved_again));
     let hovered = render(&mut terminal, &mut app);

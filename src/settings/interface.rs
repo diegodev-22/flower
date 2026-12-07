@@ -14,6 +14,26 @@ use super::write_atomically;
 
 const EXPLORER_WIDTH_FILE: &str = "explorer-width";
 
+/// The color scheme applied to the Noria interface.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Theme {
+    #[default]
+    Dark,
+    Light,
+}
+
+impl Theme {
+    pub(crate) const ALL: [Self; 2] = [Self::Dark, Self::Light];
+
+    /// Returns the persisted identifier and the localized name.
+    pub(crate) fn details(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Dark => ("dark", "theme-dark"),
+            Self::Light => ("light", "theme-light"),
+        }
+    }
+}
+
 /// The terminal edge that holds both the Explorer and Git / GitHub.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum ExplorerSide {

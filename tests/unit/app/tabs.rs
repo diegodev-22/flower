@@ -36,8 +36,8 @@ fn editor_scrollbar_tracks_wheel_and_caret_and_disappears_when_the_file_fits() -
     assert_eq!(x + 2, screen.editor.right() - 1);
     assert_eq!(buffer[(x, y)].symbol(), DOUBLE_VERTICAL.thumb);
     assert_eq!(buffer[(x, bottom)].symbol(), DOUBLE_VERTICAL.track);
-    assert_eq!(buffer[(x, y)].bg, Color::Reset);
-    assert_eq!(buffer[(x, bottom)].bg, Color::Reset);
+    assert_eq!(buffer[(x, y)].bg, Color::Rgb(18, 18, 18));
+    assert_eq!(buffer[(x, bottom)].bg, Color::Rgb(18, 18, 18));
     assert_eq!(buffer[(x + 1, y)].symbol(), " ");
 
     for _ in 0..4 {

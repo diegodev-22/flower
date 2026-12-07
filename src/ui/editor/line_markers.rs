@@ -4,7 +4,6 @@
 //! visual rows so the same changes remain visible with wrapping enabled.
 
 use ratatui::{
-    Frame,
     layout::{Position, Rect},
     style::Color,
 };
@@ -14,26 +13,25 @@ use crate::editor::{
     viewport::Viewport,
 };
 
-use crate::ui::{SCROLL_TRACK, TERMINAL_STYLE};
+use crate::ui::{UiFrame, palette::Palette};
 
 const MARK: &str = "┃";
-const ADDED: Color = Color::Rgb(115, 201, 145);
-const MODIFIED: Color = Color::Rgb(246, 214, 113);
 
 /// Marks a visible source row in the last cell of the line-number gutter.
 pub(super) fn draw_gutter(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     cell: Position,
     line: usize,
     changes: &[LineChange],
 ) {
+    let palette = frame.palette;
     if let Some(change) = changes_from(changes, line)
         .first()
         .filter(|change| change.lines.contains(&line))
     {
         frame.buffer_mut()[(cell.x, cell.y)]
             .set_symbol(MARK)
-            .set_style(TERMINAL_STYLE.fg(color(&change.kind)));
+            .set_style(palette.canvas().fg(color(palette, &change.kind)));
     }
 }
 
@@ -42,12 +40,13 @@ pub(super) fn draw_gutter(
 /// Short documents align with the visible text, while long ones compress to
 /// the track height. If both kinds map to the same cell, show the modification.
 pub(super) fn draw_track(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     track: Rect,
     thumb: Rect,
     viewport: &Viewport,
     changes: &[LineChange],
 ) {
+    let palette = frame.palette;
     if changes.is_empty() {
         return;
     }
@@ -70,10 +69,10 @@ pub(super) fn draw_track(
             continue;
         };
         let y = track.y + offset as u16;
-        let mut style = TERMINAL_STYLE.fg(color(&change.kind));
+        let mut style = palette.canvas().fg(color(palette, &change.kind));
         if thumb.contains((track.x, y).into()) {
             // A neutral background keeps the thumb visible without inverting the mark.
-            style = style.bg(SCROLL_TRACK);
+            style = style.bg(palette.scroll_track);
         }
         frame.buffer_mut()[(track.x, y)]
             .set_symbol(MARK)
@@ -85,9 +84,9 @@ fn changes_from(changes: &[LineChange], line: usize) -> &[LineChange] {
     &changes[changes.partition_point(|change| change.lines.end <= line)..]
 }
 
-fn color(kind: &ChangeKind) -> Color {
+fn color(palette: &Palette, kind: &ChangeKind) -> Color {
     match kind {
-        ChangeKind::Added => ADDED,
-        ChangeKind::Modified => MODIFIED,
+        ChangeKind::Added => palette.added,
+        ChangeKind::Modified => palette.modified,
     }
 }

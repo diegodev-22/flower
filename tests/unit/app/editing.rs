@@ -243,7 +243,7 @@ fn renders_nested_and_two_space_indentation_guides() -> io::Result<()> {
         let guide = &buffer[(column, y + 3)];
         assert_eq!(guide.symbol(), "│");
         assert_eq!(guide.fg, Color::Rgb(68, 73, 82));
-        assert_eq!(guide.bg, Color::Reset);
+        assert_eq!(guide.bg, Color::Rgb(18, 18, 18));
     }
     assert_eq!(buffer[(x + 8, y + 3)].symbol(), " ");
     assert_eq!(buffer[(x + 9, y + 3)].symbol(), "*");

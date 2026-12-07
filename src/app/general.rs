@@ -6,7 +6,7 @@
 
 use crate::{
     i18n::{Language, Message},
-    settings::{BorderColor, EditingOption, ExplorerSide, Preferences},
+    settings::{BorderColor, EditingOption, ExplorerSide, Preferences, Theme},
 };
 
 use super::{App, Overlay};
@@ -88,16 +88,22 @@ impl Editing {
     }
 }
 
-/// The fields that accept input. The terminal theme is the only theme for now.
+/// The editable fields in General, in display and keyboard order.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GeneralField {
     Language,
     BorderColor,
     ExplorerSide,
+    Theme,
 }
 
 impl GeneralField {
-    pub(crate) const ALL: [Self; 3] = [Self::Language, Self::BorderColor, Self::ExplorerSide];
+    pub(crate) const ALL: [Self; 4] = [
+        Self::Language,
+        Self::BorderColor,
+        Self::ExplorerSide,
+        Self::Theme,
+    ];
 }
 
 /// A snapshot of the pending preferences and the field targeted by arrow keys.
@@ -132,6 +138,9 @@ impl General {
             GeneralField::ExplorerSide => {
                 self.preferences.explorer_side =
                     cycle(&ExplorerSide::ALL, self.preferences.explorer_side, forward);
+            }
+            GeneralField::Theme => {
+                self.preferences.theme = cycle(&Theme::ALL, self.preferences.theme, forward);
             }
         }
     }

@@ -29,10 +29,52 @@ static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_new
 static THEME: LazyLock<Theme> = LazyLock::new(build_theme);
 static HIGHLIGHTER: LazyLock<Highlighter<'static>> = LazyLock::new(|| Highlighter::new(&THEME));
 
-/// A colored run ending at an exclusive byte offset within its source line.
+/// A syntax color role resolved against the active palette at render time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SyntaxColor {
+    Plain,
+    Keyword,
+    String,
+    Constant,
+    Function,
+    Type,
+    Comment,
+}
+
+impl SyntaxColor {
+    const ALL: [Self; 7] = [
+        Self::Plain,
+        Self::Keyword,
+        Self::String,
+        Self::Constant,
+        Self::Function,
+        Self::Type,
+        Self::Comment,
+    ];
+
+    // Syntect stores RGB values, so use its red channel as a role index. This
+    // keeps highlighting checkpoints and runs independent of the UI theme.
+    fn encode(self) -> Color {
+        Color {
+            r: self as u8,
+            g: 0,
+            b: 0,
+            a: 255,
+        }
+    }
+
+    fn decode(color: Color) -> Self {
+        Self::ALL
+            .get(usize::from(color.r))
+            .copied()
+            .unwrap_or(Self::Plain)
+    }
+}
+
+/// A syntax run ending at an exclusive byte offset within its source line.
 pub(crate) struct SyntaxRun {
     pub(crate) end: usize,
-    pub(crate) foreground: [u8; 3],
+    pub(crate) foreground: SyntaxColor,
 }
 
 /// Parser and theme state immediately before the next source line.
@@ -183,7 +225,7 @@ fn highlight(line: &str, state: &mut Checkpoint) -> Vec<SyntaxRun> {
         if oversized {
             continue;
         }
-        let foreground = [style.foreground.r, style.foreground.g, style.foreground.b];
+        let foreground = SyntaxColor::decode(style.foreground);
         if let Some(last) = runs.last_mut().filter(|last| last.foreground == foreground) {
             last.end = range.end;
         } else {
@@ -197,42 +239,37 @@ fn highlight(line: &str, state: &mut Checkpoint) -> Vec<SyntaxRun> {
 }
 
 fn build_theme() -> Theme {
+    use SyntaxColor::{Comment, Constant, Function, Keyword, Plain, String, Type};
+
     let mut theme = Theme::default();
-    theme.settings.foreground = Some(color([232, 232, 232]));
+    theme.settings.foreground = Some(Plain.encode());
     for (scopes, foreground) in [
-        ("keyword, storage", [209, 170, 250]),
-        ("string", [167, 223, 161]),
-        ("constant", [248, 201, 137]),
-        ("entity.name.function, support.function", [139, 217, 232]),
-        (
-            "entity.name.type, entity.name.struct, support.type",
-            [157, 202, 253],
-        ),
-        ("entity.name.tag, markup.heading", [209, 170, 250]),
+        ("keyword, storage", Keyword),
+        ("string", String),
+        ("constant", Constant),
+        ("entity.name.function, support.function", Function),
+        ("entity.name.type, entity.name.struct, support.type", Type),
+        ("entity.name.tag, markup.heading", Keyword),
         (
             "entity.other.attribute-name, support.type.property-name",
-            [139, 217, 232],
+            Function,
         ),
         (
             "comment, comment string, comment keyword, comment storage, comment constant, comment markup",
-            [201, 201, 201],
+            Comment,
         ),
     ] {
         if let Ok(scope) = scopes.parse() {
             theme.scopes.push(ThemeItem {
                 scope,
                 style: StyleModifier {
-                    foreground: Some(color(foreground)),
+                    foreground: Some(foreground.encode()),
                     ..StyleModifier::default()
                 },
             });
         }
     }
     theme
-}
-
-fn color([r, g, b]: [u8; 3]) -> Color {
-    Color { r, g, b, a: 255 }
 }
 
 #[cfg(test)]

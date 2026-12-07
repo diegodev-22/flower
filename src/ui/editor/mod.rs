@@ -11,9 +11,8 @@ mod markdown;
 mod tabs;
 
 use ratatui::{
-    Frame,
     layout::{Constraint, Layout, Position, Rect},
-    style::{Color, Modifier},
+    style::Modifier,
     widgets::Clear,
 };
 
@@ -24,25 +23,24 @@ use crate::{
 };
 
 use super::{
-    ACCENT, Axis, BAR, EditorViewTarget, INK, MUTED, Screen, TERMINAL_STYLE, TEXT, label, pane,
-    pane_scrollbar, row, style, text::TextLine, workbench_border,
+    Axis, EditorViewTarget, Screen, UiFrame, label, pane, pane_scrollbar, row, style,
+    text::TextLine,
 };
 pub(crate) use markdown::{MarkdownAnchor, MarkdownPreview};
 
-const INDENT_GUIDE: Color = Color::Rgb(68, 73, 82);
-const ACTIVE_INDENT_GUIDE: Color = Color::Rgb(101, 109, 122);
 const EDITOR_TOOLBAR_BUTTON_WIDTH: u16 = 3;
 
 /// Minimum terminal width of one source pane in a split editor.
 pub(crate) const MIN_SPLIT_EDITOR_WIDTH: u16 = 12;
 
 /// Draws the editor and records the active views and their input targets.
-pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
+pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Screen) {
+    let palette = frame.palette;
     let focused = app.focus == Focus::Editor;
     let language = app.language();
     let title = format!(" {} ", language.text("editor-title"));
-    let border = workbench_border(app.settings.preferences.border_color, focused);
-    let block = pane(&title, border, TERMINAL_STYLE);
+    let border = palette.workbench_border(app.settings.preferences.border_color, focused);
+    let block = pane(&title, border, palette.canvas());
     let inner = block.inner(screen.editor);
     frame.render_widget(block, screen.editor);
     if let Some(comparison) = &mut app.git.comparison {
@@ -151,8 +149,9 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
                 ]
             };
         let restored = if app.markdown_source(second) == Some(first) {
-            app.markdown_preview(second)
-                .and_then(|(preview, buffer)| preview.restored_anchor(buffer, second_area))
+            app.markdown_preview(second).and_then(|(preview, buffer)| {
+                preview.restored_anchor(buffer, second_area, palette.theme)
+            })
         } else {
             None
         };
@@ -181,18 +180,19 @@ pub(super) fn draw(frame: &mut Frame<'_>, app: &mut App, screen: &mut Screen) {
 }
 
 fn editor_toolbar_button(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     tabs: &mut Rect,
     pointer: Option<Position>,
     text: &str,
     width: u16,
 ) -> Rect {
+    let palette = frame.palette;
     tabs.width -= width;
     let target = Rect::new(tabs.right(), tabs.y, width, tabs.height);
     let color = if pointer.is_some_and(|point| target.contains(point)) {
-        style(INK, MUTED)
+        style(palette.ink, palette.muted)
     } else {
-        style(TEXT, BAR)
+        style(palette.text, palette.bar)
     };
     label(frame, target, text, color);
     target
@@ -204,13 +204,15 @@ fn editor_toolbar_button(
 /// source view measures text after reserving gutter and scrollbar space, so
 /// toggling scrollbar visibility does not change where lines wrap.
 fn draw_editor_view(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     app: &mut App,
     side: EditorSide,
     area: Rect,
     restored: Option<MarkdownAnchor>,
     screen: &mut Screen,
 ) {
+    let palette = frame.palette;
+    let base = palette.canvas();
     let mut target = EditorViewTarget {
         side,
         area,
@@ -222,7 +224,7 @@ fn draw_editor_view(
                 frame,
                 row(area, 0),
                 &app.language().text("editor-empty"),
-                TERMINAL_STYLE,
+                base,
             );
         }
         if area.height > 1 {
@@ -230,7 +232,7 @@ fn draw_editor_view(
                 frame,
                 row(area, 1),
                 &app.language().text("editor-open-hint"),
-                TERMINAL_STYLE.add_modifier(Modifier::DIM),
+                base.fg(palette.muted),
             );
         }
         screen.editor_views.push(target);
@@ -303,7 +305,7 @@ fn draw_editor_view(
             frame,
             row(area, 0),
             &language.text("editor-loading"),
-            TERMINAL_STYLE.fg(MUTED),
+            base.fg(palette.muted),
         );
         screen.editor_views.push(target);
         return;
@@ -350,11 +352,11 @@ fn draw_editor_view(
         let screen_row = row(text_area, (row_index - view.top) as u16);
         let mut area = screen_row;
         if digits > 0 && visual.start == 0 {
-            let number_style = TERMINAL_STYLE.add_modifier(if active_row {
-                Modifier::BOLD
+            let number_style = if active_row {
+                base.add_modifier(Modifier::BOLD)
             } else {
-                Modifier::DIM
-            });
+                base.fg(palette.muted)
+            };
             let number_area = Rect::new(target.area.x, area.y, gutter, 1);
             let number = format!("{:>width$}  ", visual.line + 1, width = usize::from(digits));
             label(frame, number_area, &number, number_style);
@@ -384,7 +386,7 @@ fn draw_editor_view(
             selection: selection.as_ref(),
             syntax: syntax.map_or(&[], |syntax| syntax.line(visual.line)),
             left: if wrap { visual.start } else { view.left },
-            base: TERMINAL_STYLE,
+            base,
         }
         .draw(frame, area);
         if show_indent_guides {
@@ -429,7 +431,7 @@ fn draw_editor_view(
 
 /// Draws a guide at the start of each full indentation level.
 fn draw_indent_guides(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     area: Rect,
     left: usize,
     leading_columns: usize,
@@ -440,9 +442,9 @@ fn draw_indent_guides(
     let full_indent = leading_columns - leading_columns % indent_width;
     let end = full_indent.min(left + usize::from(area.width));
     let color = if active {
-        ACTIVE_INDENT_GUIDE
+        frame.palette.active_indent_guide
     } else {
-        INDENT_GUIDE
+        frame.palette.indent_guide
     };
     for column in (first..end).step_by(indent_width) {
         frame.buffer_mut()[(area.x + (column - left) as u16, area.y)]
@@ -452,7 +454,8 @@ fn draw_indent_guides(
 }
 
 /// Draws completion choices beneath the rendered source caret.
-pub(super) fn draw_completion(frame: &mut Frame<'_>, app: &App, screen: &Screen) {
+pub(super) fn draw_completion(frame: &mut UiFrame<'_, '_>, app: &App, screen: &Screen) {
+    let palette = frame.palette;
     let (Some(caret), Some((items, selected))) = (screen.editor_caret, app.completion_choices())
     else {
         return;
@@ -483,9 +486,9 @@ pub(super) fn draw_completion(frame: &mut Frame<'_>, app: &App, screen: &Screen)
         .enumerate()
     {
         let colors = if first + offset == selected {
-            style(INK, ACCENT)
+            style(palette.ink, palette.accent)
         } else {
-            style(TEXT, BAR)
+            style(palette.text, palette.bar)
         };
         label(
             frame,

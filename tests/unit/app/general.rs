@@ -18,7 +18,7 @@ use ratatui::{
 
 use crate::{
     app::{GeneralField, GitAction, MenuItem},
-    settings::{BorderColor, EditingOption, ExplorerSide, Preferences},
+    settings::{BorderColor, EditingOption, ExplorerSide, Preferences, Theme},
 };
 
 use super::{App, Language, Overlay, Screen, Settings, click, key, mouse, render, screen_contains};
@@ -74,7 +74,7 @@ fn notice_delimiters_are_rendered_without_an_open_file() -> io::Result<()> {
 }
 
 #[test]
-fn chooses_border_colors_and_inherits_the_terminal_background() -> io::Result<()> {
+fn chooses_border_colors_and_draws_an_explicit_dark_background() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
     let cwd = folder.path();
     let project = cwd.join("project");
@@ -94,7 +94,7 @@ fn chooses_border_colors_and_inherits_the_terminal_background() -> io::Result<()
         (screen.editor_text.x, screen.editor_text.bottom() - 1),
         (0, buffer.area.bottom() - 1),
     ] {
-        assert_eq!(buffer[(x, y)].bg, Color::Reset, "cell at {x},{y}");
+        assert_eq!(buffer[(x, y)].bg, Color::Rgb(18, 18, 18), "cell at {x},{y}");
     }
 
     open_general(&mut app);
@@ -102,8 +102,8 @@ fn chooses_border_colors_and_inherits_the_terminal_background() -> io::Result<()
     for label in [
         "Settings › General",
         "Border color",
-        "Theme color",
-        "Terminal",
+        "Theme",
+        "Dark",
         "Apply",
         "Cancel [Esc]",
     ] {
@@ -116,7 +116,7 @@ fn chooses_border_colors_and_inherits_the_terminal_background() -> io::Result<()
     ] {
         assert!(!screen_contains(&terminal, hint));
     }
-    assert_eq!(screen.general_fields.len(), 3);
+    assert_eq!(screen.general_fields.len(), 4);
     for (previous, next) in screen
         .general_fields
         .iter()
@@ -161,8 +161,8 @@ fn chooses_border_colors_and_inherits_the_terminal_background() -> io::Result<()
     open_general(&mut app);
     render(&mut terminal, &mut app);
     for label in [
-        "Color del tema",
-        "Terminal",
+        "Tema",
+        "Oscuro",
         "Español",
         "Amarillo",
         "Vista del explorador",
@@ -293,6 +293,58 @@ fn moves_the_collapsed_sidebar_to_the_right_and_restores_both_panels() -> io::Re
 }
 
 #[test]
+fn previews_and_persists_the_theme_and_recolors_an_open_document() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let root = folder.path();
+    let path = root.join("main.rs");
+    fs::write(&path, "fn main() {\n    let color = \"test\";\n}\n")?;
+    let settings = || Settings::at(root.join("config"), root.join("state"));
+    let mut app = App::start(root.to_path_buf(), settings(), Some(&path));
+    let mut terminal = Terminal::new(TestBackend::new(110, 26)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    let keyword = screen.editor_text.as_position();
+    assert_eq!(
+        terminal.backend().buffer()[keyword].fg,
+        Color::Rgb(209, 170, 250)
+    );
+
+    open_general(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    let theme = screen
+        .general_fields
+        .iter()
+        .find(|target| target.field == GeneralField::Theme)
+        .unwrap();
+    click(&mut app, &screen, theme.next);
+    let screen = render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "Light"));
+    assert_eq!(
+        terminal.backend().buffer()[Position::ORIGIN].bg,
+        Color::Rgb(245, 247, 250)
+    );
+    assert_eq!(settings().preferences.theme, Theme::Dark);
+    click(&mut app, &screen, screen.cancel);
+    render(&mut terminal, &mut app);
+    assert_eq!(
+        terminal.backend().buffer()[keyword].bg,
+        Color::Rgb(18, 18, 18)
+    );
+
+    open_general(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    for code in [KeyCode::Up, KeyCode::Right, KeyCode::Enter] {
+        key(&mut app, &screen, code, KeyModifiers::NONE);
+    }
+    render(&mut terminal, &mut app);
+    let cells = terminal.backend().buffer();
+    assert_eq!(cells[keyword].fg, Color::Rgb(101, 53, 134));
+    assert_eq!(cells[keyword].bg, Color::Rgb(245, 247, 250));
+    assert!(cells[keyword].modifier.contains(Modifier::UNDERLINED));
+    assert_eq!(settings().preferences.theme, Theme::Light);
+    Ok(())
+}
+
+#[test]
 fn colors_both_menus_and_their_dialogs_and_scrolls_grouped_shortcuts() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
     let mut app = App::new(folder.path().to_path_buf());
@@ -402,7 +454,14 @@ fn shares_applied_preferences_across_instances_and_preserves_open_drafts() -> io
     assert_eq!(first.settings.preferences.border_color, BorderColor::Gray);
 
     open_general(&mut first);
-    for code in [KeyCode::Right, KeyCode::Up, KeyCode::Right, KeyCode::Enter] {
+    for code in [
+        KeyCode::Right,
+        KeyCode::Up,
+        KeyCode::Right,
+        KeyCode::Up,
+        KeyCode::Right,
+        KeyCode::Enter,
+    ] {
         key(&mut first, &screen, code, KeyModifiers::NONE);
     }
     assert!(second.sync_preferences(false));
@@ -410,12 +469,14 @@ fn shares_applied_preferences_across_instances_and_preserves_open_drafts() -> io
     let right = render(&mut terminal, &mut third);
     assert_eq!(right.editor.right(), right.explorer.x);
     assert_eq!(third.language(), Language::Spanish);
+    assert_eq!(third.settings.preferences.theme, Theme::Light);
     assert!(matches!(
         &second.overlay,
         Overlay::General(draft)
             if draft.preferences.border_color == BorderColor::Pink
                 && draft.preferences.explorer_side == ExplorerSide::Right
                 && draft.preferences.language == Language::Spanish
+                && draft.preferences.theme == Theme::Light
     ));
     assert_eq!(second.settings.preferences.border_color, BorderColor::Gray);
 
@@ -431,6 +492,7 @@ fn shares_applied_preferences_across_instances_and_preserves_open_drafts() -> io
     for app in [&first, &second, &third, &start()] {
         let settings = app.settings.preferences;
         assert_eq!(settings.language, Language::Spanish);
+        assert_eq!(settings.theme, Theme::Light);
         assert_eq!(settings.explorer_side, ExplorerSide::Right);
         assert_eq!(settings.border_color, BorderColor::Pink);
         assert!(!settings.editing.enabled(EditingOption::LineNumbers));

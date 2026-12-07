@@ -1,9 +1,8 @@
 //! Draws the General settings form and its mouse targets.
 //!
-//! Selectors display draft preferences in the shared settings layout. The
-//! theme row is read-only; only editable rows are recorded as field targets.
+//! Selectors display draft preferences in the shared settings layout.
 
-use ratatui::{Frame, layout::Rect, style::Modifier};
+use ratatui::{layout::Rect, style::Modifier};
 
 use crate::{
     app::{General, GeneralField},
@@ -11,17 +10,18 @@ use crate::{
 };
 
 use super::{
-    ACCENT, BAR, GeneralTarget, INK, PANE, Screen, TEXT, border_color, buttons,
-    dialogs::settings_selector, label, row, settings_dialog, style,
+    GeneralTarget, Screen, UiFrame, buttons, dialogs::settings_selector, label, row,
+    settings_dialog, style,
 };
 
 pub(super) fn draw(
-    frame: &mut Frame<'_>,
+    frame: &mut UiFrame<'_, '_>,
     language: Language,
     general: &General,
     screen: &mut Screen,
 ) {
-    let border = border_color(general.preferences.border_color);
+    let palette = frame.palette;
+    let border = palette.border(general.preferences.border_color);
     let inner = settings_dialog(frame, (72, 11), language, "settings-general", border);
     if inner.is_empty() {
         return;
@@ -54,22 +54,27 @@ pub(super) fn draw(
                 general.preferences.explorer_side.details().1,
                 None,
             ),
+            GeneralField::Theme => (
+                "settings-theme",
+                general.preferences.theme.details().1,
+                None,
+            ),
         };
         let focused = general.field == field;
         let heading_style = if focused {
-            style(border, PANE).add_modifier(Modifier::BOLD)
+            style(border, palette.pane).add_modifier(Modifier::BOLD)
         } else {
-            style(TEXT, PANE)
+            style(palette.text, palette.pane)
         };
         let arrow_style = if focused {
-            style(INK, ACCENT)
+            style(palette.ink, palette.accent)
         } else {
-            style(TEXT, BAR)
+            style(palette.text, palette.bar)
         };
         let value_style = if focused {
-            style(TEXT, BAR).add_modifier(Modifier::BOLD)
+            style(palette.text, palette.bar).add_modifier(Modifier::BOLD)
         } else {
-            style(TEXT, BAR)
+            style(palette.text, palette.bar)
         };
         label(frame, heading, &language.text(title), heading_style);
         label(frame, previous, " ‹ ", arrow_style);
@@ -89,7 +94,7 @@ pub(super) fn draw(
             && show_swatch
         {
             let sample = Rect::new(value.x + 1, value.y, 2, value.height);
-            label(frame, sample, "  ", style(INK, color));
+            label(frame, sample, "  ", style(palette.ink, color));
         }
         label(frame, next, " › ", arrow_style);
         screen.general_fields.push(GeneralTarget {
@@ -100,22 +105,6 @@ pub(super) fn draw(
         });
     }
 
-    let theme_row = padding + GeneralField::ALL.len() as u16;
-    if theme_row < actions_row {
-        let [heading, _, value, _] = settings_selector(row(inner, theme_row));
-        label(
-            frame,
-            heading,
-            &language.text("settings-theme-color"),
-            style(TEXT, PANE),
-        );
-        label(
-            frame,
-            value,
-            &format!("  {}", language.text("theme-terminal")),
-            style(TEXT, PANE).add_modifier(Modifier::BOLD),
-        );
-    }
     buttons(
         frame,
         row(inner, actions_row),

@@ -393,8 +393,8 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
         ("new folder", green, "•"),
         ("client ñ.ts", green, "U"),
         ("staged.ts", green, "A"),
-        ("clean.ts", Color::Reset, " "),
-        ("temp.ignored", Color::Reset, " "),
+        ("clean.ts", Color::Rgb(232, 232, 232), " "),
+        ("temp.ignored", Color::Rgb(232, 232, 232), " "),
     ] {
         assert_eq!(
             decoration(&app, &screen, &terminal, name),
@@ -475,7 +475,7 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
     let screen = render(&mut terminal, &mut app);
     assert_eq!(
         decoration(&app, &screen, &terminal, "env.ts"),
-        (Color::Reset, " ".to_owned())
+        (Color::Rgb(232, 232, 232), " ".to_owned())
     );
     assert_eq!(decoration(&app, &screen, &terminal, "config").1, " ");
     Ok(())
