@@ -18,13 +18,13 @@ use ratatui::{
 };
 
 use crate::{
-    app::{App, EditorSide, Focus, Overlay, Tab},
+    app::{App, EditorSide, Focus, ImageState, Overlay, Tab},
     editor::text::{display_width, leading_indent},
     settings::EditingOption,
 };
 
 use super::{
-    Axis, EditorViewTarget, Screen, UiFrame, label, pane, pane_scrollbar, row, style,
+    Axis, EditorViewTarget, ImageTarget, Screen, UiFrame, label, pane, pane_scrollbar, row, style,
     text::TextLine,
 };
 pub(crate) use markdown::{MarkdownAnchor, MarkdownPreview};
@@ -259,6 +259,7 @@ fn draw_editor_view(
     }
     let slot = app.editor_view_slot(side);
     let editing = app.settings.preferences.editing;
+    let show_image = matches!(app.overlay, Overlay::None);
     let Some(tab) = app.tabs.get_mut(index) else {
         screen.editor_views.push(target);
         return;
@@ -266,7 +267,20 @@ fn draw_editor_view(
     let tab = match tab {
         Tab::Text(tab) => tab,
         Tab::Image(tab) => {
-            image::draw(frame, tab, area, slot, language);
+            if screen.native_images
+                && let ImageState::Ready(preview) = &tab.state
+            {
+                if show_image {
+                    screen.image_views.push(ImageTarget {
+                        side,
+                        area,
+                        raster: preview.raster.clone(),
+                        background: palette.background,
+                    });
+                }
+            } else {
+                image::draw(frame, tab, area, slot, language);
+            }
             screen.editor_views.push(target);
             return;
         }

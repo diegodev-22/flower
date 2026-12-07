@@ -7,6 +7,7 @@ use std::{
     fs::{self, File},
     io::{self, Cursor, Read},
     path::Path,
+    sync::Arc,
 };
 
 use image::{
@@ -18,7 +19,7 @@ pub(crate) const MAX_IMAGE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_IMAGE_SIDE: u32 = 16_384;
 const MAX_IMAGE_PIXELS: u64 = 24_000_000;
 const MAX_DECODE_BYTES: u64 = 128 * 1024 * 1024;
-const RASTER_SIDE: u32 = 1024;
+const RASTER_SIDE: u32 = 4096;
 
 /// Checks the filename without opening ordinary text files as images.
 pub(crate) fn supports_path(path: &Path) -> bool {
@@ -41,7 +42,7 @@ fn format_name(format: ImageFormat) -> Option<&'static str> {
 pub(crate) struct ImagePreview {
     pub(crate) format: &'static str,
     pub(crate) dimensions: (u32, u32),
-    raster: RgbaImage,
+    pub(crate) raster: Arc<RgbaImage>,
     scaled: [Option<RgbaImage>; 2],
 }
 
@@ -99,14 +100,16 @@ impl ImagePreview {
         decoded.apply_orientation(orientation);
         let dimensions = (decoded.width(), decoded.height());
         let raster = if decoded.width().max(decoded.height()) > RASTER_SIDE {
-            decoded.thumbnail(RASTER_SIDE, RASTER_SIDE).into_rgba8()
+            decoded
+                .resize(RASTER_SIDE, RASTER_SIDE, FilterType::Triangle)
+                .into_rgba8()
         } else {
             decoded.into_rgba8()
         };
         Ok(Self {
             format: name,
             dimensions,
-            raster,
+            raster: Arc::new(raster),
             scaled: Default::default(),
         })
     }
@@ -125,7 +128,9 @@ impl ImagePreview {
         {
             *cache = None;
         }
-        cache.get_or_insert_with(|| resize(&self.raster, width, height, FilterType::Triangle))
+        cache.get_or_insert_with(|| {
+            resize(self.raster.as_ref(), width, height, FilterType::Triangle)
+        })
     }
 }
 

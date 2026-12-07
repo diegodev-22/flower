@@ -179,6 +179,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Render image previews with native Sixel pixels in Windows Terminal, keeping
+  fine details that were lost in character-cell previews.
 - Keep the Git commit tooltip next to the mouse pointer and flip it away from
   the terminal edge when needed.
 - Wait one second before showing the tooltip for a hovered Git commit.

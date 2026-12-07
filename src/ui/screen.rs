@@ -5,7 +5,13 @@
 //! Rebuild the snapshot each frame so hidden panes and clipped controls do
 //! not keep mouse targets from an earlier layout.
 
-use ratatui::layout::{Position, Rect};
+use std::sync::Arc;
+
+use image::RgbaImage;
+use ratatui::{
+    layout::{Position, Rect},
+    style::Color,
+};
 
 use crate::{
     app::{
@@ -39,6 +45,8 @@ pub(crate) struct Screen {
     pub(crate) search_scroll: ScrollTarget,
     pub(crate) editor: Rect,
     pub(crate) editor_views: Vec<EditorViewTarget>,
+    pub(crate) image_views: Vec<ImageTarget>,
+    pub(super) native_images: bool,
     pub(crate) editor_text: Rect,
     pub(super) editor_caret: Option<Position>,
     pub(crate) editor_scroll: ScrollTarget,
@@ -75,8 +83,17 @@ pub(crate) struct Screen {
     pub(crate) git_list: Rect,
     pub(crate) git_scroll: ScrollTarget,
     pub(crate) git_tooltip_last: usize,
+    pub(super) git_tooltip_area: Rect,
     pub(crate) git_choices: Vec<(usize, Rect)>,
     pub(crate) github_setup_buttons: Vec<(GithubSetupAction, Rect)>,
+}
+
+/// An image pane that the terminal can paint at pixel resolution.
+pub(crate) struct ImageTarget {
+    pub(crate) side: EditorSide,
+    pub(crate) area: Rect,
+    pub(crate) raster: Arc<RgbaImage>,
+    pub(crate) background: Color,
 }
 
 /// A vertically resizable panel and its enclosing column.

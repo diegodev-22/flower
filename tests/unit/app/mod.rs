@@ -312,7 +312,7 @@ fn render(terminal: &mut Terminal<TestBackend>, app: &mut App) -> Screen {
 fn render_frame(terminal: &mut Terminal<TestBackend>, app: &mut App) -> Screen {
     let mut screen = Screen::default();
     terminal
-        .draw(|frame| screen = ui::draw(frame, app, true))
+        .draw(|frame| screen = ui::draw(frame, app, true, false))
         .expect("test backend renders");
     screen
 }

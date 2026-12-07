@@ -36,7 +36,7 @@ use dialogs::{buttons, dialog, popup, popup_content, settings_dialog};
 pub(crate) use editor::{MIN_SPLIT_EDITOR_WIDTH, MarkdownAnchor, MarkdownPreview};
 use palette::UiFrame;
 use screen::{ConsoleGridTarget, EditingTarget, EditorViewTarget, GeneralTarget, TabTarget};
-pub(crate) use screen::{Panel, Screen};
+pub(crate) use screen::{ImageTarget, Panel, Screen};
 pub(crate) use scrollbar::{Axis, ScrollTarget};
 
 const MIN_EXPLORER_WIDTH: u16 = 10;
@@ -48,15 +48,30 @@ pub(crate) const MIN_CONSOLE_GRID_WIDTH: u16 = 5;
 /// Draws the workbench, then layers the current menu or dialog above it.
 ///
 /// Set `show_divider_hint` when the terminal cannot show a native resize pointer.
-pub(crate) fn draw(frame: &mut Frame<'_>, app: &mut App, show_divider_hint: bool) -> Screen {
+pub(crate) fn draw(
+    frame: &mut Frame<'_>,
+    app: &mut App,
+    show_divider_hint: bool,
+    native_images: bool,
+) -> Screen {
     let theme = match &app.overlay {
         Overlay::General(draft) => draft.preferences.theme,
         _ => app.settings.preferences.theme,
     };
-    draw_workbench(&mut UiFrame::new(frame, theme), app, show_divider_hint)
+    draw_workbench(
+        &mut UiFrame::new(frame, theme),
+        app,
+        show_divider_hint,
+        native_images,
+    )
 }
 
-fn draw_workbench(frame: &mut UiFrame<'_, '_>, app: &mut App, show_divider_hint: bool) -> Screen {
+fn draw_workbench(
+    frame: &mut UiFrame<'_, '_>,
+    app: &mut App,
+    show_divider_hint: bool,
+    native_images: bool,
+) -> Screen {
     let bounds = frame.area();
     let language = app.language();
     let palette = frame.palette;
@@ -108,6 +123,7 @@ fn draw_workbench(frame: &mut UiFrame<'_, '_>, app: &mut App, show_divider_hint:
     let (editor, terminal_panel) =
         split_panel(editor, app.consoles.visible, false, app.consoles.height);
     let mut screen = Screen {
+        native_images,
         explorer,
         explorer_rail: if app.explorer_collapsed {
             sidebar
@@ -211,6 +227,9 @@ fn draw_workbench(frame: &mut UiFrame<'_, '_>, app: &mut App, show_divider_hint:
     status::draw(frame, app, footer);
     editor::draw_completion(frame, app, &screen);
     source_control::draw_commit_tooltip(frame, app, &mut screen, border);
+    screen
+        .image_views
+        .retain(|target| !target.area.intersects(screen.git_tooltip_area));
 
     dialogs::draw(frame, app, border, &mut screen);
     screen

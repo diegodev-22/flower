@@ -238,6 +238,7 @@ pub(super) fn draw_commit_tooltip(
         .clamp(bounds.top(), bounds.bottom() - area.height);
     let last = rows.len() - visible;
     screen.git_tooltip_last = last;
+    screen.git_tooltip_area = area;
     let title = if last > 0 {
         format!("↕ {title}")
     } else {

@@ -7,6 +7,7 @@
 
 pub(crate) mod console;
 mod file_dialog;
+mod graphics;
 #[cfg(windows)]
 mod tab_title;
 
@@ -70,6 +71,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
     // The backend flushes at frame boundaries; batch its small escape sequences.
     let output = BufWriter::new(stdout.lock());
     let mut terminal = Some(Terminal::new(CrosstermBackend::new(output))?);
+    let mut graphics = graphics::SixelImages::for_terminal();
     #[cfg(windows)]
     let mut tab_title = tab_title::TabTitle::new();
     let mut terminal_height = terminal
@@ -106,6 +108,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
         let edits_ready = now >= edit_idle_until;
         redraw |= app.expire_status(now);
         redraw |= app.update_images();
+        redraw |= graphics.poll();
         redraw |= app.update_syntax(edits_ready, terminal_height);
         redraw |= app.update_line_markers(now, edits_ready);
         if redraw {
@@ -117,7 +120,13 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
             );
             let active_terminal = terminal.as_mut().expect("the terminal is active");
             active_terminal.draw(|frame| {
-                screen = ui::draw(frame, app, session.pointer_reset.is_none());
+                screen = ui::draw(
+                    frame,
+                    app,
+                    session.pointer_reset.is_none(),
+                    graphics.enabled(),
+                );
+                graphics.draw(frame.buffer_mut(), &screen.image_views, app.language());
             })?;
             app.update_commit_hover(&screen, Instant::now());
             session.set_resize_pointer(active_terminal.backend_mut(), screen.resize_pointer)?;
@@ -143,6 +152,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
                 || app.git.hover.needs_poll()
                 || app.search.needs_poll()
                 || app.images_busy()
+                || graphics.busy()
                 || app.completion_busy()
                 || app.line_markers_busy())
             .then(|| now + PANEL_POLL_INTERVAL),
