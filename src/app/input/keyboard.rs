@@ -425,7 +425,7 @@ impl App {
                         && explorer
                             .rows
                             .get(explorer.selected + 1)
-                            .is_some_and(|row| row.depth > entry.depth)
+                            .is_some_and(|row| row.depth() > entry.depth())
                     {
                         explorer.select(explorer.selected + 1);
                     } else if entry.directory

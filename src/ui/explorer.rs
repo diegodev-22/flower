@@ -101,17 +101,15 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
             let directory = matches!(kind, NewEntryKind::Folder);
             explorer
                 .creation_row(folder, directory, name)
-                .map(|(index, depth)| {
-                    let (chevron, icon) = Entry::markers_for(directory, false);
-                    let mut text = format!("{}{chevron}{icon}", Entry::tree_prefix(depth));
-                    let column = display_width_from(&text, 0);
+                .map(|mut pending| {
+                    let column = display_width_from(&pending.prefix, 0);
                     let name = if name.is_empty() {
                         language.text(kind.title())
                     } else {
                         name.into()
                     };
-                    text.push_str(&name);
-                    (index, text, column)
+                    pending.prefix.push_str(&name);
+                    (pending, column)
                 })
         }
         _ => None,
@@ -119,12 +117,12 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
     let total = explorer.rows.len() + usize::from(preview.is_some());
     // Leave room for the provisional name even when a deep folder's guides
     // would otherwise fill the entire viewport.
-    let left = preview.as_ref().map_or(explorer.left, |(_, _, column)| {
+    let left = preview.as_ref().map_or(explorer.left, |(_, column)| {
         explorer.left.max(column.saturating_sub(width / 2))
     });
     let last = total.saturating_sub(height.max(1));
-    if let Some((index, ..)) = preview.as_ref().filter(|_| height > 0) {
-        explorer.top = reveal(explorer.top, *index, height).min(last);
+    if let Some((pending, _)) = preview.as_ref().filter(|_| height > 0) {
+        explorer.top = reveal(explorer.top, pending.index, height).min(last);
         // Return to the actual selection if the provisional entry is cancelled.
         explorer.reveal_selection = true;
     } else {
@@ -160,9 +158,10 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
     for (line, index) in (explorer.top..total).take(height).enumerate() {
         let row = row(area, line as u16);
         let mut tree_index = index;
-        if let Some((preview_row, text, _)) = &preview {
-            if index == *preview_row {
-                let text = clip_line(text, left, width);
+        let mut continue_at = None;
+        if let Some((pending, _)) = &preview {
+            if index == pending.index {
+                let text = clip_line(&pending.prefix, left, width);
                 label(
                     frame,
                     row,
@@ -171,16 +170,21 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
                 );
                 continue;
             }
-            tree_index -= usize::from(index > *preview_row);
+            if let Some((start, depth)) = pending.continuation
+                && (start..pending.index).contains(&index)
+            {
+                continue_at = Some(depth);
+            }
+            tree_index -= usize::from(index > pending.index);
         }
         let entry = &explorer.rows[tree_index];
         let selected = focused && tree_index == explorer.selected;
         let decoration = app.git.decoration(&entry.path);
         draw_explorer_entry(
             frame,
-            row,
+            (row, left),
             entry,
-            left,
+            &entry.guides(continue_at),
             selected,
             decoration,
             folder_icon_color,
@@ -268,9 +272,9 @@ fn draw_toolbar(
 /// Renders clipped tree segments separately so guides, icons, and Git colors stay distinct.
 fn draw_explorer_entry(
     frame: &mut UiFrame<'_, '_>,
-    area: Rect,
+    (area, left): (Rect, usize),
     entry: &Entry,
-    left: usize,
+    guides: &str,
     selected: bool,
     decoration: Option<GitDecoration>,
     folder_icon_color: Color,
@@ -294,18 +298,14 @@ fn draw_explorer_entry(
     } else {
         palette.tree_guide
     });
-    let marker_style = base.fg(palette.muted);
     let icon_style = base.fg(folder_icon_color);
-    let prefix = Entry::tree_prefix(entry.depth);
-    let (chevron, icon) = entry.markers();
     let name = file_name(&entry.path);
     let mut column = 0_usize;
     let width = usize::from(area.width);
-    let mut spans = Vec::with_capacity(4);
+    let mut spans = Vec::with_capacity(3);
     for (text, text_style) in [
-        (prefix.as_str(), tree_style),
-        (chevron, marker_style),
-        (icon, icon_style),
+        (guides, tree_style),
+        (entry.icon(), icon_style),
         (name.as_ref(), name_style),
     ] {
         if column >= left.saturating_add(width) {
