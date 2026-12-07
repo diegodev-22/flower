@@ -151,7 +151,7 @@ fn remembers_the_last_folder_and_prefers_an_explicit_startup_path() -> io::Resul
     let mut app = start(Some(Path::new("file.txt")));
     assert!(app.explorer.is_none());
     assert_eq!(
-        app.active_tab()
+        app.active_text()
             .expect("explicit file opened")
             .document
             .buffer
@@ -277,7 +277,7 @@ fn dirty_tabs_require_confirmation_before_switching_projects() -> io::Result<()>
     key(&mut app, &screen, KeyCode::Char('n'), KeyModifiers::NONE);
     assert_eq!(root(&app), Some(first.canonicalize()?.as_path()));
     assert_eq!(app.tabs.len(), 2);
-    assert!(app.tabs.iter().any(|tab| tab.document.is_dirty()));
+    assert!(app.tabs.iter().any(|tab| tab.is_dirty()));
 
     open_project(&mut app);
     key(&mut app, &screen, KeyCode::Char('y'), KeyModifiers::NONE);

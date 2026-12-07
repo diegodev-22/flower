@@ -258,7 +258,7 @@ fn draw_editor_view(
     }
     let slot = app.editor_view_slot(side);
     let editing = app.settings.preferences.editing;
-    let Some(tab) = app.tabs.get_mut(index) else {
+    let Some(tab) = app.tabs.get_mut(index).and_then(crate::app::Tab::text_mut) else {
         screen.editor_views.push(target);
         return;
     };

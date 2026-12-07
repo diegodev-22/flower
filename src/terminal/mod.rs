@@ -151,7 +151,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
         if event::poll(deadline.saturating_duration_since(Instant::now()))? {
             let previous = app
                 .active_tab_index()
-                .zip(app.active_tab().map(|tab| tab.document.buffer.revision()));
+                .zip(app.active_text().map(|tab| tab.document.buffer.revision()));
             let event = event::read()?;
             if let event::Event::Resize(_, height) = event {
                 terminal_height = height;
@@ -160,7 +160,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
             if let Some((index, revision)) = previous
                 && app.active_tab_index() == Some(index)
                 && app
-                    .active_tab()
+                    .active_text()
                     .is_some_and(|tab| tab.document.buffer.revision() != revision)
             {
                 // Draw the edit first, then wait for a pause before parsing or polling files.

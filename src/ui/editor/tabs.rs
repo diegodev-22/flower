@@ -27,13 +27,14 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &App, area: Rect, screen: &
         .tabs
         .iter()
         .map(|tab| {
-            let marker = match (tab.document.disk_conflict, tab.document.is_dirty()) {
+            let conflict = tab.text().is_some_and(|tab| tab.document.disk_conflict);
+            let marker = match (conflict, tab.is_dirty()) {
                 (true, true) => "!*",
                 (true, false) => "! ",
                 (false, true) => "* ",
                 (false, false) => "  ",
             };
-            format!("{marker}{}", file_name(&tab.document.path))
+            format!("{marker}{}", file_name(tab.path()))
         })
         .collect();
     let widths: Vec<_> = labels

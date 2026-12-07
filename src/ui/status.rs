@@ -25,7 +25,7 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &App, area: Rect) {
     let base = palette.canvas();
     frame.render_widget(Block::default().style(base), area);
     let language = app.language();
-    let tab = app.active_tab();
+    let tab = app.active_text();
     let conflict = tab.is_some_and(|tab| tab.document.disk_conflict);
     let detail = tab.map_or_else(
         || {

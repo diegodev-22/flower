@@ -351,7 +351,7 @@ impl App {
             .preferences
             .editing
             .enabled(EditingOption::AutoCloseDelimiters);
-        let Some(tab) = self.active_tab_mut() else {
+        let Some(tab) = self.active_text_mut() else {
             return;
         };
         let view = &mut tab.views[slot];
@@ -520,7 +520,7 @@ impl App {
             }
             Overlay::None if self.focus == Focus::Editor && editing_source => {
                 let slot = self.editor_view_slot(self.editor_side);
-                if let Some(tab) = self.active_tab_mut() {
+                if let Some(tab) = self.active_text_mut() {
                     tab.document.buffer.paste(text);
                     tab.views[slot].reveal_cursor = true;
                 }
@@ -555,6 +555,7 @@ impl App {
                 let Some(tab) = self
                     .active_tab_index()
                     .and_then(|index| self.tabs.get_mut(index))
+                    .and_then(crate::app::Tab::text_mut)
                 else {
                     return;
                 };

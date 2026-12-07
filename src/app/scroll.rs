@@ -439,7 +439,7 @@ impl App {
                     return;
                 }
                 let slot = self.editor_view_slot(side);
-                let Some(tab) = self.tabs.get_mut(tab_index) else {
+                let Some(tab) = self.tabs.get_mut(tab_index).and_then(super::Tab::text_mut) else {
                     return;
                 };
                 let view = &mut tab.views[slot];

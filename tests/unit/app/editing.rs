@@ -122,7 +122,7 @@ fn applies_and_restores_editing_options_without_changing_the_document() -> io::R
     let buffer = terminal.backend().buffer();
     assert_eq!(buffer[(screen.editor_text.x - 1, y)].symbol(), " ");
     assert_eq!(buffer[(screen.editor_text.x, y + 1)].symbol(), " ");
-    let document = &app.active_tab().expect("open source").document;
+    let document = &app.active_text().expect("open source").document;
     assert_eq!(document.buffer.as_str(), source);
     assert!(!document.is_dirty());
     drop(app);
@@ -137,7 +137,7 @@ fn applies_and_restores_editing_options_without_changing_the_document() -> io::R
         KeyModifiers::NONE,
     );
     let open_source = |app: &App| {
-        app.active_tab()
+        app.active_text()
             .expect("open source")
             .document
             .buffer
@@ -171,16 +171,16 @@ fn indents_rust_with_enter_tab_and_closing_braces() -> io::Result<()> {
     key(&mut app, &screen, KeyCode::Left, KeyModifiers::NONE);
     key(&mut app, &screen, KeyCode::Left, KeyModifiers::NONE);
     key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
-    let buffer = &app.active_tab().expect("open file").document.buffer;
+    let buffer = &app.active_text().expect("open file").document.buffer;
     assert_eq!(buffer.as_str(), "fn main() {\r\n    \r\n}\r\n");
     assert_eq!(buffer.position(), (1, 4));
     key(&mut app, &screen, KeyCode::Tab, KeyModifiers::NONE);
     key(&mut app, &screen, KeyCode::Char('}'), KeyModifiers::NONE);
-    let buffer = &app.active_tab().expect("open file").document.buffer;
+    let buffer = &app.active_text().expect("open file").document.buffer;
     assert_eq!(buffer.as_str(), "fn main() {\r\n    }\r\n}\r\n");
     key(&mut app, &screen, KeyCode::Char('z'), KeyModifiers::CONTROL);
     assert_eq!(
-        app.active_tab()
+        app.active_text()
             .expect("open file")
             .document
             .buffer
@@ -210,7 +210,7 @@ fn indents_supported_languages_without_starting_a_server() -> io::Result<()> {
         let screen = render(&mut terminal, &mut app);
         key(&mut app, &screen, KeyCode::End, KeyModifiers::NONE);
         key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
-        let buffer = &app.active_tab().expect("open file").document.buffer;
+        let buffer = &app.active_text().expect("open file").document.buffer;
         assert_eq!(buffer.as_str(), format!("{opener}\n    \n"));
         assert_eq!(buffer.position(), (1, 4));
         assert!(!app.completion_busy());
@@ -282,7 +282,7 @@ fn keeps_indentation_guides_aligned_on_wrapped_lines() -> io::Result<()> {
     let mut terminal = Terminal::new(TestBackend::new(50, 14)).expect("test backend initializes");
     let screen = render(&mut terminal, &mut app);
     assert!(
-        app.active_tab().expect("file is open").views[0]
+        app.active_text().expect("file is open").views[0]
             .viewport
             .row_count
             > 1
@@ -326,7 +326,7 @@ fn auto_closes_and_skips_delimiters_in_supported_languages() -> io::Result<()> {
                 KeyModifiers::NONE,
             );
             assert_eq!(
-                app.active_tab()
+                app.active_text()
                     .expect("open source")
                     .document
                     .buffer
@@ -334,7 +334,7 @@ fn auto_closes_and_skips_delimiters_in_supported_languages() -> io::Result<()> {
                 format!("{opening}{closing}")
             );
             assert_eq!(
-                app.active_tab()
+                app.active_text()
                     .expect("open source")
                     .document
                     .buffer
@@ -343,7 +343,7 @@ fn auto_closes_and_skips_delimiters_in_supported_languages() -> io::Result<()> {
             );
             key(&mut app, &screen, KeyCode::Backspace, KeyModifiers::NONE);
             assert_eq!(
-                app.active_tab()
+                app.active_text()
                     .expect("open source")
                     .document
                     .buffer
@@ -365,7 +365,7 @@ fn auto_closes_and_skips_delimiters_in_supported_languages() -> io::Result<()> {
                 KeyModifiers::NONE,
             );
             assert_eq!(
-                app.active_tab()
+                app.active_text()
                     .expect("open source")
                     .document
                     .buffer
@@ -373,7 +373,7 @@ fn auto_closes_and_skips_delimiters_in_supported_languages() -> io::Result<()> {
                 format!("{opening}x{closing}")
             );
             assert_eq!(
-                app.active_tab()
+                app.active_text()
                     .expect("open source")
                     .document
                     .buffer
@@ -414,7 +414,7 @@ fn saves_incomplete_code_and_keeps_editing_after_the_save() -> io::Result<()> {
         .expect("the File menu includes Save");
     click(&mut app, &screen, save);
     assert_eq!(fs::read_to_string(&path)?, "//fn main() {}\r\n");
-    let document = &app.active_tab().expect("file is still open").document;
+    let document = &app.active_text().expect("file is still open").document;
     assert!(!document.is_dirty());
     assert!(!document.disk_conflict);
     assert_eq!(document.buffer.position(), (0, 2));
@@ -465,11 +465,11 @@ fn drag_selects_wrapped_code_and_keeps_it_selected_until_an_edit_or_click() -> i
 
     key(&mut app, &screen, KeyCode::Delete, KeyModifiers::NONE);
     assert_eq!(active_selection(&app), None);
-    let tab = app.active_tab().expect("file is open");
+    let tab = app.active_text().expect("file is open");
     assert!(tab.document.buffer.as_str().ends_with("雪ext"));
     key(&mut app, &screen, KeyCode::Char('z'), KeyModifiers::CONTROL);
     assert_eq!(active_selection(&app), Some("z\r\nn"));
-    assert!(!app.active_tab().expect("file is open").document.is_dirty());
+    assert!(!app.active_text().expect("file is open").document.is_dirty());
 
     let screen = render(&mut terminal, &mut app);
     mouse(
@@ -512,12 +512,12 @@ fn held_selection_scrolls_past_the_last_visible_row() -> io::Result<()> {
         edge,
     );
     let screen = render(&mut terminal, &mut app);
-    let top = app.active_tab().expect("file is open").views[0].top;
+    let top = app.active_text().expect("file is open").views[0].top;
     let length = active_selection(&app).expect("drag selected text").len();
     assert!(app.scroll_text_selection(&screen));
     let screen = render(&mut terminal, &mut app);
     assert_eq!(
-        app.active_tab().expect("file is open").views[0].top,
+        app.active_text().expect("file is open").views[0].top,
         top + 1
     );
     assert_eq!(active_selection(&app).map(str::len), Some(length + 5));
@@ -555,7 +555,7 @@ fn undo_redo_and_word_deletion_use_the_active_tabs_history() -> io::Result<()> {
     let screen = render(&mut terminal, &mut app);
     key(&mut app, &screen, KeyCode::Char('z'), KeyModifiers::CONTROL);
     assert!(
-        !app.active_tab()
+        !app.active_text()
             .expect("second is open")
             .document
             .is_dirty()
@@ -563,7 +563,7 @@ fn undo_redo_and_word_deletion_use_the_active_tabs_history() -> io::Result<()> {
     key(&mut app, &screen, KeyCode::F(7), KeyModifiers::NONE);
     let screen = render(&mut terminal, &mut app);
     let text = |app: &App| {
-        app.active_tab()
+        app.active_text()
             .expect("first is open")
             .document
             .buffer

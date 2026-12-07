@@ -67,10 +67,10 @@ fn right_click_creates_in_the_clicked_folder_and_renames_open_files_and_folders(
     let moved = root.join("manual/New.md");
     assert_eq!(app.current_path(), Some(moved.canonicalize()?.as_path()));
     assert_eq!(
-        app.active_tab().unwrap().document.buffer.as_str(),
+        app.active_text().unwrap().document.buffer.as_str(),
         "unsaved"
     );
-    assert!(app.active_tab().unwrap().document.is_dirty());
+    assert!(app.active_tab().unwrap().is_dirty());
     assert!(
         app.explorer
             .as_ref()
@@ -91,7 +91,7 @@ fn right_click_creates_in_the_clicked_folder_and_renames_open_files_and_folders(
     click(&mut app, &confirmation, confirmation.cancel);
     assert!(matches!(app.overlay, Overlay::None));
     assert!(moved.is_file());
-    assert!(app.active_tab().unwrap().document.is_dirty());
+    assert!(app.active_tab().unwrap().is_dirty());
     Ok(())
 }
 

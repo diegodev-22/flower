@@ -427,9 +427,10 @@ impl App {
                 entry_name_prompt(EntryNameAction::Rename(target), name)
             }
             ExplorerAction::Delete => {
-                let dirty = self.tabs.iter().any(|tab| {
-                    tab.document.path.starts_with(&target.path) && tab.document.is_dirty()
-                });
+                let dirty = self
+                    .tabs
+                    .iter()
+                    .any(|tab| tab.path().starts_with(&target.path) && tab.is_dirty());
                 Overlay::DeleteEntry {
                     target,
                     dirty,
@@ -582,7 +583,7 @@ impl App {
         self.overlay = Overlay::None;
         let result = explorer.refresh();
         for index in (0..self.tabs.len()).rev() {
-            if self.tabs[index].document.path.starts_with(&path) {
+            if self.tabs[index].path().starts_with(&path) {
                 self.close_tab(index);
             }
         }

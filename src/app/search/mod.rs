@@ -21,7 +21,7 @@ use crate::{
     i18n::Message,
 };
 
-use super::{App, Focus};
+use super::{App, Focus, Tab};
 
 const QUERY_DELAY: Duration = Duration::from_millis(120);
 
@@ -270,6 +270,7 @@ impl App {
             } else {
                 self.tabs
                     .iter()
+                    .filter_map(Tab::text)
                     .filter(|tab| {
                         tab.document.is_dirty() && tab.document.path.starts_with(&explorer.root)
                     })
@@ -326,7 +327,7 @@ impl App {
         if let Some((row, bytes)) = text {
             let slot = self.editor_view_slot(self.editor_side);
             self.previews[self.editor_side.slot()] = None;
-            if let Some(tab) = self.active_tab_mut() {
+            if let Some(tab) = self.active_text_mut() {
                 tab.document.buffer.select_line_bytes(row, bytes);
                 tab.views[slot].reveal_cursor = true;
             }

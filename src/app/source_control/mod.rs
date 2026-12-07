@@ -493,7 +493,7 @@ impl App {
         self.explorer
             .as_ref()
             .map(|explorer| explorer.root.as_path())
-            .or_else(|| self.active_tab().and_then(|tab| tab.document.path.parent()))
+            .or_else(|| self.active_tab().and_then(|tab| tab.path().parent()))
             .unwrap_or(&self.cwd)
     }
 
@@ -902,7 +902,7 @@ impl App {
     }
 
     fn git_has_dirty_documents(&mut self) -> bool {
-        let dirty = self.tabs.iter().any(|tab| tab.document.is_dirty());
+        let dirty = self.tabs.iter().any(|tab| tab.is_dirty());
         if dirty {
             self.git.notice = Some(Message::new("git-save-first"));
         }

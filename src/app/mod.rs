@@ -342,7 +342,7 @@ impl App {
                 &self.tabs
             }
         };
-        if affected.iter().any(|tab| tab.document.is_dirty()) {
+        if affected.iter().any(|tab| tab.is_dirty()) {
             self.overlay = Overlay::ConfirmDiscard(action);
         } else {
             self.discard(action);

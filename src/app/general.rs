@@ -9,7 +9,7 @@ use crate::{
     settings::{BorderColor, EditingOption, ExplorerSide, Preferences, Theme},
 };
 
-use super::{App, Overlay};
+use super::{App, Overlay, Tab};
 
 impl App {
     /// Adopts settings saved by another instance and rebases any open dialog.
@@ -58,7 +58,12 @@ impl App {
             .into_iter()
             .any(|option| previous.editing.enabled(option) != current.editing.enabled(option))
         {
-            for view in self.tabs.iter_mut().flat_map(|tab| &mut tab.views) {
+            for view in self
+                .tabs
+                .iter_mut()
+                .filter_map(Tab::text_mut)
+                .flat_map(|tab| &mut tab.views)
+            {
                 view.reveal_cursor = true;
             }
         }

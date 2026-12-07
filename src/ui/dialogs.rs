@@ -178,10 +178,8 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, border: Color, sc
         Overlay::ConfirmDiscard(action) => {
             let question = match *action {
                 DiscardAction::Quit => Message::new("quit-question"),
-                DiscardAction::CloseTab(index) => Message::new("close-tab-question").with(
-                    "file",
-                    file_name(&app.tabs[index].document.path).into_owned(),
-                ),
+                DiscardAction::CloseTab(index) => Message::new("close-tab-question")
+                    .with("file", file_name(app.tabs[index].path()).into_owned()),
                 DiscardAction::CloseAllTabs => Message::new("close-all-tabs-question"),
                 DiscardAction::SwitchProject => Message::new("switch-project-question"),
             };

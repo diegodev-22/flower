@@ -257,7 +257,12 @@ impl App {
             return;
         };
         let slot = self.editor_view_slot(side);
-        let Some(tab) = self.tabs.get_mut(index).filter(|_| !area.is_empty()) else {
+        let Some(tab) = self
+            .tabs
+            .get_mut(index)
+            .and_then(crate::app::Tab::text_mut)
+            .filter(|_| !area.is_empty())
+        else {
             return;
         };
         let view = &mut tab.views[slot];
@@ -533,7 +538,7 @@ impl App {
                 if text.contains(point) && self.active_tab_index().is_some() {
                     self.move_editor_pointer_in(point, text, side, extend);
                     self.selecting_text = true;
-                } else if !extend && let Some(tab) = self.active_tab_mut() {
+                } else if !extend && let Some(tab) = self.active_text_mut() {
                     tab.document.buffer.clear_selection();
                 }
             }
