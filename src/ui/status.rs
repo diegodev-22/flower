@@ -47,10 +47,16 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &App, area: Rect) {
                 )
             };
             let (row, column) = tab.document.buffer.position();
+            let mode = if tab.document.buffer.overwrite_mode() {
+                "status-overwrite-mode"
+            } else {
+                "status-insert-mode"
+            };
             let position = Message::new("status-position")
                 .with("syntax", syntax)
                 .with("row", row + 1)
                 .with("column", column + 1)
+                .with("mode", language.text(mode).into_owned())
                 .render(language);
             if conflict {
                 format!("{}  |  {position}", language.text("status-disk-changed"))

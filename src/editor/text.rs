@@ -46,6 +46,7 @@ pub(crate) struct TextBuffer {
     cursor_byte: usize,
     anchor_byte: Option<usize>,
     preferred_column: Option<usize>,
+    overwrite_mode: bool,
     newline: &'static str,
     edited: bool,
     changed_from: Option<usize>,
@@ -82,6 +83,7 @@ impl TextBuffer {
             cursor_byte: 0,
             anchor_byte: None,
             preferred_column: None,
+            overwrite_mode: false,
             newline,
             edited: false,
             changed_from: Some(0),
@@ -102,6 +104,17 @@ impl TextBuffer {
     /// Returns the document's line ending for newly inserted text.
     pub(crate) fn line_ending(&self) -> &'static str {
         self.newline
+    }
+
+    /// Reports whether typed characters replace the next grapheme.
+    pub(crate) fn overwrite_mode(&self) -> bool {
+        self.overwrite_mode
+    }
+
+    /// Toggles overtype mode without merging edits across the mode change.
+    pub(crate) fn toggle_overwrite_mode(&mut self) {
+        self.history.break_typing();
+        self.overwrite_mode = !self.overwrite_mode;
     }
 
     /// Returns the selected bytes in document order, regardless of direction.
@@ -519,8 +532,16 @@ impl TextBuffer {
     fn insert_text(&mut self, text: &str, typed: bool) {
         if !text.is_empty() {
             self.replace(
-                self.selection()
-                    .unwrap_or(self.cursor_byte..self.cursor_byte),
+                self.selection().unwrap_or_else(|| {
+                    let end = if typed && self.overwrite_mode {
+                        self.next_boundary()
+                            .filter(|&end| end <= self.line_end())
+                            .unwrap_or(self.cursor_byte)
+                    } else {
+                        self.cursor_byte
+                    };
+                    self.cursor_byte..end
+                }),
                 text,
                 typed,
             );

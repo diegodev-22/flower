@@ -16,6 +16,39 @@ fn deletes_combining_characters_and_crlf_as_units() {
 }
 
 #[test]
+fn overwrite_mode_replaces_one_grapheme_and_preserves_line_endings() {
+    let mut buffer = TextBuffer::new(String::from("a雪e\u{301}\r\nnext"));
+    buffer.move_to(0, 1, false);
+    buffer.toggle_overwrite_mode();
+    assert!(buffer.overwrite_mode());
+
+    buffer.type_character('x');
+    assert_eq!(buffer.as_str(), "axe\u{301}\r\nnext");
+    assert_eq!(buffer.position(), (0, 2));
+
+    buffer.move_to(0, 3, false);
+    buffer.type_character('z');
+    assert_eq!(buffer.as_str(), "axe\u{301}z\r\nnext");
+
+    buffer.toggle_overwrite_mode();
+    assert!(!buffer.overwrite_mode());
+    buffer.type_character('!');
+    assert_eq!(buffer.as_str(), "axe\u{301}z!\r\nnext");
+}
+
+#[test]
+fn overwrite_mode_does_not_apply_to_pasted_text_or_selected_ranges() {
+    let mut buffer = TextBuffer::new(String::from("abcd"));
+    buffer.toggle_overwrite_mode();
+    buffer.insert("paste");
+    assert_eq!(buffer.as_str(), "pasteabcd");
+
+    buffer.select_all();
+    buffer.type_character('x');
+    assert_eq!(buffer.as_str(), "x");
+}
+
+#[test]
 fn display_columns_match_tabs_and_wide_graphemes() {
     let mut buffer = TextBuffer::new(String::from("\t雪x"));
     buffer.move_to(0, 5, false);

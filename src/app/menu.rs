@@ -212,6 +212,7 @@ pub(crate) fn shortcuts(language: Language) -> impl Iterator<Item = ShortcutRow>
             ("shortcut-redo", "Ctrl+Y / Ctrl+Shift+Z"),
             ("shortcut-delete", "Backspace / Delete"),
             ("shortcut-delete-word", "Ctrl+Backspace / Delete"),
+            ("shortcut-overwrite-mode", "Insert"),
             ("shortcut-completion", "Ctrl+Space / F4"),
             ("shortcut-indent", "Tab"),
             ("shortcut-newline", "Enter"),

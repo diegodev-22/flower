@@ -340,6 +340,12 @@ impl App {
             }
             return;
         }
+        if key.code == KeyCode::Insert && key.modifiers.is_empty() {
+            if let Some(tab) = self.active_text_mut() {
+                tab.document.buffer.toggle_overwrite_mode();
+            }
+            return;
+        }
         let slot = self.editor_view_slot(self.editor_side);
         let indentation = match self.active_language() {
             Some(language) if language.server == crate::lsp::Server::Python => Indentation::Python,

@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Toggle overwrite mode in editable files with `Insert`, with an `INS`/`OVR`
+  indicator in the status bar.
 - Forward mouse input, including wheel scrolling, to terminal applications
   that request it, with page-key scrolling for alternate-screen apps without
   mouse support.

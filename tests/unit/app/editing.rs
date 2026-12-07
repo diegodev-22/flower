@@ -159,6 +159,46 @@ fn applies_and_restores_editing_options_without_changing_the_document() -> io::R
 }
 
 #[test]
+fn insert_key_toggles_and_displays_overwrite_mode_for_editable_files() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("main.txt");
+    fs::write(&path, "abc")?;
+    let mut app = App::new(folder.path().to_path_buf());
+    app.open_startup_path(&path);
+    let mut terminal = Terminal::new(TestBackend::new(80, 20)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+
+    key(&mut app, &screen, KeyCode::Right, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Insert, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Char('x'), KeyModifiers::NONE);
+    assert_eq!(
+        app.active_text()
+            .expect("open file")
+            .document
+            .buffer
+            .as_str(),
+        "axc"
+    );
+
+    let screen = render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "OVR"));
+    key(&mut app, &screen, KeyCode::Insert, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Char('y'), KeyModifiers::NONE);
+    assert_eq!(
+        app.active_text()
+            .expect("open file")
+            .document
+            .buffer
+            .as_str(),
+        "axyc"
+    );
+
+    render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "INS"));
+    Ok(())
+}
+
+#[test]
 fn indents_rust_with_enter_tab_and_closing_braces() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
     let path = folder.path().join("main.rs");
