@@ -31,15 +31,10 @@ impl<'a, 'terminal> UiFrame<'a, 'terminal> {
         }
     }
 
-    /// Keeps the native caret position and gives it a visible mark on either canvas.
+    /// Sets the native caret position when it falls inside the frame.
     pub(super) fn set_cursor_position(&mut self, position: impl Into<Position>) {
         let position = position.into();
         if self.frame.area().contains(position) {
-            // Some hosts keep a fixed white cursor, even over a light theme.
-            // The mark uses the already legible foreground of the current cell.
-            self.frame.buffer_mut()[position]
-                .modifier
-                .insert(Modifier::UNDERLINED);
             self.frame.set_cursor_position(position);
         }
     }

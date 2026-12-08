@@ -11,7 +11,7 @@ use std::{
 use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{
     Terminal,
-    backend::TestBackend,
+    backend::{Backend, TestBackend},
     layout::Position,
     style::{Color, Modifier},
 };
@@ -339,7 +339,8 @@ fn previews_and_persists_the_theme_and_recolors_an_open_document() -> io::Result
     let cells = terminal.backend().buffer();
     assert_eq!(cells[keyword].fg, Color::Rgb(101, 53, 134));
     assert_eq!(cells[keyword].bg, Color::Rgb(245, 247, 250));
-    assert!(cells[keyword].modifier.contains(Modifier::UNDERLINED));
+    assert!(!cells[keyword].modifier.contains(Modifier::UNDERLINED));
+    assert_eq!(terminal.backend_mut().get_cursor_position(), Ok(keyword));
     assert_eq!(settings().preferences.theme, Theme::Light);
 
     open_general(&mut app);

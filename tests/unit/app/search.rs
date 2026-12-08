@@ -6,7 +6,12 @@ use std::{
 };
 
 use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEventKind};
-use ratatui::{Terminal, backend::TestBackend, layout::Position, style::Modifier};
+use ratatui::{
+    Terminal,
+    backend::{Backend, TestBackend},
+    layout::Position,
+    style::Modifier,
+};
 
 use crate::{app::SearchMode, settings::Theme};
 
@@ -40,13 +45,21 @@ fn toolbar_finds_nested_paths_and_content_and_uses_both_themes() -> io::Result<(
     let dark = render(&mut terminal, &mut app);
     assert_eq!(dark.search_input.y, header.y + 1);
     let cell = terminal.backend().buffer()[dark.search_input.as_position()].clone();
-    assert!(cell.modifier.contains(Modifier::UNDERLINED));
+    assert!(!cell.modifier.contains(Modifier::UNDERLINED));
+    assert_eq!(
+        terminal.backend_mut().get_cursor_position(),
+        Ok(dark.search_input.as_position())
+    );
     app.settings.preferences.theme = Theme::Light;
     let light = render(&mut terminal, &mut app);
-    let light_cell = &terminal.backend().buffer()[light.search_input.as_position()];
+    let light_cell = terminal.backend().buffer()[light.search_input.as_position()].clone();
     assert_ne!(cell.fg, light_cell.fg);
     assert_ne!(cell.bg, light_cell.bg);
-    assert!(light_cell.modifier.contains(Modifier::UNDERLINED));
+    assert!(!light_cell.modifier.contains(Modifier::UNDERLINED));
+    assert_eq!(
+        terminal.backend_mut().get_cursor_position(),
+        Ok(light.search_input.as_position())
+    );
 
     key(&mut app, &light, KeyCode::Char('n'), KeyModifiers::NONE);
     app.handle(Event::Paste("eedle".into()), &light);

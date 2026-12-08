@@ -188,6 +188,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Remove the underline beneath the text cursor while keeping the native caret.
 - Render image previews with native Sixel pixels in Windows Terminal, keeping
   fine details that were lost in character-cell previews.
 - Keep the Git commit tooltip next to the mouse pointer and flip it away from
