@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Compare working-tree changes side by side with `HEAD` in the editor, with
+  aligned lines and syntax highlighting.
 - Document manual source installation and safety guidance for AI-assisted
   installation in the README.
 - Find text in the active editor document with `Ctrl+F`. The compact search

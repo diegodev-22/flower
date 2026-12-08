@@ -14,7 +14,7 @@ use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEventKind};
 use ratatui::{Terminal, backend::TestBackend, layout::Rect, style::Color};
 
 use crate::{
-    app::{EditorSide, GitAction},
+    app::{ComparisonSource, EditorSide, GitAction},
     settings::{BorderColor, EditingOption, Theme},
 };
 
@@ -270,6 +270,141 @@ fn expands_commit_files_and_compares_the_selected_revisions() -> io::Result<()> 
             .any(|row| row[1].as_ref().is_some_and(|line| line.changed))
     );
     Ok(())
+}
+
+#[test]
+fn opens_worktree_changes_as_split_comparisons_against_head() -> io::Result<()> {
+    let fixture = tempfile::tempdir()?;
+    let root = fixture.path().join("project");
+    fs::create_dir(&root)?;
+    let git = |args: &[&str]| -> io::Result<()> {
+        let output = Command::new("git").current_dir(&root).args(args).output()?;
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
+    };
+    git(&["init", "--initial-branch=main"])?;
+    git(&["config", "user.name", "Noria Test"])?;
+    git(&["config", "user.email", "noria-test@example.invalid"])?;
+    git(&["config", "commit.gpgsign", "false"])?;
+    fs::write(root.join("tracked.rs"), "old line\nkeep line\n")?;
+    fs::write(root.join("deleted.rs"), "removed line\n")?;
+    git(&["add", "--all"])?;
+    git(&["commit", "-m", "Initial file"])?;
+
+    fs::write(root.join("tracked.rs"), "staged line\nkeep line\n")?;
+    git(&["add", "tracked.rs"])?;
+    fs::write(root.join("tracked.rs"), "working line\nkeep line\n")?;
+    fs::write(root.join("untracked.rs"), "new file\nkeep line\n")?;
+    fs::remove_file(root.join("deleted.rs"))?;
+    fs::write(root.join("image.bin"), [0, 1, 2])?;
+
+    let settings = Settings::at(fixture.path().join("config"), fixture.path().join("state"));
+    let mut app = App::start(root.clone(), settings, Some(&root));
+    app.git_action(GitAction::Toggle);
+    settle(&mut app);
+    let mut terminal = Terminal::new(TestBackend::new(120, 33)).expect("test backend initializes");
+
+    let screen = render(&mut terminal, &mut app);
+    click(
+        &mut app,
+        &screen,
+        diff_file_target(&screen, &terminal, "tracked.rs"),
+    );
+    settle(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    let comparison = app
+        .git
+        .comparison
+        .as_ref()
+        .expect("working-tree comparison opens");
+    assert!(matches!(&comparison.source, ComparisonSource::WorkingTree));
+    let before = screen.editor_view(EditorSide::Primary).unwrap();
+    let after = screen.editor_view(EditorSide::Secondary).unwrap();
+    assert!(before.area.right() < after.area.left());
+    assert!(comparison_row_text(&terminal, before.area, before.text.y).contains("old line"));
+    assert!(comparison_row_text(&terminal, after.area, after.text.y).contains("working line"));
+    assert!(
+        !comparison
+            .rows
+            .iter()
+            .flat_map(|row| row.iter().flatten())
+            .any(|line| line.text == "staged line"),
+        "the comparison shows HEAD against the final working-tree contents"
+    );
+    assert!(screen_contains(&terminal, "Before · HEAD"));
+    assert!(screen_contains(&terminal, "After · working tree"));
+
+    click(&mut app, &screen, screen.comparison_close);
+    let screen = render(&mut terminal, &mut app);
+    click(
+        &mut app,
+        &screen,
+        diff_file_target(&screen, &terminal, "untracked.rs"),
+    );
+    settle(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    let comparison = app
+        .git
+        .comparison
+        .as_ref()
+        .expect("untracked comparison opens");
+    assert!(matches!(&comparison.source, ComparisonSource::WorkingTree));
+    assert!(comparison.rows.iter().all(|row| row[0].is_none()));
+    let after = screen.editor_view(EditorSide::Secondary).unwrap();
+    assert!(comparison_row_text(&terminal, after.area, after.text.y).contains("new file"));
+
+    click(&mut app, &screen, screen.comparison_close);
+    let screen = render(&mut terminal, &mut app);
+    click(
+        &mut app,
+        &screen,
+        diff_file_target(&screen, &terminal, "deleted.rs"),
+    );
+    settle(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    let comparison = app
+        .git
+        .comparison
+        .as_ref()
+        .expect("deleted comparison opens");
+    assert!(comparison.rows.iter().all(|row| row[1].is_none()));
+    let before = screen.editor_view(EditorSide::Primary).unwrap();
+    assert!(comparison_row_text(&terminal, before.area, before.text.y).contains("removed line"));
+
+    click(&mut app, &screen, screen.comparison_close);
+    let screen = render(&mut terminal, &mut app);
+    click(
+        &mut app,
+        &screen,
+        diff_file_target(&screen, &terminal, "image.bin"),
+    );
+    settle(&mut app);
+    render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "Binary file"));
+    Ok(())
+}
+
+fn comparison_row_text(terminal: &Terminal<TestBackend>, area: Rect, y: u16) -> String {
+    (area.x..area.right())
+        .map(|x| terminal.backend().buffer()[(x, y)].symbol())
+        .collect()
+}
+
+fn diff_file_target(screen: &Screen, terminal: &Terminal<TestBackend>, name: &str) -> Rect {
+    screen
+        .git_buttons
+        .iter()
+        .find_map(|(action, area)| {
+            let text = (area.x..area.right())
+                .map(|x| terminal.backend().buffer()[(x, area.y)].symbol())
+                .collect::<String>();
+            (matches!(action, GitAction::Diff(_)) && text.contains(name)).then_some(*area)
+        })
+        .expect("working-tree file is visible")
 }
 
 fn target(screen: &Screen, action: GitAction) -> Rect {

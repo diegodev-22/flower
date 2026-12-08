@@ -6,7 +6,7 @@
 use ratatui::{layout::Rect, style::Style};
 
 use crate::{
-    app::{CommitComparison, DiffLine, EditorSide},
+    app::{ComparisonSource, DiffLine, EditorSide, GitComparison},
     editor::syntax::SyntaxRun,
     i18n::Language,
 };
@@ -23,7 +23,7 @@ use crate::ui::{
 /// and scrollbar space have been reserved.
 pub(super) fn draw(
     frame: &mut UiFrame<'_, '_>,
-    diff: &mut CommitComparison,
+    diff: &mut GitComparison,
     area: Rect,
     language: Language,
     border: Style,
@@ -55,8 +55,23 @@ pub(super) fn draw(
             )
         },
     );
-    let hash = &diff.hash[..diff.hash.len().min(7)];
-    let text = format!(" {} {hash} · {path}", diff.file.status);
+    let (text, headings) = match &diff.source {
+        ComparisonSource::Commit { hash } => {
+            let hash = &hash[..hash.len().min(7)];
+            (
+                format!(" {} {hash} · {path}", diff.file.status),
+                ["git-comparison-before", "git-comparison-after"],
+            )
+        }
+        ComparisonSource::WorkingTree => (
+            format!(
+                " {} {} · {path}",
+                diff.file.status,
+                language.text("git-comparison-working-tree")
+            ),
+            ["git-comparison-head", "git-comparison-after-working-tree"],
+        ),
+    };
     label(
         frame,
         title,
@@ -123,12 +138,10 @@ pub(super) fn draw(
     let last = diff.rows.len().saturating_sub(usize::from(height).max(1));
     diff.top = diff.top.min(last);
 
-    for (index, (side, heading)) in [
-        (EditorSide::Primary, "git-comparison-before"),
-        (EditorSide::Secondary, "git-comparison-after"),
-    ]
-    .into_iter()
-    .enumerate()
+    for (index, (side, heading)) in [EditorSide::Primary, EditorSide::Secondary]
+        .into_iter()
+        .zip(headings)
+        .enumerate()
     {
         let pane = panes[index];
         let heading = format!(" {}", language.text(heading));

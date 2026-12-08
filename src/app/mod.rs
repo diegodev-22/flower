@@ -53,9 +53,9 @@ pub(crate) use menu::{Menu, MenuItem};
 pub(crate) use search::{ProjectSearch, SearchAction, SearchMode};
 pub(crate) use shortcut_editor::{ShortcutEditor, shortcut_count, shortcut_title};
 pub(crate) use source_control::{
-    CommitComparison, CommitFile, DiffLine, GITHUB_CLI_INSTALL, GitAction, GitDecoration,
-    GitDialog, GithubSetupAction, HISTORY_GRAPH_COLUMNS, HistoryRow, Repository, SourceControl,
-    github_login_command,
+    CommitFile, ComparisonSource, DiffLine, GITHUB_CLI_INSTALL, GitAction, GitComparison,
+    GitDecoration, GitDialog, GithubSetupAction, HISTORY_GRAPH_COLUMNS, HistoryRow, Repository,
+    SourceControl, github_login_command,
 };
 
 const STATUS_DURATION: Duration = Duration::from_secs(5);
