@@ -24,6 +24,7 @@ settings-explorer-right = Derecha
 settings-theme = Tema
 theme-dark = Oscuro
 theme-light = Claro
+theme-terminal = Terminal
 color-gray = Gris
 color-pink = Rosa
 color-green = Verde

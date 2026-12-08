@@ -203,11 +203,7 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
                 frame,
                 Rect::new(rows.right() - 1, row.y, 1, 1),
                 badge,
-                base.fg(foreground).bg(if selected {
-                    palette.bar
-                } else {
-                    palette.background
-                }),
+                palette.selected_surface(base, selected).fg(foreground),
             );
         }
     }
@@ -248,7 +244,9 @@ fn draw_toolbar(
         let colors = if area.contains(point) {
             style(palette.ink, palette.muted)
         } else if active {
-            style(palette.text, palette.selection).add_modifier(Modifier::BOLD)
+            palette
+                .selected_text(palette.text)
+                .add_modifier(Modifier::BOLD)
         } else {
             style(palette.text, palette.bar)
         };
@@ -280,12 +278,7 @@ fn draw_explorer_entry(
     folder_icon_color: Color,
 ) {
     let palette = frame.palette;
-    let background = if selected {
-        palette.bar
-    } else {
-        palette.background
-    };
-    let base = palette.canvas().bg(background);
+    let base = palette.selected_surface(palette.canvas(), selected);
     let name_color =
         decoration.map_or(palette.text, |change| git_decoration_color(palette, change));
     let name_style = base.fg(name_color).add_modifier(if entry.directory {

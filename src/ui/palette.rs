@@ -1,7 +1,8 @@
 //! Theme colors for all workbench surfaces and semantic accents.
 //!
-//! The canvas uses explicit colors so the theme does not depend on the host
-//! terminal's color scheme. Syntax roles are resolved here when text is drawn.
+//! Dark and Light use explicit canvas colors, while Terminal inherits the
+//! host's default foreground, background, and ANSI palette. Syntax roles are
+//! resolved here when text is drawn.
 
 use std::ops::{Deref, DerefMut};
 
@@ -91,6 +92,7 @@ impl Theme {
         match self {
             Self::Dark => &DARK,
             Self::Light => &LIGHT,
+            Self::Terminal => &TERMINAL,
         }
     }
 }
@@ -98,6 +100,33 @@ impl Theme {
 impl Palette {
     pub(super) fn canvas(&self) -> Style {
         Style::new().fg(self.text).bg(self.background)
+    }
+
+    /// Styles selected text using terminal reverse video when colors are inherited.
+    ///
+    /// The Terminal theme reverses the host defaults instead of painting a
+    /// fixed selection color, preserving the host's background outside the
+    /// selected cells.
+    pub(super) fn selected_text(&self, foreground: Color) -> Style {
+        if self.theme == Theme::Terminal {
+            Style::new()
+                .fg(Color::Reset)
+                .bg(Color::Reset)
+                .add_modifier(Modifier::REVERSED)
+        } else {
+            Style::new().fg(foreground).bg(self.selection)
+        }
+    }
+
+    /// Marks a selected row without painting over the terminal's background.
+    pub(super) fn selected_surface(&self, surface: Style, selected: bool) -> Style {
+        if !selected {
+            surface
+        } else if self.theme == Theme::Terminal {
+            surface.add_modifier(Modifier::REVERSED)
+        } else {
+            surface.bg(self.bar)
+        }
     }
 
     pub(super) fn border(&self, color: BorderColor) -> Color {
@@ -131,30 +160,46 @@ impl Palette {
         Style::new().fg(foreground_color).bg(background_color)
     }
 
-    /// Keeps Git graph lane colors distinct without losing contrast on light surfaces.
+    /// Keeps Git graph lanes distinct using the theme's available colors.
     pub(super) fn branch(&self, index: usize) -> Color {
-        if index == 0 {
-            return if self.theme == Theme::Dark {
-                rgb(0xda995f)
-            } else {
-                rgb(0x91440e)
-            };
-        }
-        let (low, high) = match self.theme {
-            Theme::Dark => (48, 255),
-            Theme::Light => (20, 124),
-        };
-        let hue = (index * 137 % 360) as u16;
-        let rising = ((high - low) * (hue % 60) / 60) as u8;
-        let (low, high) = (low as u8, high as u8);
-        let falling = high - rising;
-        match hue / 60 {
-            0 => Color::Rgb(high, low + rising, low),
-            1 => Color::Rgb(falling, high, low),
-            2 => Color::Rgb(low, high, low + rising),
-            3 => Color::Rgb(low, falling, high),
-            4 => Color::Rgb(low + rising, low, high),
-            _ => Color::Rgb(high, low, falling),
+        match self.theme {
+            Theme::Terminal => {
+                const ANSI_BRANCHES: [Color; 6] = [
+                    Color::Indexed(3),
+                    Color::Indexed(4),
+                    Color::Indexed(5),
+                    Color::Indexed(6),
+                    Color::Indexed(2),
+                    Color::Indexed(1),
+                ];
+                ANSI_BRANCHES[index % ANSI_BRANCHES.len()]
+            }
+            Theme::Dark | Theme::Light => {
+                if index == 0 {
+                    return if self.theme == Theme::Dark {
+                        rgb(0xda995f)
+                    } else {
+                        rgb(0x91440e)
+                    };
+                }
+                let (low, high) = if self.theme == Theme::Dark {
+                    (48, 255)
+                } else {
+                    (20, 124)
+                };
+                let hue = (index * 137 % 360) as u16;
+                let rising = ((high - low) * (hue % 60) / 60) as u8;
+                let (low, high) = (low as u8, high as u8);
+                let falling = high - rising;
+                match hue / 60 {
+                    0 => Color::Rgb(high, low + rising, low),
+                    1 => Color::Rgb(falling, high, low),
+                    2 => Color::Rgb(low, high, low + rising),
+                    3 => Color::Rgb(low, falling, high),
+                    4 => Color::Rgb(low + rising, low, high),
+                    _ => Color::Rgb(high, low, falling),
+                }
+            }
         }
     }
 }
@@ -338,6 +383,69 @@ const LIGHT: Palette = Palette {
         rgb(0x863d89),
         rgb(0x236775),
         rgb(0x3b4a5d),
+    ],
+};
+
+const TERMINAL: Palette = Palette {
+    theme: Theme::Terminal,
+    background: Color::Reset,
+    pane: Color::Reset,
+    bar: Color::Reset,
+    text: Color::Reset,
+    muted: Color::Indexed(8),
+    accent: Color::Indexed(4),
+    ink: Color::Indexed(15),
+    warning: Color::Indexed(3),
+    added: Color::Indexed(2),
+    removed: Color::Indexed(1),
+    modified: Color::Indexed(3),
+    scroll_thumb: Color::Indexed(7),
+    scroll_track: Color::Indexed(8),
+    selection: Color::Reset,
+    tree_guide: Color::Indexed(8),
+    indent_guide: Color::Indexed(8),
+    active_indent_guide: Color::Indexed(7),
+    tab_close: Color::Indexed(8),
+    git_author: Color::Indexed(8),
+    diff_added: Style::new().fg(Color::Indexed(10)).bg(Color::Reset),
+    diff_removed: Style::new().fg(Color::Indexed(9)).bg(Color::Reset),
+    borders: [
+        Color::Indexed(7),
+        Color::Indexed(13),
+        Color::Indexed(10),
+        Color::Indexed(9),
+        Color::Indexed(12),
+        Color::Indexed(13),
+        Color::Indexed(11),
+        Color::Indexed(3),
+        Color::Indexed(14),
+    ],
+    syntax: [
+        Color::Reset,
+        Color::Indexed(13),
+        Color::Indexed(10),
+        Color::Indexed(11),
+        Color::Indexed(14),
+        Color::Indexed(12),
+        Color::Indexed(8),
+    ],
+    console_text: [
+        Color::Indexed(0),
+        Color::Indexed(1),
+        Color::Indexed(2),
+        Color::Indexed(3),
+        Color::Indexed(4),
+        Color::Indexed(5),
+        Color::Indexed(6),
+        Color::Indexed(7),
+        Color::Indexed(8),
+        Color::Indexed(9),
+        Color::Indexed(10),
+        Color::Indexed(11),
+        Color::Indexed(12),
+        Color::Indexed(13),
+        Color::Indexed(14),
+        Color::Indexed(15),
     ],
 };
 

@@ -22,8 +22,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Search project files, folders, and text from the Explorer toolbar. Use
   `Ctrl+P` for paths or `Ctrl+Shift+F` for content, and open text matches
   directly in the editor.
-- Choose a Light or Dark theme in General settings. Preview the theme before
-  applying it across the workbench and other open Noria instances.
+- Choose a Light, Dark, or Terminal theme in General settings. Terminal mode
+  inherits the terminal's default colors and keeps its background transparent.
+  Preview the theme before applying it across the workbench and other open
+  Noria instances.
 - Hover over a commit in Git / GitHub to see its author, date and time, commit
   message and short hash, and counts for changed files, insertions, and deletions.
   Long messages wrap, with mouse-wheel scrolling when they exceed the terminal height.

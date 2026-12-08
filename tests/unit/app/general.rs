@@ -341,6 +341,26 @@ fn previews_and_persists_the_theme_and_recolors_an_open_document() -> io::Result
     assert_eq!(cells[keyword].bg, Color::Rgb(245, 247, 250));
     assert!(cells[keyword].modifier.contains(Modifier::UNDERLINED));
     assert_eq!(settings().preferences.theme, Theme::Light);
+
+    open_general(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    let theme = screen
+        .general_fields
+        .iter()
+        .find(|target| target.field == GeneralField::Theme)
+        .expect("theme selector is visible");
+    click(&mut app, &screen, theme.next);
+    let screen = render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "Terminal"));
+    assert_eq!(
+        terminal.backend().buffer()[Position::ORIGIN].bg,
+        Color::Reset
+    );
+    assert_eq!(terminal.backend().buffer()[keyword].bg, Color::Reset);
+    assert_eq!(settings().preferences.theme, Theme::Light);
+    click(&mut app, &screen, screen.accept);
+    assert_eq!(settings().preferences.theme, Theme::Terminal);
+    assert_eq!(fs::read_to_string(root.join("config/theme"))?, "terminal\n");
     Ok(())
 }
 

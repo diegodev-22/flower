@@ -24,6 +24,7 @@ settings-explorer-right = Right
 settings-theme = Theme
 theme-dark = Dark
 theme-light = Light
+theme-terminal = Terminal
 color-gray = Gray
 color-pink = Pink
 color-green = Green

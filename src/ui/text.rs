@@ -18,7 +18,7 @@ use crate::editor::{
     text::{display_width, display_width_from, single_cell_ascii, visible_graphemes},
 };
 
-use super::{UiFrame, style};
+use super::UiFrame;
 
 /// A logical line or wrapped fragment and the coordinates used to style it.
 ///
@@ -63,7 +63,7 @@ impl TextLine<'_> {
                 .filter(|run| run.foreground != SyntaxColor::Plain)
                 .map(|run| palette.syntax(run.foreground));
             if is_selected(offset) {
-                style(foreground.unwrap_or(palette.text), palette.selection)
+                palette.selected_text(foreground.unwrap_or(palette.text))
             } else if let Some(color) = foreground {
                 self.base.fg(color)
             } else {
@@ -103,7 +103,7 @@ impl TextLine<'_> {
             {
                 buffer[(area.x + column as u16, area.y)]
                     .set_char(' ')
-                    .set_style(style(palette.text, palette.selection));
+                    .set_style(palette.selected_text(palette.text));
             }
         }
     }

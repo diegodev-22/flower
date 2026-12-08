@@ -3,8 +3,8 @@
 use super::*;
 
 #[test]
-fn both_palettes_keep_text_legible_across_editor_and_workbench_surfaces() {
-    for theme in Theme::ALL {
+fn fixed_palettes_keep_text_legible_across_editor_and_workbench_surfaces() {
+    for theme in [Theme::Dark, Theme::Light] {
         let palette = theme.palette();
         for surface in [palette.background, palette.pane, palette.bar] {
             for foreground in [
@@ -54,6 +54,49 @@ fn both_palettes_keep_text_legible_across_editor_and_workbench_surfaces() {
         }
         assert_contrast(theme, palette.scroll_thumb, palette.background, 3.0);
     }
+}
+
+#[test]
+fn terminal_palette_inherits_default_colors_and_uses_terminal_ansi_colors() {
+    let palette = Theme::Terminal.palette();
+
+    assert_eq!(palette.background, Color::Reset);
+    assert_eq!(palette.pane, Color::Reset);
+    assert_eq!(palette.bar, Color::Reset);
+    assert_eq!(palette.text, Color::Reset);
+    assert_eq!(
+        palette.canvas(),
+        Style::new().fg(Color::Reset).bg(Color::Reset)
+    );
+    assert_eq!(
+        palette.console(vt100::Color::Default, vt100::Color::Default),
+        palette.canvas()
+    );
+    for index in 0..16 {
+        assert_eq!(
+            palette
+                .console(vt100::Color::Idx(index), vt100::Color::Default)
+                .fg,
+            Some(Color::Indexed(index))
+        );
+    }
+    assert_eq!(
+        palette.selected_text(Color::Indexed(2)),
+        Style::new()
+            .fg(Color::Reset)
+            .bg(Color::Reset)
+            .add_modifier(Modifier::REVERSED)
+    );
+    assert!(
+        palette
+            .selected_surface(palette.canvas(), true)
+            .add_modifier
+            .contains(Modifier::REVERSED)
+    );
+    assert_eq!(
+        palette.selected_surface(palette.canvas(), false),
+        palette.canvas()
+    );
 }
 
 fn assert_contrast(theme: Theme, foreground: Color, background: Color, minimum: f64) {
