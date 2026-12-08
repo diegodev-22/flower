@@ -428,10 +428,8 @@ impl App {
                 }
                 return;
             }
-            Overlay::Shortcuts { .. } => {
-                if screen.cancel.contains(point) {
-                    self.overlay = Overlay::None;
-                }
+            Overlay::Shortcuts(_) => {
+                self.shortcut_editor_click(point, screen);
                 return;
             }
             Overlay::OpenPath {

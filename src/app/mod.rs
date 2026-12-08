@@ -18,6 +18,7 @@ mod menu;
 mod panel_visibility;
 mod scroll;
 mod search;
+mod shortcut_editor;
 mod source_control;
 #[cfg(test)]
 #[path = "../../tests/unit/app/mod.rs"]
@@ -46,8 +47,9 @@ pub(crate) use explorer::{
 };
 pub(crate) use general::{Editing, General, GeneralField};
 pub(crate) use images::{ImageState, ImageTab};
-pub(crate) use menu::{Menu, MenuItem, ShortcutRow, shortcut_count, shortcuts};
+pub(crate) use menu::{Menu, MenuItem};
 pub(crate) use search::{ProjectSearch, SearchAction, SearchMode};
+pub(crate) use shortcut_editor::{ShortcutEditor, shortcut_count, shortcut_title};
 pub(crate) use source_control::{
     CommitComparison, CommitFile, DiffLine, GITHUB_CLI_INSTALL, GitAction, GitDecoration,
     GitDialog, GithubSetupAction, HISTORY_GRAPH_COLUMNS, HistoryRow, Repository, SourceControl,
@@ -88,19 +90,19 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    fn details(self) -> (&'static str, &'static str) {
+    pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::OpenFolder => ("command-open-folder", "Ctrl+Shift+O"),
-            Self::OpenFile => ("command-open-file", "Ctrl+O"),
-            Self::SearchPaths => ("command-search-paths", "Ctrl+P"),
-            Self::SearchText => ("command-search-text", "Ctrl+Shift+F"),
-            Self::Save => ("command-save", "Ctrl+S"),
-            Self::SaveAll => ("command-save-all", "Ctrl+Shift+S"),
-            Self::MarkdownPreview => ("command-markdown-preview", "F9"),
-            Self::MarkdownPreviewToSide => ("command-markdown-preview-side", "Shift+F9"),
-            Self::CloseTab => ("command-close-tab", "Ctrl+W"),
-            Self::CloseAllTabs => ("command-close-all-tabs", "Ctrl+Shift+F4"),
-            Self::Quit => ("command-quit", "Ctrl+Q"),
+            Self::OpenFolder => "command-open-folder",
+            Self::OpenFile => "command-open-file",
+            Self::SearchPaths => "command-search-paths",
+            Self::SearchText => "command-search-text",
+            Self::Save => "command-save",
+            Self::SaveAll => "command-save-all",
+            Self::MarkdownPreview => "command-markdown-preview",
+            Self::MarkdownPreviewToSide => "command-markdown-preview-side",
+            Self::CloseTab => "command-close-tab",
+            Self::CloseAllTabs => "command-close-all-tabs",
+            Self::Quit => "command-quit",
         }
     }
 }
@@ -114,9 +116,7 @@ pub(crate) enum Overlay {
     },
     General(General),
     Editing(Editing),
-    Shortcuts {
-        top: usize,
-    },
+    Shortcuts(ShortcutEditor),
     OpenPath {
         command: Command,
         input: Box<TextBuffer>,

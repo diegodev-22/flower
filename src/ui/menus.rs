@@ -16,6 +16,7 @@ use crate::{
     app::{Command, ExplorerAction, ExplorerTarget, Menu, MenuItem, Overlay, file_name},
     editor::text::{clip_line, display_width},
     i18n::Language,
+    settings::shortcuts::Shortcuts,
 };
 
 use super::{Screen, UiFrame, label, palette::Palette, popup, row, style};
@@ -75,6 +76,7 @@ pub(super) fn dropdown(
     selected: usize,
     language: Language,
     border: Color,
+    shortcuts: &Shortcuts,
     screen: &mut Screen,
 ) {
     let palette = frame.palette;
@@ -107,7 +109,8 @@ pub(super) fn dropdown(
     let start = (selected + 1).saturating_sub(height);
     for (index, &item) in items.iter().enumerate().skip(start).take(height) {
         let target = row(inner, (index - start) as u16);
-        let (title, shortcut) = item.details();
+        let title = item.label();
+        let shortcut = shortcuts.display(title);
         let suffix = if matches!(
             item,
             MenuItem::File(Command::OpenFile | Command::OpenFolder)
@@ -117,7 +120,7 @@ pub(super) fn dropdown(
             ""
         };
         let title = format!(" {}{suffix}", language.text(title));
-        let text = columns(&title, shortcut, target.width, 16);
+        let text = columns(&title, &shortcut, target.width, 20);
         label(
             frame,
             target,

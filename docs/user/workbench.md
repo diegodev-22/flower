@@ -64,15 +64,18 @@ the running shells active. `Ctrl+Shift+V` pastes into the focused shell, while
 - **Editing** controls visual wrapping, line numbers, indentation guides, and
   automatic delimiter pairing. Use `Up` / `Down` to select an option and
   `Left` / `Right` or `Space` to change it; select **Apply** to save.
-- **Keyboard Shortcuts** displays the main keyboard bindings. It can be
-  navigated with the arrow keys or page keys and scrolled with the mouse wheel
-  or scrollbar.
+- **Keyboard Shortcuts** lets you change bindings. Click a row or select it
+  with the arrow keys and press `Enter`, then press the new combination.
+  Noria saves it immediately or identifies the action and section already
+  using it. A key may be shared by actions that apply in different contexts.
+  Press `Esc` to cancel a capture, or use **Restore default** (`Delete`) to
+  reset the selected binding. These controls stay fixed within this screen.
 
-General and Editing preferences are shared across Noria instances. Applying a
-change updates open terminal tabs and windows, and new instances use the saved
-settings. Unconfirmed choices stay in the dialog where they were made.
+General, Editing, and Keyboard Shortcuts settings are shared across Noria
+instances. Applying a change updates open terminal tabs and windows, and new
+instances use the saved settings. Unconfirmed choices stay in their dialog.
 
-## Keyboard shortcuts
+## Default keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
@@ -84,5 +87,5 @@ settings. Unconfirmed choices stay in the dialog where they were made.
 | `Ctrl+`` | Toggle the integrated terminal panel. |
 | `Ctrl+Shift+V` | Paste into the focused integrated terminal. |
 
-The in-app **Settings > Keyboard Shortcuts** reference lists additional
-navigation and editing bindings.
+**Settings > Keyboard Shortcuts** shows the active navigation and editing
+bindings, including any you have customized.

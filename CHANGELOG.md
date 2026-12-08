@@ -11,6 +11,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Auto-hide the top menu bar after five seconds of pointer inactivity. Move
   the pointer over the top of the workbench to reveal it with a short transition.
+- Customize keyboard shortcuts in Settings, with conflict messages that name
+  the existing action and its section, plus per-binding reset to defaults.
 - Toggle overwrite mode in editable files with `Insert`, with an `INS`/`OVR`
   indicator in the status bar.
 - Forward mouse input, including wheel scrolling, to terminal applications

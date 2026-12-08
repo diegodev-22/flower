@@ -232,7 +232,10 @@ fn draw_editor_view(
             label(
                 frame,
                 row(area, 1),
-                &app.language().text("editor-open-hint"),
+                &crate::i18n::Message::new("editor-open-hint")
+                    .with("open", app.settings.shortcuts.display("command-open-file"))
+                    .with("menu", app.settings.shortcuts.display("shortcut-menu"))
+                    .render(app.language()),
                 base.fg(palette.muted),
             );
         }

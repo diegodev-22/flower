@@ -444,9 +444,7 @@ fn colors_both_menus_and_their_dialogs_and_scrolls_grouped_shortcuts() -> io::Re
     assert!(screen_contains(&terminal, "Settings › Keyboard Shortcuts"));
     assert!(screen_contains(&terminal, "Close [Esc]"));
     assert!(!screen_contains(&terminal, "Mouse wheel"));
-    for heading in ["Interface", "Files and tabs"] {
-        assert!(screen_contains(&terminal, heading));
-    }
+    assert!(screen_contains(&terminal, "Interface"));
     app.handle(
         Event::Mouse(MouseEvent {
             kind: MouseEventKind::ScrollDown,
@@ -456,7 +454,7 @@ fn colors_both_menus_and_their_dialogs_and_scrolls_grouped_shortcuts() -> io::Re
         }),
         &screen,
     );
-    assert!(matches!(app.overlay, Overlay::Shortcuts { top } if top > 0));
+    assert!(matches!(&app.overlay, Overlay::Shortcuts(editor) if editor.top > 0));
     key(&mut app, &screen, KeyCode::End, KeyModifiers::NONE);
     let screen = render(&mut terminal, &mut app);
     assert!(screen_contains(&terminal, "Insert a line break"));

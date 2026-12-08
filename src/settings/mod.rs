@@ -8,6 +8,7 @@
 mod border_color;
 mod editing;
 mod interface;
+pub(crate) mod shortcuts;
 mod workspace;
 
 use std::{
@@ -18,6 +19,7 @@ use std::{
 };
 
 use directories::ProjectDirs;
+use shortcuts::{Chord, ShortcutError, Shortcuts};
 
 use crate::i18n::Language;
 pub(crate) use border_color::BorderColor;
@@ -137,6 +139,7 @@ impl Preferences {
 #[derive(Default)]
 pub(crate) struct Settings {
     pub(crate) preferences: Preferences,
+    pub(crate) shortcuts: Shortcuts,
     saved_preferences: Preferences,
     pub(crate) explorer_width: Option<u16>,
     config_dir: Option<PathBuf>,
@@ -160,6 +163,7 @@ impl Settings {
         let preferences = Preferences::load(&config_dir, Preferences::default());
         Self {
             preferences,
+            shortcuts: Shortcuts::load(&config_dir).unwrap_or_default(),
             saved_preferences: preferences,
             explorer_width: interface::load_explorer_width(&state_dir),
             config_dir: Some(config_dir),
@@ -168,23 +172,41 @@ impl Settings {
         }
     }
 
-    /// Reads shared preferences without discarding settings that failed to save locally.
+    /// Reads shared settings and reports whether the keyboard bindings changed.
     ///
     /// The fast check uses the directory timestamp because Noria replaces files
     /// atomically. Periodic forced reads also catch in-place edits and filesystems
-    /// with coarse timestamps.
-    pub(crate) fn sync_preferences(&mut self, force: bool) {
+    /// with coarse timestamps. Unsaved local preferences are preserved.
+    pub(crate) fn sync_preferences(&mut self, force: bool) -> bool {
         let Some(folder) = &self.config_dir else {
-            return;
+            return false;
         };
         let modified = config_modified(folder);
         if !force && modified == self.config_modified {
-            return;
+            return false;
         }
         self.config_modified = modified;
         let saved = Preferences::load(folder, self.saved_preferences);
         self.preferences = self.preferences.rebase(self.saved_preferences, saved);
         self.saved_preferences = saved;
+        if let Ok(shortcuts) = Shortcuts::load(folder)
+            && self.shortcuts != shortcuts
+        {
+            self.shortcuts = shortcuts;
+            return true;
+        }
+        false
+    }
+
+    /// Saves one override, without changing the active bindings on failure.
+    pub(crate) fn save_shortcut(
+        &mut self,
+        row: usize,
+        chord: Option<Chord>,
+    ) -> Result<(), ShortcutError> {
+        let folder = self.config_dir.as_deref().ok_or(ShortcutError::Storage)?;
+        self.shortcuts = Shortcuts::save(folder, row, chord)?;
+        Ok(())
     }
 
     /// Applies the choices immediately and saves each changed preference.

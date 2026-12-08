@@ -360,9 +360,7 @@ impl App {
             Overlay::None if screen.editor.contains(point) => screen
                 .editor_view_at(point)
                 .map(|view| Pane::Editor(view.side)),
-            Overlay::Shortcuts { .. } if screen.shortcut_rows.contains(point) => {
-                Some(Pane::Shortcuts)
-            }
+            Overlay::Shortcuts(_) if screen.shortcut_rows.contains(point) => Some(Pane::Shortcuts),
             _ => None,
         }
     }
@@ -455,9 +453,10 @@ impl App {
                     Axis::Horizontal => (&mut view.left, target.left_limit),
                 }
             }
-            (Overlay::Shortcuts { top }, Pane::Shortcuts) if axis == Axis::Vertical => {
-                (top, last_row(shortcut_count(), screen.shortcut_rows))
-            }
+            (Overlay::Shortcuts(editor), Pane::Shortcuts) if axis == Axis::Vertical => (
+                &mut editor.top,
+                last_row(shortcut_count(), screen.shortcut_rows),
+            ),
             (Overlay::None, Pane::Git) if axis == Axis::Vertical => {
                 let last = self.git.last_row(screen.git_list.height);
                 (&mut self.git.top, last)

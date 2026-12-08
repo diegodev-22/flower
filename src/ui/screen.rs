@@ -63,6 +63,8 @@ pub(crate) struct Screen {
     pub(crate) menu_rows: Vec<(MenuItem, Rect)>,
     pub(crate) general_fields: Vec<GeneralTarget>,
     pub(crate) shortcut_rows: Rect,
+    pub(crate) shortcut_bindings: Vec<(usize, Rect)>,
+    pub(crate) shortcut_reset: Rect,
     pub(crate) shortcut_scroll: ScrollTarget,
     pub(crate) path_input: Rect,
     pub(crate) accept: Rect,

@@ -19,6 +19,7 @@ pub(super) fn draw(
     frame: &mut UiFrame<'_, '_>,
     language: Language,
     editing: &Editing,
+    cancel_key: &str,
     screen: &mut Screen,
 ) {
     let palette = frame.palette;
@@ -87,7 +88,7 @@ pub(super) fn draw(
         frame,
         row(inner, actions_row),
         &language.text("button-apply"),
-        &format!("{} [Esc]", language.text("button-cancel")),
+        &format!("{} [{cancel_key}]", language.text("button-cancel")),
         screen,
     );
 }

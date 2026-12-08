@@ -17,10 +17,10 @@ impl App {
     /// Adopts settings saved by another instance and rebases any open dialog.
     pub(crate) fn sync_preferences(&mut self, force: bool) -> bool {
         let previous = self.settings.preferences;
-        self.settings.sync_preferences(force);
+        let shortcuts_changed = self.settings.sync_preferences(force);
         let current = self.settings.preferences;
         if current == previous {
-            return false;
+            return shortcuts_changed;
         }
         match &mut self.overlay {
             Overlay::General(draft) => {

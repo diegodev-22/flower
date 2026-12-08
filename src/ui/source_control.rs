@@ -19,7 +19,7 @@ use crate::{
     },
     editor::text::{clip_line, display_width},
     i18n::{Language, Message},
-    settings::ExplorerSide,
+    settings::{ExplorerSide, shortcuts::Shortcuts},
 };
 
 use super::{
@@ -648,12 +648,20 @@ pub(super) fn draw_dialog(
     git: &mut GitDialog,
     language: Language,
     border: Color,
+    shortcuts: &Shortcuts,
     screen: &mut Screen,
 ) {
     let palette = frame.palette;
     let (title, height) = match git {
         GitDialog::GithubSetup { feedback } => {
-            draw_github_setup(frame, feedback.as_ref(), language, border, screen);
+            draw_github_setup(
+                frame,
+                feedback.as_ref(),
+                language,
+                border,
+                shortcuts,
+                screen,
+            );
             return;
         }
         GitDialog::Branch { .. } => (GitAction::CreateBranch.label(), 7),
@@ -743,6 +751,7 @@ fn draw_github_setup(
     feedback: Option<&Message>,
     language: Language,
     border: Color,
+    shortcuts: &Shortcuts,
     screen: &mut Screen,
 ) {
     let palette = frame.palette;
@@ -770,15 +779,27 @@ fn draw_github_setup(
     let actions = [
         (
             GithubSetupAction::CopyInstall,
-            format!(" {} [1] ", language.text(copy_install)),
+            format!(
+                " {} [{}] ",
+                language.text(copy_install),
+                shortcuts.display("shortcut-github-copy-install")
+            ),
         ),
         (
             GithubSetupAction::CopySignIn,
-            format!(" {} [2] ", language.text("github-cli-copy-sign-in")),
+            format!(
+                " {} [{}] ",
+                language.text("github-cli-copy-sign-in"),
+                shortcuts.display("github-cli-copy-sign-in")
+            ),
         ),
         (
             GithubSetupAction::Close,
-            format!(" {} [Esc] ", language.text("button-close")),
+            format!(
+                " {} [{}] ",
+                language.text("button-close"),
+                shortcuts.display("shortcut-cancel")
+            ),
         ),
     ];
     let [install_width, sign_in_width, close_width] = actions
