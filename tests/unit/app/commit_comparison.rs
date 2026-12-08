@@ -41,6 +41,7 @@ fn expands_commit_files_and_compares_the_selected_revisions() -> io::Result<()> 
     let tail = (0..30)
         .map(|i| format!("    // tail {i}\n"))
         .collect::<String>();
+    let changed_tail = tail.replace("// tail 20", "// changed tail 20");
     let path = root.join("file [1].rs");
     fs::write(
         &path,
@@ -53,7 +54,7 @@ fn expands_commit_files_and_compares_the_selected_revisions() -> io::Result<()> 
     fs::write(
         &path,
         format!(
-            "fn example() {{\n    let value = \"new value\";\n    let extra = \"extra value\";\n    // same\n{tail}}}\n"
+            "fn example() {{\n    let value = \"new value\";\n    let extra = \"extra value\";\n    // same\n{changed_tail}}}\n"
         ),
     )?;
     fs::rename(root.join("old name.txt"), root.join("new name.txt"))?;
@@ -140,6 +141,26 @@ fn expands_commit_files_and_compares_the_selected_revisions() -> io::Result<()> 
         assert_eq!(
             cells[(view.text.x + 4, y + 3)].fg,
             Color::Rgb(201, 201, 201)
+        );
+    }
+    let removed_color = cells[(before.area.x, y + 1)].fg;
+    let added_color = cells[(after.area.x, y + 1)].fg;
+    for (view, color) in [(before, removed_color), (after, added_color)] {
+        assert!(
+            (view.scroll.track.y..view.scroll.track.bottom()).any(|track_y| {
+                let cell = &cells[(view.scroll.track.x, track_y)];
+                cell.symbol() == "┃" && cell.fg == color
+            }),
+            "historical changes should be marked on both revision scrollbars"
+        );
+        assert!(
+            (view.scroll.track.y + view.scroll.track.height / 2..view.scroll.track.bottom()).any(
+                |track_y| {
+                    let cell = &cells[(view.scroll.track.x, track_y)];
+                    cell.symbol() == "┃" && cell.fg == color
+                }
+            ),
+            "later historical changes should retain their position on the scrollbar"
         );
     }
     assert_ne!(

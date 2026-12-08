@@ -163,6 +163,7 @@ pub(super) fn draw(
         if last > 0 && height >= 2 && pane.width >= 2 {
             let track = Rect::new(pane.right() - 1, text.y, 1, height);
             target.scroll = pane_scrollbar(frame, track, Axis::Vertical, diff.top, last);
+            draw_change_track(frame, track, target.scroll.thumb, &diff.rows, index);
         }
         if horizontal {
             let track = Rect::new(text.x, text.bottom(), text.width, 1);
@@ -183,6 +184,50 @@ pub(super) fn draw(
             draw_line(frame, gutter, code, line, syntax, index, diff.left);
         }
         screen.editor_views.push(target);
+    }
+}
+
+/// Marks changed rows on each read-only revision's scrollbar.
+///
+/// Aligned diff rows are compressed to the track height; old and new revisions
+/// use their respective removal and addition colors without moving the thumb.
+fn draw_change_track(
+    frame: &mut UiFrame<'_, '_>,
+    track: Rect,
+    thumb: Rect,
+    rows: &[[Option<DiffLine>; 2]],
+    side: usize,
+) {
+    if rows.is_empty() || track.height == 0 {
+        return;
+    }
+    let palette = frame.palette;
+    let height = usize::from(track.height);
+    let span = rows.len().max(height);
+    let row_at = |offset: usize| (offset as u64 * span as u64 / height as u64) as usize;
+    let mark_style = if side == 0 {
+        palette.diff_removed
+    } else {
+        palette.diff_added
+    };
+    for offset in 0..height {
+        let start = row_at(offset);
+        let end = row_at(offset + 1).min(rows.len());
+        if !rows.get(start..end).is_some_and(|rows| {
+            rows.iter()
+                .any(|row| row[side].as_ref().is_some_and(|line| line.changed))
+        }) {
+            continue;
+        }
+        let y = track.y + offset as u16;
+        let point = (track.x, y);
+        let style = if thumb.contains(point.into()) {
+            // Preserve a neutral thumb background while keeping the change visible.
+            mark_style.bg(palette.scroll_track)
+        } else {
+            mark_style
+        };
+        frame.buffer_mut()[point].set_symbol("┃").set_style(style);
     }
 }
 

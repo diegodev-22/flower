@@ -9,6 +9,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Mark changed locations on the scrollbars of historical Git comparisons.
 - Document the Windows performance budget and provide a repeatable benchmark
   for release size, startup, memory, idle CPU, and typing latency.
 - Support `NORIA_PROFILE_DIR` to run with separate preferences and workspace
