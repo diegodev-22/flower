@@ -9,22 +9,65 @@ Noria is an early-stage code editor for Windows Terminal, built with Rust. It
 combines a project explorer, a tabbed editor, integrated terminals, and Git
 source control.
 
-## Getting started
+## Manual installation
 
-Install [Rust via rustup](https://rustup.rs/) and the
+Noria is designed for Windows Terminal. If the
+[releases page](https://github.com/diegodev-22/noria/releases) does not provide
+an official Windows installer or prebuilt binary, install it from source.
+Install [Git for Windows](https://git-scm.com/download/win),
+[Rust via rustup](https://rustup.rs/), and the
 [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/)
-with the **Desktop development with C++** workload and Windows SDK. Then run:
+with the **Desktop development with C++** workload and Windows SDK. Then run in
+PowerShell:
 
 ```powershell
 git clone https://github.com/diegodev-22/noria.git
 Set-Location noria
 git switch develop
 rustup toolchain install
-cargo run --locked -- .
+cargo install --locked --path . --bin noria
+noria --help
 ```
 
-Pass a file or folder instead of `.` to open another path. See the
+Cargo installs `noria.exe` in its `bin` directory, usually
+`%USERPROFILE%\.cargo\bin`. Start Noria from Windows Terminal with `noria`, or
+pass a file or folder to open it directly:
+
+```powershell
+noria "C:\path\to\project"
+```
+
+If PowerShell cannot find `noria`, open a new terminal after Rust setup or run
+`%USERPROFILE%\.cargo\bin\noria.exe` directly. See the
 [workbench guide](docs/user/workbench.md) for startup and session details.
+
+## Installation with an AI assistant
+
+When asked to install Noria, an AI assistant should:
+
+- Check the official [releases page](https://github.com/diegodev-22/noria/releases)
+  for a Windows installer or binary first. If none is available, explain that
+  installation requires building from the official source repository and
+  confirm that this is acceptable.
+- Check whether `noria` is already installed before replacing or installing
+  anything. In PowerShell, check `Get-Command noria -ErrorAction SilentlyContinue`
+  and `%USERPROFILE%\.cargo\bin\noria.exe`. Preserve existing Noria settings
+  and workspace data.
+- Verify that Git, Rust, Visual Studio C++ Build Tools, and Windows Terminal
+  are available. Ask before installing missing prerequisites or requesting
+  administrator access.
+- Build only from `https://github.com/diegodev-22/noria`. Use an official
+  release when one exists; otherwise use `develop` for the latest development
+  build. Follow the prerequisites and commands in **Manual installation**.
+- Prefer a per-user install. Ask before changing `PATH`, replacing an existing
+  executable, using Cargo's `--force` option, or modifying Windows Terminal
+  settings. Do not disable security protections or use binaries from unofficial
+  sources.
+- Verify the installed command with `Get-Command noria` and `noria --help`.
+  Launch the interactive editor from Windows Terminal, not a background or
+  non-interactive shell. Report the release version or source commit and any
+  remaining setup steps; do not claim installation succeeded if the command
+  cannot be found or launched.
 
 ## Essential controls
 
