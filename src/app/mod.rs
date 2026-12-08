@@ -17,6 +17,7 @@ mod input;
 mod line_markers;
 mod menu;
 mod panel_visibility;
+mod run;
 mod scroll;
 mod search;
 mod shortcut_editor;
@@ -53,9 +54,9 @@ pub(crate) use menu::{Menu, MenuItem};
 pub(crate) use search::{ProjectSearch, SearchAction, SearchMode};
 pub(crate) use shortcut_editor::{ShortcutEditor, shortcut_count, shortcut_title};
 pub(crate) use source_control::{
-    CommitComparison, CommitFile, DiffLine, GITHUB_CLI_INSTALL, GitAction, GitDecoration,
-    GitDialog, GithubSetupAction, HISTORY_GRAPH_COLUMNS, HistoryRow, Repository, SourceControl,
-    github_login_command,
+    CommitFile, ComparisonSource, DiffLine, GITHUB_CLI_INSTALL, GitAction, GitComparison,
+    GitDecoration, GitDialog, GithubSetupAction, HISTORY_GRAPH_COLUMNS, HistoryRow, Repository,
+    SourceControl, github_login_command,
 };
 
 const STATUS_DURATION: Duration = Duration::from_secs(5);
@@ -195,6 +196,7 @@ pub(crate) struct App {
     pointer_hover: bool,
     pub(crate) explorer_width: Option<u16>,
     pub(crate) consoles: Consoles,
+    last_run: Option<run::Request>,
     pub(crate) git: SourceControl,
     syntax_worker: SyntaxWorker,
     marker_job: Option<line_markers::MarkerJob>,
@@ -233,6 +235,7 @@ impl App {
             pointer_hover: false,
             explorer_width: None,
             consoles: Consoles::default(),
+            last_run: None,
             git: source_control::SourceControl::default(),
             syntax_worker: SyntaxWorker::default(),
             marker_job: None,

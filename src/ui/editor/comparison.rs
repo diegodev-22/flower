@@ -6,7 +6,7 @@
 use ratatui::{layout::Rect, style::Style};
 
 use crate::{
-    app::{CommitComparison, DiffLine, EditorSide},
+    app::{ComparisonSource, DiffLine, EditorSide, GitComparison},
     editor::syntax::SyntaxRun,
     i18n::Language,
 };
@@ -23,7 +23,7 @@ use crate::ui::{
 /// and scrollbar space have been reserved.
 pub(super) fn draw(
     frame: &mut UiFrame<'_, '_>,
-    diff: &mut CommitComparison,
+    diff: &mut GitComparison,
     area: Rect,
     language: Language,
     border: Style,
@@ -55,8 +55,23 @@ pub(super) fn draw(
             )
         },
     );
-    let hash = &diff.hash[..diff.hash.len().min(7)];
-    let text = format!(" {} {hash} · {path}", diff.file.status);
+    let (text, headings) = match &diff.source {
+        ComparisonSource::Commit { hash } => {
+            let hash = &hash[..hash.len().min(7)];
+            (
+                format!(" {} {hash} · {path}", diff.file.status),
+                ["git-comparison-before", "git-comparison-after"],
+            )
+        }
+        ComparisonSource::WorkingTree => (
+            format!(
+                " {} {} · {path}",
+                diff.file.status,
+                language.text("git-comparison-working-tree")
+            ),
+            ["git-comparison-head", "git-comparison-after-working-tree"],
+        ),
+    };
     label(
         frame,
         title,
@@ -123,12 +138,10 @@ pub(super) fn draw(
     let last = diff.rows.len().saturating_sub(usize::from(height).max(1));
     diff.top = diff.top.min(last);
 
-    for (index, (side, heading)) in [
-        (EditorSide::Primary, "git-comparison-before"),
-        (EditorSide::Secondary, "git-comparison-after"),
-    ]
-    .into_iter()
-    .enumerate()
+    for (index, (side, heading)) in [EditorSide::Primary, EditorSide::Secondary]
+        .into_iter()
+        .zip(headings)
+        .enumerate()
     {
         let pane = panes[index];
         let heading = format!(" {}", language.text(heading));
@@ -150,6 +163,7 @@ pub(super) fn draw(
         if last > 0 && height >= 2 && pane.width >= 2 {
             let track = Rect::new(pane.right() - 1, text.y, 1, height);
             target.scroll = pane_scrollbar(frame, track, Axis::Vertical, diff.top, last);
+            draw_change_track(frame, track, target.scroll.thumb, &diff.rows, index);
         }
         if horizontal {
             let track = Rect::new(text.x, text.bottom(), text.width, 1);
@@ -170,6 +184,50 @@ pub(super) fn draw(
             draw_line(frame, gutter, code, line, syntax, index, diff.left);
         }
         screen.editor_views.push(target);
+    }
+}
+
+/// Marks changed rows on each read-only revision's scrollbar.
+///
+/// Aligned diff rows are compressed to the track height; old and new revisions
+/// use their respective removal and addition colors without moving the thumb.
+fn draw_change_track(
+    frame: &mut UiFrame<'_, '_>,
+    track: Rect,
+    thumb: Rect,
+    rows: &[[Option<DiffLine>; 2]],
+    side: usize,
+) {
+    if rows.is_empty() || track.height == 0 {
+        return;
+    }
+    let palette = frame.palette;
+    let height = usize::from(track.height);
+    let span = rows.len().max(height);
+    let row_at = |offset: usize| (offset as u64 * span as u64 / height as u64) as usize;
+    let mark_style = if side == 0 {
+        palette.diff_removed
+    } else {
+        palette.diff_added
+    };
+    for offset in 0..height {
+        let start = row_at(offset);
+        let end = row_at(offset + 1).min(rows.len());
+        if !rows.get(start..end).is_some_and(|rows| {
+            rows.iter()
+                .any(|row| row[side].as_ref().is_some_and(|line| line.changed))
+        }) {
+            continue;
+        }
+        let y = track.y + offset as u16;
+        let point = (track.x, y);
+        let style = if thumb.contains(point.into()) {
+            // Preserve a neutral thumb background while keeping the change visible.
+            mark_style.bg(palette.scroll_track)
+        } else {
+            mark_style
+        };
+        frame.buffer_mut()[point].set_symbol("┃").set_style(style);
     }
 }
 

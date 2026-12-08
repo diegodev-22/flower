@@ -17,6 +17,7 @@ use crate::{
         file_name, reveal,
     },
     editor::text::{clip_line, display_width_from, visible_graphemes},
+    settings::Theme,
 };
 
 use super::{Axis, Screen, UiFrame, label, palette::Palette, pane, pane_scrollbar, row, style};
@@ -196,7 +197,11 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
         if vertical_space > 0
             && let Some(change) = decoration
         {
-            let foreground = git_decoration_color(palette, change);
+            let foreground = if selected && palette.theme == Theme::Terminal {
+                Color::Reset
+            } else {
+                git_decoration_color(palette, change)
+            };
             let badge = if entry.directory {
                 "•"
             } else {
@@ -255,7 +260,8 @@ fn draw_toolbar(
     header
 }
 
-/// Renders clipped tree segments separately so guides, icons, and Git colors stay distinct.
+/// Renders clipped tree segments, preserving icon and Git colors outside
+/// Terminal-theme selections.
 fn draw_explorer_entry(
     frame: &mut UiFrame<'_, '_>,
     (area, left): (Rect, usize),
@@ -267,7 +273,10 @@ fn draw_explorer_entry(
 ) {
     let palette = frame.palette;
     let base = palette.selected_surface(palette.canvas(), selected);
-    let name_color = if selected {
+    let terminal_selection = selected && palette.theme == Theme::Terminal;
+    let name_color = if terminal_selection {
+        Color::Reset
+    } else if selected {
         palette.selection_text
     } else {
         decoration.map_or(palette.text, |change| git_decoration_color(palette, change))
@@ -277,12 +286,18 @@ fn draw_explorer_entry(
     } else {
         Modifier::empty()
     });
-    let tree_style = base.fg(if selected {
+    let tree_style = base.fg(if terminal_selection {
+        Color::Reset
+    } else if selected {
         palette.muted
     } else {
         palette.tree_guide
     });
-    let icon_style = base.fg(folder_icon_color);
+    let icon_style = base.fg(if terminal_selection {
+        Color::Reset
+    } else {
+        folder_icon_color
+    });
     let name = file_name(&entry.path);
     let mut column = 0_usize;
     let width = usize::from(area.width);

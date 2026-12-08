@@ -113,7 +113,7 @@ impl Worker {
         let (requests, work) = mpsc::channel::<Request>();
         let (done, results) = mpsc::channel();
         thread::Builder::new()
-            .name("noria-syntax".into())
+            .name("flower-syntax".into())
             .spawn(move || {
                 for request in work {
                     let snapshot = SyntaxHighlight::prepare(

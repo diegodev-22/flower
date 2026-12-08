@@ -17,6 +17,8 @@ use std::{
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+use crate::settings::tools_dir;
+
 use super::Failure;
 
 /// A document's LSP language ID and the server that understands it.
@@ -197,7 +199,7 @@ impl Server {
                 "procMacro": {"enable": false}
             }),
             Self::TypeScript => {
-                let mut options = json!({"hostInfo": "Noria"});
+                let mut options = json!({"hostInfo": crate::BRAND});
                 let workspace = root
                     .ancestors()
                     .map(|dir| dir.join("node_modules/typescript/lib/tsserver.js"))
@@ -307,8 +309,8 @@ fn java_command() -> Result<(Command, Option<TempDir>), Failure> {
     } else {
         "config_linux"
     };
-    // A separate workspace and configuration avoid lock contention between Noria instances.
-    let session = tempfile::Builder::new().prefix("noria-jdtls-").tempdir()?;
+    // A separate workspace and configuration avoid lock contention between Flower instances.
+    let session = tempfile::Builder::new().prefix("flower-jdtls-").tempdir()?;
     let config = session.path().join("config");
     fs::create_dir(&config)?;
     fs::copy(
@@ -397,11 +399,6 @@ fn node_script(entry: &str) -> Option<PathBuf> {
             let script = modules.join(entry);
             script.is_file().then_some(script)
         })
-}
-
-fn tools_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("", "", "Noria")
-        .map(|project| project.data_local_dir().join("tools"))
 }
 
 fn display_path(path: &Path) -> String {

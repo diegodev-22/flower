@@ -1,4 +1,4 @@
-# Noria repository guidelines
+# Flower repository guidelines
 
 These guidelines apply throughout the repository. Write identifiers, comments,
 documentation, file and directory names, commit messages, and pull requests in
@@ -44,7 +44,7 @@ committed.
 - Use [Ratatui](https://ratatui.rs/) for terminal rendering and widgets, and
   [Crossterm](https://docs.rs/crossterm/latest/crossterm/) as its backend for
   terminal input and session control. An application framework is unnecessary
-  for the initial editor: Noria owns its event loop, editor state, and command
+  for the initial editor: Flower owns its event loop, editor state, and command
   handling.
 - Add dependencies when a feature needs them. Check maintenance, Windows
   support, and license compatibility. When adding Ratatui and Crossterm, check

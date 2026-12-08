@@ -24,7 +24,8 @@ use crate::{editor::text::TextBuffer, i18n::Message, ui::Screen};
 use super::{App, Focus, Overlay};
 use git::{CommandError, Operation, OperationOutput};
 pub(crate) use git::{
-    CommitComparison, CommitFile, DiffLine, HISTORY_GRAPH_COLUMNS, HistoryRow, Repository,
+    CommitFile, ComparisonSource, DiffLine, GitComparison, HISTORY_GRAPH_COLUMNS, HistoryRow,
+    Repository,
 };
 pub(super) use git::{LineBaseline, read_line_baseline};
 
@@ -58,7 +59,7 @@ pub(crate) const GITHUB_CLI_INSTALL: &str = if cfg!(windows) {
 
 const GITHUB_LOGIN_ARGS: &[&str] = &["auth", "login", "--hostname", "github.com", "--web"];
 
-/// Returns the same sign-in command that Noria can launch from the Git menu.
+/// Returns the same sign-in command that Flower can launch from the Git menu.
 pub(crate) fn github_login_command() -> String {
     format!("gh {}", GITHUB_LOGIN_ARGS.join(" "))
 }
@@ -169,7 +170,7 @@ pub(crate) struct SourceControl {
     pub(crate) message_left: usize,
     pub(crate) repo: Option<Repository>,
     pub(crate) notice: Option<Message>,
-    pub(crate) comparison: Option<Box<CommitComparison>>,
+    pub(crate) comparison: Option<Box<GitComparison>>,
     pub(crate) hover: hover::CommitHover,
     expanded_commits: HashMap<String, ExpandedCommit>,
     comparison_requested: bool,
@@ -588,7 +589,7 @@ impl App {
                 Ok(OperationOutput::Text(text))
                     if matches!(
                         action,
-                        GitAction::Diff(_) | GitAction::CommitDetails(_) | GitAction::GithubAccount
+                        GitAction::CommitDetails(_) | GitAction::GithubAccount
                     ) =>
                 {
                     self.show_git_output(action.label(), text);
@@ -741,8 +742,15 @@ impl App {
                         match action {
                             GitAction::Stage(_) => Operation::Stage(file.path.clone()),
                             GitAction::Unstage(_) => Operation::Unstage(file.path.clone()),
-                            _ => Operation::Diff {
+                            _ => Operation::CompareWorktreeFile {
                                 path: file.path.clone(),
+                                status: if file.index == '?' {
+                                    'U'
+                                } else if file.worktree != ' ' {
+                                    file.worktree
+                                } else {
+                                    file.index
+                                },
                                 untracked: file.index == '?',
                             },
                         }

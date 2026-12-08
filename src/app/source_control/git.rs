@@ -21,9 +21,9 @@ use std::{
 pub(super) use history::History;
 pub(crate) use history::{HISTORY_GRAPH_COLUMNS, HistoryRow};
 pub(in crate::app) use line_baseline::{LineBaseline, read_line_baseline};
-pub(crate) use revisions::{CommitComparison, CommitFile, DiffLine};
 pub(super) use revisions::{CommitDetails, read_commit_details};
-use revisions::{compare, read_commit_files};
+pub(crate) use revisions::{CommitFile, ComparisonSource, DiffLine, GitComparison};
+use revisions::{compare_commit, compare_worktree, read_commit_files};
 
 #[derive(Default)]
 pub(crate) struct Repository {
@@ -72,11 +72,21 @@ pub(super) enum Operation {
     Pull,
     Push,
     Sync,
-    Publish { branch: String, remote: String },
-    Diff { path: OsString, untracked: bool },
+    Publish {
+        branch: String,
+        remote: String,
+    },
+    CompareWorktreeFile {
+        path: OsString,
+        status: char,
+        untracked: bool,
+    },
     ShowCommit(String),
     CommitFiles(String),
-    CompareCommitFile { hash: String, file: CommitFile },
+    CompareCommitFile {
+        hash: String,
+        file: CommitFile,
+    },
     GithubAccount,
     GithubLogin,
     GithubCredentials,
@@ -91,7 +101,7 @@ pub(super) enum OperationOutput {
         hash: String,
         files: Vec<CommitFile>,
     },
-    Comparison(Box<CommitComparison>),
+    Comparison(Box<GitComparison>),
 }
 
 /// Distinguishes a missing GitHub CLI from a command that ran and failed.
@@ -118,7 +128,7 @@ impl Operation {
     pub(super) fn refreshes_repository(&self) -> bool {
         !matches!(
             self,
-            Self::Diff { .. }
+            Self::CompareWorktreeFile { .. }
                 | Self::ShowCommit(_)
                 | Self::CommitFiles(_)
                 | Self::CompareCommitFile { .. }
@@ -220,7 +230,16 @@ pub(super) fn execute(
                 ],
             )
         }
-        Operation::Diff { path, untracked } => diff(directory, &path, untracked),
+        Operation::CompareWorktreeFile {
+            path,
+            status,
+            untracked,
+        } => {
+            let patch = diff(directory, &path, untracked).map_err(CommandError::Git)?;
+            return Ok(OperationOutput::Comparison(Box::new(compare_worktree(
+                path, status, &patch,
+            ))));
+        }
         Operation::ShowCommit(hash) => git_text(
             directory,
             [
@@ -240,7 +259,7 @@ pub(super) fn execute(
                 .map_err(CommandError::Git);
         }
         Operation::CompareCommitFile { hash, file } => {
-            return compare(directory, hash, file)
+            return compare_commit(directory, hash, file)
                 .map(|comparison| OperationOutput::Comparison(Box::new(comparison)))
                 .map_err(CommandError::Git);
         }
@@ -328,30 +347,51 @@ fn parse_status(bytes: &[u8]) -> Vec<Change> {
 }
 
 fn diff(directory: &Path, path: &OsStr, untracked: bool) -> Result<String, String> {
-    let args = |staged: bool| {
-        ["diff", "--no-ext-diff", "--no-textconv"]
+    if !untracked && git_text(directory, ["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok() {
+        let patch = run_git(
+            directory,
+            [
+                "diff",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-color",
+                "--no-color-moved",
+                "--diff-algorithm=myers",
+                "--unified=1000000",
+                "HEAD",
+                "--",
+            ]
             .into_iter()
-            .chain(staged.then_some("--staged"))
-            .chain(["--"])
             .map(OsStr::new)
-            .chain([path])
-    };
-    if untracked {
-        let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
-        let output = git_command(directory)
-            .args(["diff", "--no-index", "--no-ext-diff", "--", null])
-            .arg(path)
-            .output()
-            .map_err(|error| error.to_string())?;
-        if output.status.success() || output.status.code() == Some(1) && !output.stdout.is_empty() {
-            Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-        } else {
-            Err(output_error(&output))
-        }
+            .chain([path]),
+        );
+        return patch.map(|patch| String::from_utf8_lossy(&patch).into_owned());
+    }
+
+    if directory.join(path).symlink_metadata().is_err() {
+        return Ok(String::new());
+    }
+    let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+    let output = git_command(directory)
+        .args([
+            "diff",
+            "--no-index",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            "--no-color-moved",
+            "--diff-algorithm=myers",
+            "--unified=1000000",
+            "--",
+            null,
+        ])
+        .arg(path)
+        .output()
+        .map_err(|error| error.to_string())?;
+    if output.status.success() || output.status.code() == Some(1) && !output.stdout.is_empty() {
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     } else {
-        let staged = git_text(directory, args(true))?;
-        let unstaged = git_text(directory, args(false))?;
-        Ok(format!("{staged}\n{unstaged}"))
+        Err(output_error(&output))
     }
 }
 

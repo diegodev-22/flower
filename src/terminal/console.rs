@@ -43,11 +43,20 @@ impl Console {
     ///
     /// Returns an error if the PTY, I/O workers, or child process cannot start.
     pub(crate) fn spawn(cwd: &Path, command: Option<(&str, &[&str])>) -> io::Result<Self> {
-        let mut command = command.map_or_else(shell, |(program, args)| {
+        let command = command.map_or_else(shell, |(program, args)| {
             let mut command = CommandBuilder::new(program);
             command.args(args);
             command
         });
+        Self::spawn_command(cwd, command)
+    }
+
+    /// Starts a prepared command in a PTY, retaining its native arguments and environment.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the PTY, I/O workers, or child process cannot start.
+    pub(crate) fn spawn_command(cwd: &Path, mut command: CommandBuilder) -> io::Result<Self> {
         #[cfg(windows)]
         command.cwd(shell_directory(cwd).as_ref());
         #[cfg(not(windows))]
@@ -133,6 +142,27 @@ impl Console {
 
     pub(crate) fn screen(&self) -> &vt100::Screen {
         self.parser.screen()
+    }
+
+    /// Stops the process without closing the terminal or discarding its output.
+    ///
+    /// On Windows the job also stops descendants, including those of a launcher
+    /// that has already exited.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the child cannot be queried or terminated.
+    pub(crate) fn stop(&mut self) -> io::Result<bool> {
+        let child_running = self.child.try_wait()?.is_none();
+        #[cfg(windows)]
+        if let Some(job) = self.job.take() {
+            drop(job);
+            return Ok(child_running);
+        }
+        if child_running {
+            self.child.kill()?;
+        }
+        Ok(child_running)
     }
 
     /// Resizes both the emulator grid and the child PTY to the actual panel.

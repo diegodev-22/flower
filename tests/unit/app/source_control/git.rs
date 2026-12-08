@@ -22,13 +22,23 @@ fn text_output(root: &Path, operation: Operation) -> Result<String, CommandError
     }
 }
 
+fn comparison_output(root: &Path, operation: Operation) -> Result<GitComparison, CommandError> {
+    match execute(root, operation)? {
+        OperationOutput::Comparison(comparison) => Ok(*comparison),
+        _ => panic!("expected comparison output"),
+    }
+}
+
 #[test]
 fn stages_literal_paths_and_commits_only_the_index() -> Result<(), Box<dyn std::error::Error>> {
     let directory = tempdir()?;
     let root = directory.path();
     git_text(root, ["init", "--initial-branch=main"])?;
-    git_text(root, ["config", "user.name", "Noria Test"])?;
-    git_text(root, ["config", "user.email", "noria-test@example.invalid"])?;
+    git_text(root, ["config", "user.name", "Flower Test"])?;
+    git_text(
+        root,
+        ["config", "user.email", "flower-test@example.invalid"],
+    )?;
     git_text(root, ["config", "commit.gpgsign", "false"])?;
     std::fs::write(root.join("a[1] file.txt"), "one\n")?;
     std::fs::write(root.join("a1 file.txt"), "two\n")?;
@@ -38,26 +48,35 @@ fn stages_literal_paths_and_commits_only_the_index() -> Result<(), Box<dyn std::
     assert!(repo.history.rows.is_empty());
     assert!(!repo.upstream);
     execute(root, Operation::Stage("a[1] file.txt".into()))?;
-    assert!(
-        text_output(
-            root,
-            Operation::Diff {
-                path: "a[1] file.txt".into(),
-                untracked: false
-            }
-        )?
-        .contains("+one")
-    );
-    assert!(
-        text_output(
-            root,
-            Operation::Diff {
-                path: "a1 file.txt".into(),
-                untracked: true
-            }
-        )?
-        .contains("+two")
-    );
+    let staged = comparison_output(
+        root,
+        Operation::CompareWorktreeFile {
+            path: "a[1] file.txt".into(),
+            status: 'A',
+            untracked: false,
+        },
+    )?;
+    assert!(matches!(&staged.source, ComparisonSource::WorkingTree));
+    assert!(staged.rows.iter().all(|row| row[0].is_none()));
+    assert!(staged.rows.iter().any(|row| {
+        row[1]
+            .as_ref()
+            .is_some_and(|line| line.text == "one" && line.changed)
+    }));
+    let untracked = comparison_output(
+        root,
+        Operation::CompareWorktreeFile {
+            path: "a1 file.txt".into(),
+            status: 'U',
+            untracked: true,
+        },
+    )?;
+    assert!(untracked.rows.iter().all(|row| row[0].is_none()));
+    assert!(untracked.rows.iter().any(|row| {
+        row[1]
+            .as_ref()
+            .is_some_and(|line| line.text == "two" && line.changed)
+    }));
     let repo = inspect(root)?.expect("repository exists");
     assert_eq!(
         repo.files.iter().filter(|change| change.staged()).count(),
@@ -78,13 +97,46 @@ fn stages_literal_paths_and_commits_only_the_index() -> Result<(), Box<dyn std::
     assert_eq!(repo.files[0].path, "a1 file.txt");
     let commit = repo.history.rows[0].commit.as_ref().expect("first commit");
     assert_eq!(commit.summary, "First commit");
-    assert_eq!(commit.author, "Noria Test");
+    assert_eq!(commit.author, "Flower Test");
     assert!(!commit.merge);
     let details = text_output(root, Operation::ShowCommit(commit.hash.clone()))?;
     assert!(details.starts_with("First commit\n"));
     assert!(details.lines().any(|line| line == "main"));
     assert!(!details.contains(&commit.hash));
     assert!(details.contains("+one"));
+
+    std::fs::write(root.join("a[1] file.txt"), "staged\n")?;
+    execute(root, Operation::Stage("a[1] file.txt".into()))?;
+    std::fs::write(root.join("a[1] file.txt"), "working tree\n")?;
+    let staged_and_unstaged = comparison_output(
+        root,
+        Operation::CompareWorktreeFile {
+            path: "a[1] file.txt".into(),
+            status: 'M',
+            untracked: false,
+        },
+    )?;
+    assert!(
+        staged_and_unstaged
+            .rows
+            .iter()
+            .filter_map(|row| row[0].as_ref())
+            .any(|line| line.text == "one")
+    );
+    assert!(
+        staged_and_unstaged
+            .rows
+            .iter()
+            .filter_map(|row| row[1].as_ref())
+            .any(|line| line.text == "working tree")
+    );
+    assert!(
+        !staged_and_unstaged
+            .rows
+            .iter()
+            .flat_map(|row| row.iter().flatten())
+            .any(|line| line.text == "staged")
+    );
 
     execute(root, Operation::CreateBranch("example".into()))?;
     assert_eq!(
@@ -120,7 +172,7 @@ fn loads_all_reachable_commits_and_reuses_unchanged_history()
         write!(
             input,
             "commit refs/heads/main\nmark :{index}\n\
-             committer Noria Test <test@example.invalid> 1700000000 +0230\n\
+             committer Flower Test <test@example.invalid> 1700000000 +0230\n\
              data {}\n{subject}\n\n",
             subject.len()
         )?;
@@ -133,7 +185,7 @@ fn loads_all_reachable_commits_and_reuses_unchanged_history()
         write!(
             input,
             "commit {reference}\n\
-             committer Noria Test <test@example.invalid> 1700000000 +0230\n\
+             committer Flower Test <test@example.invalid> 1700000000 +0230\n\
              data {}\n{subject}\nfrom :1\n\n",
             subject.len()
         )?;
@@ -195,7 +247,7 @@ fn reads_full_commit_messages_and_first_parent_statistics() -> Result<(), Box<dy
     let directory = tempdir()?;
     let root = directory.path();
     git_text(root, ["init", "--initial-branch=main"])?;
-    git_text(root, ["config", "user.name", "Noria Test"])?;
+    git_text(root, ["config", "user.name", "Flower Test"])?;
     git_text(root, ["config", "user.email", "test@example.invalid"])?;
     git_text(root, ["config", "commit.gpgsign", "false"])?;
     std::fs::write(root.join("before.txt"), "first\nsecond\n")?;

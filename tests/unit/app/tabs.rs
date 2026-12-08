@@ -113,7 +113,7 @@ fn closes_tabs_by_mouse_and_keyboard_and_tracks_the_current_path() -> io::Result
         .map(|column| terminal.backend().buffer()[(column, screen.topbar.y + 1)].symbol())
         .collect::<String>();
     assert!(header.starts_with(" File  Settings "));
-    assert!(header.ends_with(" Noria "));
+    assert!(header.ends_with(" Flower "));
     assert!(!header.contains("Terminal Editor"));
     assert!(footer(&terminal).contains("Sample Project"));
     assert!(!footer(&terminal).contains("reopened"));

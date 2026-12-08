@@ -1,30 +1,73 @@
-# Noria
+# Flower
 
 [![Rust 2024](https://img.shields.io/badge/Rust-2024-9A3412?style=flat-square&logo=rust&logoColor=white)](https://doc.rust-lang.org/edition-guide/rust-2024/index.html)
 [![Ratatui](https://img.shields.io/badge/Ratatui-7E22CE?style=flat-square)](https://ratatui.rs/)
 [![Crossterm](https://img.shields.io/badge/Crossterm-0F766E?style=flat-square)](https://docs.rs/crossterm/)
 [![Windows Terminal](https://img.shields.io/badge/Windows%20Terminal-1D4ED8?style=flat-square)](https://learn.microsoft.com/windows/terminal/)
 
-Noria is an early-stage code editor for Windows Terminal, built with Rust. It
+Flower is an early-stage code editor for Windows Terminal, built with Rust. It
 combines a project explorer, a tabbed editor, integrated terminals, and Git
 source control.
 
-## Getting started
+## Manual installation
 
-Install [Rust via rustup](https://rustup.rs/) and the
+Flower is designed for Windows Terminal. If the
+[releases page](https://github.com/diegodev-22/flower/releases) does not provide
+an official Windows installer or prebuilt binary, install it from source.
+Install [Git for Windows](https://git-scm.com/download/win),
+[Rust via rustup](https://rustup.rs/), and the
 [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/)
-with the **Desktop development with C++** workload and Windows SDK. Then run:
+with the **Desktop development with C++** workload and Windows SDK. Then run in
+PowerShell:
 
 ```powershell
-git clone https://github.com/diegodev-22/noria.git
-Set-Location noria
+git clone https://github.com/diegodev-22/flower.git
+Set-Location flower
 git switch develop
 rustup toolchain install
-cargo run --locked -- .
+cargo install --locked --path . --bin flower
+flower --version
 ```
 
-Pass a file or folder instead of `.` to open another path. See the
+Cargo installs `flower.exe` in its `bin` directory, usually
+`%USERPROFILE%\.cargo\bin`. Start Flower from Windows Terminal with `flower`, or
+pass a file or folder to open it directly:
+
+```powershell
+flower "C:\path\to\project"
+```
+
+If PowerShell cannot find `flower`, open a new terminal after Rust setup or run
+`%USERPROFILE%\.cargo\bin\flower.exe` directly. See the
 [workbench guide](docs/user/workbench.md) for startup and session details.
+
+## Installation with an AI assistant
+
+When asked to install Flower, an AI assistant should:
+
+- Check the official [releases page](https://github.com/diegodev-22/flower/releases)
+  for a Windows installer or binary first. If none is available, explain that
+  installation requires building from the official source repository and
+  confirm that this is acceptable.
+- Check whether `flower` is already installed before replacing or installing
+  anything. In PowerShell, check `Get-Command flower -ErrorAction SilentlyContinue`
+  and `%USERPROFILE%\.cargo\bin\flower.exe`. Preserve existing Flower settings
+  and workspace data.
+- Verify that Git, Rust, Visual Studio C++ Build Tools, and Windows Terminal
+  are available. Ask before installing missing prerequisites or requesting
+  administrator access.
+- Build only from `https://github.com/diegodev-22/flower`. Use an official
+  release when one exists; otherwise use `develop` for the latest development
+  build. Follow the prerequisites and commands in **Manual installation**.
+- Prefer a per-user install. Ask before changing `PATH`, replacing an existing
+  executable, using Cargo's `--force` option, or modifying Windows Terminal
+  settings. Do not disable security protections or use binaries from unofficial
+  sources.
+- Verify the installed command with `Get-Command flower` and `flower --version`.
+  Launch the interactive editor from Windows Terminal, not a background or
+  non-interactive shell. Report the release version or source commit and any
+  remaining setup steps; do not claim installation succeeded if the command
+  cannot be found or launched.
 
 ## Essential controls
 
@@ -37,7 +80,7 @@ Pass a file or folder instead of `.` to open another path. See the
 | `F7` / `F8` | Switch to the previous / next tab. |
 | `F9` / `Shift+F9` | Toggle Markdown preview / show it beside the source. |
 | `Ctrl+Space` / `F4` | Request code completions. |
-| `Ctrl+Q` | Quit Noria. |
+| `Ctrl+Q` | Quit Flower. |
 
 Use the mouse to open files, place the cursor, select text, resize panes, and
 scroll. See the [editor guide](docs/user/editor.md) for editing details and
@@ -61,6 +104,8 @@ See Microsoft's guide to [unbinding keys](https://learn.microsoft.com/windows/te
 
 - Local code completion for Rust, JavaScript, TypeScript, Python, C, C++, Java,
   and C#. See the [setup guide](docs/user/code-completion.md).
+- Run active source files and project commands in the integrated terminal.
+  See [Run code](docs/user/workbench.md#run-code) for supported tools.
 - Git changes, staging, history, branches, and optional GitHub CLI integration.
   See [Git and GitHub](docs/user/git-and-github.md).
 - Choose the interface language, editor options, border color, and Explorer
@@ -74,6 +119,6 @@ See Microsoft's guide to [unbinding keys](https://learn.microsoft.com/windows/te
 
 ## License
 
-Noria is licensed under the [MIT License](LICENSE.md). Bundled syntax
+Flower is licensed under the [MIT License](LICENSE.md). Bundled syntax
 definitions have their own licenses; see the
 [two-face acknowledgements](https://codeberg.org/CosmicHarper/two-face/src/branch/main/generated/acknowledgements_full.md).

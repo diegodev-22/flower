@@ -28,7 +28,8 @@ use text::TextBuffer;
 pub(crate) const MAX_FILE_BYTES: usize = 8 * 1024 * 1024;
 const UTF8_BOM: &str = "\u{feff}";
 
-pub(crate) const SAVE_PREFIX: &str = ".noria-save-";
+pub(crate) const SAVE_PREFIX: &str = ".flower-save-";
+pub(crate) const LEGACY_SAVE_PREFIX: &str = ".noria-save-";
 pub(crate) const SAVE_SUFFIX: &str = ".tmp";
 
 /// Describes the result of comparing an open document with the file on disk.
@@ -76,7 +77,7 @@ impl Document {
     /// Reloads a clean document or preserves local edits when the disk changes.
     ///
     /// A missing, unreadable, or invalid replacement also raises a conflict:
-    /// silently overwriting it would hide a change made outside Noria.
+    /// silently overwriting it would hide a change made outside Flower.
     pub(crate) fn refresh(&mut self) -> DiskChange {
         let Ok(current) = read_text(&self.path) else {
             self.disk_conflict = true;

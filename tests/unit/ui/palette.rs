@@ -109,6 +109,28 @@ fn terminal_palette_inherits_default_colors_and_uses_terminal_ansi_colors() {
         palette.selected_surface(palette.canvas(), false),
         palette.canvas()
     );
+    let pink = palette.border(BorderColor::Pink);
+    assert_eq!(
+        palette.border_button(pink),
+        Style::new().fg(Color::Black).bg(pink)
+    );
+    let blue = palette.border(BorderColor::Blue);
+    assert_eq!(
+        palette.border_button(blue),
+        Style::new().fg(Color::White).bg(blue)
+    );
+}
+
+#[test]
+fn fixed_theme_action_buttons_keep_their_paired_foreground() {
+    for theme in [Theme::Dark, Theme::Light] {
+        let palette = theme.palette();
+        let pink = palette.border(BorderColor::Pink);
+        assert_eq!(
+            palette.border_button(pink),
+            Style::new().fg(palette.ink).bg(pink)
+        );
+    }
 }
 
 fn assert_contrast(theme: Theme, foreground: Color, background: Color, minimum: f64) {

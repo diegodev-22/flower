@@ -1,6 +1,6 @@
 # Architecture
 
-Noria is a single Rust 2024 application crate. The terminal UI uses Ratatui
+Flower is a single Rust 2024 application crate. The terminal UI uses Ratatui
 with Crossterm; application behavior is kept separate from terminal rendering
 so most editing and workbench behavior can be tested without opening a real
 terminal.

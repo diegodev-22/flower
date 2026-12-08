@@ -88,7 +88,7 @@ impl ImageJob {
         let (sender, result) = mpsc::channel();
         let source = path.clone();
         thread::Builder::new()
-            .name("noria-image-preview".into())
+            .name("flower-image-preview".into())
             .spawn(move || {
                 let _ = sender.send(ImagePreview::open(&source));
             })?;

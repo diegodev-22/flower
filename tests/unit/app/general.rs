@@ -180,6 +180,28 @@ fn chooses_border_colors_and_draws_an_explicit_dark_background() -> io::Result<(
 }
 
 #[test]
+fn terminal_theme_renders_the_pink_border_preset_as_truecolor() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let mut app = App::new(folder.path().to_path_buf());
+    app.settings.preferences.theme = Theme::Terminal;
+    app.settings.preferences.border_color = BorderColor::Pink;
+    let mut terminal = Terminal::new(TestBackend::new(100, 20)).expect("test backend initializes");
+
+    let screen = render(&mut terminal, &mut app);
+    let buffer = terminal.backend().buffer();
+    let pink = Color::Rgb(244, 155, 204);
+    assert_eq!(buffer[(screen.editor.x, screen.editor.y)].fg, pink);
+    assert_eq!(buffer[(screen.explorer.x, screen.explorer.y)].fg, pink);
+
+    open_general(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    let button = &terminal.backend().buffer()[(screen.accept.x, screen.accept.y)];
+    assert_eq!(button.bg, pink);
+    assert_eq!(button.fg, Color::Black);
+    Ok(())
+}
+
+#[test]
 fn hides_and_restores_the_explorer_and_git_sidebar_together() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
     let root = folder.path();

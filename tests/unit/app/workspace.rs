@@ -346,8 +346,8 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
         Ok(())
     };
     git(&["init"])?;
-    git(&["config", "user.name", "Noria Test"])?;
-    git(&["config", "user.email", "noria-test@example.invalid"])?;
+    git(&["config", "user.name", "Flower Test"])?;
+    git(&["config", "user.email", "flower-test@example.invalid"])?;
     git(&["config", "commit.gpgsign", "false"])?;
     fs::write(project.join("config/env.ts"), "old\n")?;
     fs::write(project.join("config/deep/nested.ts"), "nested\n")?;

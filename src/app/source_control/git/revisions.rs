@@ -1,7 +1,7 @@
-//! Reads historical blobs and aligns Git's text diff for the split editor.
+//! Builds aligned Git comparisons for commit history and working-tree changes.
 //!
 //! A commit is compared with its first parent, or with an empty tree for an
-//! initial commit. Blob IDs keep the comparison independent of the worktree.
+//! initial commit. Working-tree changes compare `HEAD` with the current file.
 //! Rows on either side may have no counterpart; blank positions preserve
 //! alignment without inventing line numbers for the missing side.
 
@@ -16,6 +16,36 @@ use super::{git_text, path_string, run_git};
 
 const MAX_BLOB_BYTES: usize = 1024 * 1024;
 const MAX_DIFF_ROWS: usize = 100_000;
+
+/// Identifies the revisions shown by a split comparison.
+pub(crate) enum ComparisonSource {
+    Commit { hash: String },
+    WorkingTree,
+}
+
+/// Aligned, syntax-highlighted source lines from two Git revisions.
+///
+/// Rows on either side may have no counterpart; blank positions preserve
+/// alignment without inventing line numbers for the missing side.
+pub(crate) struct GitComparison {
+    pub(crate) source: ComparisonSource,
+    pub(crate) file: CommitFile,
+    pub(crate) rows: Vec<[Option<DiffLine>; 2]>,
+    pub(crate) widths: [usize; 2],
+    pub(crate) digits: [usize; 2],
+    pub(crate) notice: Option<&'static str>,
+    pub(crate) top: usize,
+    pub(crate) left: usize,
+    syntax: [Option<SyntaxHighlight>; 2],
+}
+
+impl GitComparison {
+    pub(crate) fn syntax_line(&self, side: usize, number: usize) -> &[SyntaxRun] {
+        self.syntax[side]
+            .as_ref()
+            .map_or(&[], |syntax| syntax.line(number - 1))
+    }
+}
 
 /// A commit's full message and first-parent changes. Binary files count as
 /// changed files without contributing to the line counts.
@@ -112,26 +142,6 @@ pub(crate) struct DiffLine {
     pub(crate) changed: bool,
 }
 
-pub(crate) struct CommitComparison {
-    pub(crate) hash: String,
-    pub(crate) file: CommitFile,
-    pub(crate) rows: Vec<[Option<DiffLine>; 2]>,
-    pub(crate) widths: [usize; 2],
-    pub(crate) digits: [usize; 2],
-    pub(crate) notice: Option<&'static str>,
-    pub(crate) top: usize,
-    pub(crate) left: usize,
-    syntax: [Option<SyntaxHighlight>; 2],
-}
-
-impl CommitComparison {
-    pub(crate) fn syntax_line(&self, side: usize, number: usize) -> &[SyntaxRun] {
-        self.syntax[side]
-            .as_ref()
-            .map_or(&[], |syntax| syntax.line(number - 1))
-    }
-}
-
 /// Reads NUL-delimited paths and both blob IDs, even for renamed files.
 pub(super) fn read_commit_files(root: &Path, hash: &str) -> Result<Vec<CommitFile>, String> {
     let bytes = run_git(
@@ -199,13 +209,13 @@ pub(super) fn read_commit_files(root: &Path, hash: &str) -> Result<Vec<CommitFil
     Ok(files)
 }
 
-pub(super) fn compare(
+pub(super) fn compare_commit(
     root: &Path,
     hash: String,
     file: CommitFile,
-) -> Result<CommitComparison, String> {
-    let mut result = CommitComparison {
-        hash,
+) -> Result<GitComparison, String> {
+    let mut result = GitComparison {
+        source: ComparisonSource::Commit { hash },
         file,
         rows: Vec::new(),
         widths: [0; 2],
@@ -300,6 +310,45 @@ pub(super) fn compare(
     {
         return Ok(result);
     }
+    Ok(finish_comparison(result, lines))
+}
+
+/// Builds a split comparison from a working-tree diff against `HEAD`.
+pub(super) fn compare_worktree(path: OsString, status: char, patch: &str) -> GitComparison {
+    let mut result = GitComparison {
+        source: ComparisonSource::WorkingTree,
+        file: CommitFile {
+            status,
+            path,
+            old_path: None,
+            before: None,
+            after: None,
+        },
+        rows: Vec::new(),
+        widths: [0; 2],
+        digits: [1; 2],
+        notice: None,
+        top: 0,
+        left: 0,
+        syntax: Default::default(),
+    };
+    if patch
+        .split('\n')
+        .any(|line| line.starts_with("Binary files ") || line.starts_with("GIT binary patch"))
+    {
+        result.notice = Some("git-comparison-binary");
+        return result;
+    }
+    if patch.split('\n').count() > MAX_DIFF_ROWS {
+        result.notice = Some("git-comparison-too-large");
+        return result;
+    }
+    let mut lines = AlignedLines::default();
+    lines.patch(patch);
+    finish_comparison(result, lines)
+}
+
+fn finish_comparison(mut result: GitComparison, mut lines: AlignedLines) -> GitComparison {
     lines.flush();
     result.rows = lines.rows;
     result.digits = lines
@@ -335,7 +384,7 @@ pub(super) fn compare(
     if result.rows.is_empty() && result.notice.is_none() {
         result.notice = Some("git-comparison-unchanged");
     }
-    Ok(result)
+    result
 }
 
 fn read_blob(root: &Path, blob: &Blob) -> Result<Vec<u8>, String> {

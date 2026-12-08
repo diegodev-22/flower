@@ -1,6 +1,6 @@
-//! Starts the Noria terminal editor and reports startup or session failures.
+//! Starts the Flower terminal editor and reports startup or session failures.
 //!
-//! Argument handling stays here so help can be shown without an interactive
+//! Argument handling stays here so help and version work without an interactive
 //! terminal. The application owns workspace state, and the terminal module
 //! owns the input and rendering session.
 
@@ -19,11 +19,20 @@ use std::{
     process::ExitCode,
 };
 
+const BRAND: &str = "Flower";
+
 fn main() -> ExitCode {
-    let settings = settings::Settings::load();
-    let language = settings.preferences.language;
     let mut args = env::args_os().skip(1);
     let path = args.next();
+    if path
+        .as_deref()
+        .is_some_and(|arg| arg == "--version" || arg == "-V")
+    {
+        println!("{BRAND} {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
+    let settings = settings::Settings::load();
+    let language = settings.preferences.language;
     if path
         .as_deref()
         .is_some_and(|arg| arg == "--help" || arg == "-h")
@@ -43,7 +52,7 @@ fn main() -> ExitCode {
     match run(path.map(PathBuf::from), settings) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("Noria: {error}");
+            eprintln!("{BRAND}: {error}");
             ExitCode::FAILURE
         }
     }

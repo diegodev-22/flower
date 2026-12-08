@@ -173,10 +173,10 @@ fn wait_for_marks(app: &mut App, now: Instant) {
 
 fn initialize(root: &Path) -> io::Result<()> {
     git(root, &["init", "--initial-branch=main"])?;
-    git(root, &["config", "user.name", "Noria Test"])?;
+    git(root, &["config", "user.name", "Flower Test"])?;
     git(
         root,
-        &["config", "user.email", "noria-test@example.invalid"],
+        &["config", "user.email", "flower-test@example.invalid"],
     )?;
     git(root, &["config", "commit.gpgsign", "false"])?;
     git(root, &["config", "core.autocrlf", "false"])

@@ -1,4 +1,4 @@
-# Noria Documentation
+# Flower Documentation
 
 This documentation is organized around common user tasks and contributor
 needs. Start with the short [project README](../README.md) for an overview and
@@ -19,6 +19,8 @@ quick start.
 
 - [Architecture](development/architecture.md): module responsibilities,
   application flow, and testing conventions.
+- [Performance budget](development/performance.md): Windows release size,
+  resource limits, and how to repeat the benchmark.
 - [Contributing](../CONTRIBUTING.md): Git workflow, code conventions, and
   required local checks.
 

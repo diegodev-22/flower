@@ -91,7 +91,9 @@ fn highlights_rust_comments_strings_and_keywords_with_distinct_colors() {
             .expect("token has a color");
         assert_eq!(run.foreground, color, "{token}");
     }
-    assert!(SyntaxHighlight::for_file(Path::new("file.unknown_noria_extension"), "text").is_none());
+    assert!(
+        SyntaxHighlight::for_file(Path::new("file.unknown_flower_extension"), "text").is_none()
+    );
 }
 
 #[test]

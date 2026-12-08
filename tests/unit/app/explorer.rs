@@ -7,10 +7,61 @@ use ratatui::{
     Terminal,
     backend::TestBackend,
     layout::{Position, Rect},
-    style::Modifier,
+    style::{Color, Modifier},
 };
 
 use super::{App, Overlay, Screen, Settings, click, key, mouse, render, screen_contains};
+use crate::settings::{BorderColor, Theme};
+
+#[test]
+fn terminal_theme_uses_one_reversed_style_for_selected_explorer_rows() -> io::Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("project");
+    fs::create_dir_all(root.join("alpha"))?;
+    fs::create_dir_all(root.join("beta"))?;
+    let settings = Settings::at(temp.path().join("config"), temp.path().join("state"));
+    let mut app = App::start(root.clone(), settings, Some(&root));
+    app.settings.preferences.theme = Theme::Terminal;
+    app.settings.preferences.border_color = BorderColor::Pink;
+    let mut terminal = Terminal::new(TestBackend::new(110, 25)).expect("test backend initializes");
+
+    let screen = render(&mut terminal, &mut app);
+    key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
+    let screen = render(&mut terminal, &mut app);
+    let explorer = app.explorer.as_ref().expect("project tree exists");
+    let selected = explorer.selected;
+    let top = explorer.top;
+    assert_eq!(
+        explorer.rows[selected]
+            .path
+            .file_name()
+            .and_then(|name| name.to_str()),
+        Some("beta")
+    );
+    let selected_y = screen.explorer_rows.y + (selected - top) as u16;
+    for x in screen.explorer_rows.left()..screen.explorer_rows.right() {
+        let cell = &terminal.backend().buffer()[(x, selected_y)];
+        assert_eq!(cell.fg, Color::Reset);
+        assert_eq!(cell.bg, Color::Reset);
+        assert!(cell.modifier.contains(Modifier::REVERSED));
+    }
+
+    app.settings.preferences.theme = Theme::Dark;
+    let screen = render(&mut terminal, &mut app);
+    let selected_y = screen.explorer_rows.y + (selected - top) as u16;
+    let buffer = terminal.backend().buffer();
+    let mut has_pink_icon = false;
+    let mut has_white_name = false;
+    for x in screen.explorer_rows.left()..screen.explorer_rows.right() {
+        let cell = &buffer[(x, selected_y)];
+        assert_eq!(cell.bg, Color::Rgb(118, 118, 118));
+        has_pink_icon |= cell.fg == Color::Rgb(244, 155, 204);
+        has_white_name |= cell.fg == Color::White;
+    }
+    assert!(has_pink_icon, "dark theme keeps the pink folder icon");
+    assert!(has_white_name, "dark theme keeps its white selected name");
+    Ok(())
+}
 
 #[test]
 fn right_click_creates_in_the_clicked_folder_and_renames_open_files_and_folders() -> io::Result<()>
