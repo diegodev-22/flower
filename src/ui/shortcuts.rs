@@ -113,22 +113,20 @@ pub(super) fn draw(
             style(palette.muted, palette.pane),
         );
     }
-    let note = editor.notice.as_ref().map_or_else(
-        || {
-            language.text(if editor.capturing {
-                "shortcuts-capture-hint"
-            } else {
-                "shortcuts-edit-hint"
-            })
-        },
-        |notice| notice.render(language),
-    );
-    frame.render_widget(
-        Paragraph::new(note.as_ref())
-            .style(style(palette.text, palette.pane))
-            .wrap(Wrap { trim: true }),
-        notice,
-    );
+    let note = editor.notice.as_ref().map(|notice| notice.render(language));
+    let note = note.or_else(|| {
+        editor
+            .capturing
+            .then(|| language.text("shortcuts-capture-hint"))
+    });
+    if let Some(note) = note {
+        frame.render_widget(
+            Paragraph::new(note.as_ref())
+                .style(style(palette.text, palette.pane))
+                .wrap(Wrap { trim: true }),
+            notice,
+        );
+    }
     draw_footer(frame, footer, language, editor, border, screen);
 }
 

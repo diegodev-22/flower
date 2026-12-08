@@ -10,6 +10,30 @@ use crate::settings::shortcuts::binding;
 use super::{App, MenuItem, Overlay, Screen, Settings, click, key, render, screen_contains};
 
 #[test]
+fn hides_the_idle_shortcut_editing_hint_in_spanish() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let root = folder.path();
+    let config = root.join("config");
+    fs::create_dir_all(&config)?;
+    fs::write(config.join("language"), "es-ES")?;
+    let mut app = App::start(
+        root.to_path_buf(),
+        Settings::at(config, root.join("state")),
+        None,
+    );
+    let mut terminal = Terminal::new(TestBackend::new(112, 34)).expect("test backend initializes");
+
+    app.choose_menu_item(MenuItem::Shortcuts);
+    render(&mut terminal, &mut app);
+
+    assert!(!screen_contains(
+        &terminal,
+        "Selecciona un atajo y pulsa Intro"
+    ));
+    Ok(())
+}
+
+#[test]
 fn reports_conflicts_and_runs_the_saved_shortcut_after_reopening() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
     let root = folder.path();

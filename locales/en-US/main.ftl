@@ -126,7 +126,6 @@ shortcuts-section-files = Files and tabs
 shortcuts-section-explorer = Explorer
 shortcuts-section-editor = Editing
 shortcuts-section-git = Git / GitHub
-shortcuts-edit-hint = Select a shortcut and press Enter, or click a row.
 shortcuts-capture-hint = Press the new key combination. Esc cancels.
 shortcuts-listening = Press keys…
 shortcuts-reset = Restore default

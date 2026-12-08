@@ -126,7 +126,6 @@ shortcuts-section-files = Archivos y pestañas
 shortcuts-section-explorer = Explorador
 shortcuts-section-editor = Edición
 shortcuts-section-git = Git / GitHub
-shortcuts-edit-hint = Selecciona un atajo y pulsa Intro, o haz clic en una fila.
 shortcuts-capture-hint = Pulsa la nueva combinación de teclas. Esc cancela.
 shortcuts-listening = Pulsa las teclas…
 shortcuts-reset = Restaurar original
