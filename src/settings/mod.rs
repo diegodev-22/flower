@@ -148,8 +148,16 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
-    /// Locates the OS user directories and loads the interface preferences.
+    /// Loads preferences and session paths for the selected profile.
+    ///
+    /// A nonempty `NORIA_PROFILE_DIR` uses `config` and `data` below that
+    /// directory. Otherwise, the platform's per-user directories are used.
     pub(crate) fn load() -> Self {
+        if let Some(profile) = std::env::var_os("NORIA_PROFILE_DIR").filter(|path| !path.is_empty())
+        {
+            let profile = PathBuf::from(profile);
+            return Self::at(profile.join("config"), profile.join("data"));
+        }
         ProjectDirs::from("", "", "Noria").map_or_else(Self::default, |project| {
             Self::at(
                 project.config_dir().to_path_buf(),

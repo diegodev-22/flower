@@ -9,6 +9,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Document the Windows performance budget and provide a repeatable benchmark
+  for release size, startup, memory, idle CPU, and typing latency.
+- Support `NORIA_PROFILE_DIR` to run with separate preferences and workspace
+  state, such as when benchmarking with a fresh profile.
 - Run active source files and run, build, or test projects from the Run menu.
   Stop or rerun commands in a dedicated integrated terminal session.
 - Compare working-tree changes side by side with `HEAD` in the editor, with
