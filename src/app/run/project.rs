@@ -68,8 +68,11 @@ pub(super) fn launch(
             .take_while(|dir| workspace.is_none_or(|root| dir.starts_with(root)))
     };
     for root in directories() {
-        let config_path = root.join(".noria/run.json");
-        let Some(config) = read_json::<Config>(&config_path)? else {
+        let config = match read_json::<Config>(&root.join(".flower/run.json"))? {
+            Some(config) => Some(config),
+            None => read_json(&root.join(".noria/run.json"))?,
+        };
+        let Some(config) = config else {
             continue;
         };
         let configured = match action {

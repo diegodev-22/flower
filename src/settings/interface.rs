@@ -14,7 +14,7 @@ use super::write_atomically;
 
 const EXPLORER_WIDTH_FILE: &str = "explorer-width";
 
-/// The color scheme applied to the Noria interface.
+/// The color scheme applied to the Flower interface.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum Theme {
     #[default]

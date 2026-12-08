@@ -40,6 +40,26 @@ fn cargo_actions_resolve_from_a_source_subdirectory() -> io::Result<()> {
 }
 
 #[test]
+fn prefers_flower_run_config_and_falls_back_to_the_legacy_file() -> io::Result<()> {
+    let fixture = tempfile::tempdir()?;
+    let root = fixture.path();
+    fs::write(root.join("runner.exe"), "")?;
+    for (directory, argument) in [(".noria", "legacy"), (".flower", "current")] {
+        let config = root.join(directory);
+        fs::create_dir(&config)?;
+        fs::write(
+            config.join("run.json"),
+            format!(r#"{{"run":{{"program":"./runner.exe","args":["{argument}"]}}}}"#),
+        )?;
+        let launch = project::launch(root, Some(root), None, RunAction::Project)
+            .expect("the project's run configuration resolves");
+        assert_eq!(launch.cwd, root);
+        assert_eq!(launch.command.get_argv()[1..], [argument]);
+    }
+    Ok(())
+}
+
+#[test]
 fn projects_without_an_unambiguous_entry_point_require_a_configuration() -> io::Result<()> {
     let fixture = tempfile::tempdir()?;
     let root = fixture.path();

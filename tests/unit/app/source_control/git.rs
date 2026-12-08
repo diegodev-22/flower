@@ -34,8 +34,11 @@ fn stages_literal_paths_and_commits_only_the_index() -> Result<(), Box<dyn std::
     let directory = tempdir()?;
     let root = directory.path();
     git_text(root, ["init", "--initial-branch=main"])?;
-    git_text(root, ["config", "user.name", "Noria Test"])?;
-    git_text(root, ["config", "user.email", "noria-test@example.invalid"])?;
+    git_text(root, ["config", "user.name", "Flower Test"])?;
+    git_text(
+        root,
+        ["config", "user.email", "flower-test@example.invalid"],
+    )?;
     git_text(root, ["config", "commit.gpgsign", "false"])?;
     std::fs::write(root.join("a[1] file.txt"), "one\n")?;
     std::fs::write(root.join("a1 file.txt"), "two\n")?;
@@ -94,7 +97,7 @@ fn stages_literal_paths_and_commits_only_the_index() -> Result<(), Box<dyn std::
     assert_eq!(repo.files[0].path, "a1 file.txt");
     let commit = repo.history.rows[0].commit.as_ref().expect("first commit");
     assert_eq!(commit.summary, "First commit");
-    assert_eq!(commit.author, "Noria Test");
+    assert_eq!(commit.author, "Flower Test");
     assert!(!commit.merge);
     let details = text_output(root, Operation::ShowCommit(commit.hash.clone()))?;
     assert!(details.starts_with("First commit\n"));
@@ -169,7 +172,7 @@ fn loads_all_reachable_commits_and_reuses_unchanged_history()
         write!(
             input,
             "commit refs/heads/main\nmark :{index}\n\
-             committer Noria Test <test@example.invalid> 1700000000 +0230\n\
+             committer Flower Test <test@example.invalid> 1700000000 +0230\n\
              data {}\n{subject}\n\n",
             subject.len()
         )?;
@@ -182,7 +185,7 @@ fn loads_all_reachable_commits_and_reuses_unchanged_history()
         write!(
             input,
             "commit {reference}\n\
-             committer Noria Test <test@example.invalid> 1700000000 +0230\n\
+             committer Flower Test <test@example.invalid> 1700000000 +0230\n\
              data {}\n{subject}\nfrom :1\n\n",
             subject.len()
         )?;
@@ -244,7 +247,7 @@ fn reads_full_commit_messages_and_first_parent_statistics() -> Result<(), Box<dy
     let directory = tempdir()?;
     let root = directory.path();
     git_text(root, ["init", "--initial-branch=main"])?;
-    git_text(root, ["config", "user.name", "Noria Test"])?;
+    git_text(root, ["config", "user.name", "Flower Test"])?;
     git_text(root, ["config", "user.email", "test@example.invalid"])?;
     git_text(root, ["config", "commit.gpgsign", "false"])?;
     std::fs::write(root.join("before.txt"), "first\nsecond\n")?;

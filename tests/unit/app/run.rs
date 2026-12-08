@@ -75,7 +75,7 @@ fn project_run_uses_the_configured_command_and_reruns_and_stops_its_own_session(
 {
     let fixture = tempfile::tempdir()?;
     let root = fixture.path().join("project space");
-    fs::create_dir_all(root.join(".noria"))?;
+    fs::create_dir_all(root.join(".flower"))?;
     fs::write(root.join("marker"), "PROJECT WORKING DIRECTORY\n")?;
     let (program, args): (&str, &[&str]) = if cfg!(windows) {
         (
@@ -90,7 +90,7 @@ fn project_run_uses_the_configured_command_and_reruns_and_stops_its_own_session(
         ("sh", &["-c", "cat marker; read value"])
     };
     let config = serde_json::json!({"run": {"program": program, "args": args}});
-    fs::write(root.join(".noria/run.json"), format!("\u{feff}{config}"))?;
+    fs::write(root.join(".flower/run.json"), format!("\u{feff}{config}"))?;
     let settings = Settings::at(fixture.path().join("config"), fixture.path().join("state"));
     let mut app = App::start(root.clone(), settings, Some(&root));
     let mut terminal = Terminal::new(TestBackend::new(110, 35)).expect("test backend initializes");

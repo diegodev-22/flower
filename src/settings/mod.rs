@@ -29,6 +29,26 @@ pub(crate) use workspace::{
     PanelSession, ProjectSession, SessionFocus, WorkspaceSession, WorkspaceStore,
 };
 
+const LEGACY_PROJECT_NAME: &str = "Noria";
+
+/// Uses an existing pre-rename folder if its Flower counterpart has not been created.
+fn existing_profile_dir(current: PathBuf, legacy: Option<PathBuf>) -> PathBuf {
+    match legacy {
+        Some(legacy) if matches!(current.try_exists(), Ok(false)) && legacy.is_dir() => legacy,
+        _ => current,
+    }
+}
+
+/// Locates the local tool bundle, including bundles installed under the previous name.
+pub(crate) fn tools_dir() -> Option<PathBuf> {
+    let project = ProjectDirs::from("", "", crate::BRAND)?;
+    let legacy = ProjectDirs::from("", "", LEGACY_PROJECT_NAME);
+    Some(existing_profile_dir(
+        project.data_local_dir().join("tools"),
+        legacy.map(|project| project.data_local_dir().join("tools")),
+    ))
+}
+
 /// The editable choices shown in Settings.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Preferences {
@@ -150,18 +170,30 @@ pub(crate) struct Settings {
 impl Settings {
     /// Loads preferences and session paths for the selected profile.
     ///
-    /// A nonempty `NORIA_PROFILE_DIR` uses `config` and `data` below that
-    /// directory. Otherwise, the platform's per-user directories are used.
+    /// A nonempty `FLOWER_PROFILE_DIR` uses `config` and `data` below that
+    /// directory. Otherwise, the per-user directories are used, retaining
+    /// existing settings and session folders created before the rename.
     pub(crate) fn load() -> Self {
-        if let Some(profile) = std::env::var_os("NORIA_PROFILE_DIR").filter(|path| !path.is_empty())
+        if let Some(profile) = ["FLOWER_PROFILE_DIR", "NORIA_PROFILE_DIR"]
+            .into_iter()
+            .find_map(|name| std::env::var_os(name).filter(|path| !path.is_empty()))
         {
             let profile = PathBuf::from(profile);
             return Self::at(profile.join("config"), profile.join("data"));
         }
-        ProjectDirs::from("", "", "Noria").map_or_else(Self::default, |project| {
+        ProjectDirs::from("", "", crate::BRAND).map_or_else(Self::default, |project| {
+            let legacy = ProjectDirs::from("", "", LEGACY_PROJECT_NAME);
             Self::at(
-                project.config_dir().to_path_buf(),
-                project.data_local_dir().to_path_buf(),
+                existing_profile_dir(
+                    project.config_dir().to_path_buf(),
+                    legacy
+                        .as_ref()
+                        .map(|project| project.config_dir().to_path_buf()),
+                ),
+                existing_profile_dir(
+                    project.data_local_dir().to_path_buf(),
+                    legacy.map(|project| project.data_local_dir().to_path_buf()),
+                ),
             )
         })
     }
@@ -182,7 +214,7 @@ impl Settings {
 
     /// Reads shared settings and reports whether the keyboard bindings changed.
     ///
-    /// The fast check uses the directory timestamp because Noria replaces files
+    /// The fast check uses the directory timestamp because Flower replaces files
     /// atomically. Periodic forced reads also catch in-place edits and filesystems
     /// with coarse timestamps. Unsaved local preferences are preserved.
     pub(crate) fn sync_preferences(&mut self, force: bool) -> bool {

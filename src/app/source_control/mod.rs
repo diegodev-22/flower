@@ -59,7 +59,7 @@ pub(crate) const GITHUB_CLI_INSTALL: &str = if cfg!(windows) {
 
 const GITHUB_LOGIN_ARGS: &[&str] = &["auth", "login", "--hostname", "github.com", "--web"];
 
-/// Returns the same sign-in command that Noria can launch from the Git menu.
+/// Returns the same sign-in command that Flower can launch from the Git menu.
 pub(crate) fn github_login_command() -> String {
     format!("gh {}", GITHUB_LOGIN_ARGS.join(" "))
 }

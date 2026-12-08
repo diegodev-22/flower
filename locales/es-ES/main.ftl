@@ -1,9 +1,9 @@
 ## Workbench and dialogs
 
-brand = Noria
-app-name = Noria, editor de terminal
-cli-usage = Uso: noria [ARCHIVO | CARPETA]
-cli-interactive = Ejecuta Noria en una terminal interactiva
+brand = Flower
+app-name = Flower, editor de terminal
+cli-usage = Uso: flower [ARCHIVO | CARPETA | --help | --version]
+cli-interactive = Ejecuta Flower en una terminal interactiva
 menu-file = Archivo
 menu-settings = Configuración
 settings-general = General
@@ -243,12 +243,12 @@ run-already-running = Ya hay una ejecución en curso. Detenla o repite el últim
 run-not-running = No hay ninguna ejecución en curso.
 run-stopped = Ejecución detenida.
 run-no-previous = No hay ningún comando anterior que repetir.
-run-no-project = No se detectó un proyecto ejecutable. Abre un proyecto o configura .noria/run.json.
-run-project-ambiguous = Hay varios proyectos posibles. Abre un archivo del proyecto deseado o configura .noria/run.json.
-run-action-not-configured = El proyecto no tiene un comando predeterminado para esta acción. Configura .noria/run.json.
-run-cmake-not-configured = Configura CMake primero en la carpeta build o indica un comando en .noria/run.json.
+run-no-project = No se detectó un proyecto ejecutable. Abre un proyecto o configura .flower/run.json.
+run-project-ambiguous = Hay varios proyectos posibles. Abre un archivo del proyecto deseado o configura .flower/run.json.
+run-action-not-configured = El proyecto no tiene un comando predeterminado para esta acción. Configura .flower/run.json.
+run-cmake-not-configured = Configura CMake primero en la carpeta build o indica un comando en .flower/run.json.
 run-config-error = No se pudo leer { $file }: { $error }
-run-config-needs-executable = Elige un ejecutable de Windows en .noria/run.json. Para scripts, usa el intérprete como programa.
+run-config-needs-executable = Elige un ejecutable de Windows en .flower/run.json. Para scripts, usa el intérprete como programa.
 run-argument-encoding = No se puede pasar el argumento del compilador a PowerShell.
 
 terminal-title = Terminal
@@ -334,7 +334,7 @@ github-cli-open-guide = Copia el enlace y ábrelo en tu navegador.
 github-cli-sign-in-step = 2. Tras instalarlo, copia el comando de inicio.
 github-cli-paste-sign-in = Abre otra ventana de PowerShell. Pega y pulsa Enter.
 github-cli-run-sign-in = Pega el comando en una terminal nueva y pulsa Enter.
-github-cli-finish-sign-in = Termina en el navegador y vuelve a abrir Noria.
+github-cli-finish-sign-in = Termina en el navegador y vuelve a abrir Flower.
 github-cli-copy-install = Copiar instalación
 github-cli-copy-link = Copiar enlace de instalación
 github-cli-copy-sign-in = Copiar inicio de sesión

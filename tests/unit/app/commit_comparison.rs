@@ -35,8 +35,8 @@ fn expands_commit_files_and_compares_the_selected_revisions() -> io::Result<()> 
         Ok(())
     };
     git(&["init", "--initial-branch=main"])?;
-    git(&["config", "user.name", "Noria Test"])?;
-    git(&["config", "user.email", "noria-test@example.invalid"])?;
+    git(&["config", "user.name", "Flower Test"])?;
+    git(&["config", "user.email", "flower-test@example.invalid"])?;
     git(&["config", "commit.gpgsign", "false"])?;
     let tail = (0..30)
         .map(|i| format!("    // tail {i}\n"))
@@ -308,8 +308,8 @@ fn opens_worktree_changes_as_split_comparisons_against_head() -> io::Result<()> 
         Ok(())
     };
     git(&["init", "--initial-branch=main"])?;
-    git(&["config", "user.name", "Noria Test"])?;
-    git(&["config", "user.email", "noria-test@example.invalid"])?;
+    git(&["config", "user.name", "Flower Test"])?;
+    git(&["config", "user.email", "flower-test@example.invalid"])?;
     git(&["config", "commit.gpgsign", "false"])?;
     fs::write(root.join("tracked.rs"), "old line\nkeep line\n")?;
     fs::write(root.join("deleted.rs"), "removed line\n")?;

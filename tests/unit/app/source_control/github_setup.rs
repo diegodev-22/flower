@@ -43,7 +43,7 @@ fn guides_users_through_installation_and_sign_in_when_github_cli_is_missing() ->
     assert!(text.contains(GITHUB_CLI_INSTALL));
     assert!(text.contains(login));
     assert!(text.contains("Tras instalarlo"));
-    assert!(text.contains("Termina en el navegador y vuelve a abrir Noria."));
+    assert!(text.contains("Termina en el navegador y vuelve a abrir Flower."));
     let install_label = if cfg!(windows) {
         "Copiar instalación"
     } else {
@@ -80,7 +80,7 @@ fn guides_users_through_installation_and_sign_in_when_github_cli_is_missing() ->
     terminal.backend_mut().resize(60, 18);
     let (screen, text) = render(&mut terminal, &mut app);
     assert!(text.contains(login));
-    assert!(text.contains("Termina en el navegador y vuelve a abrir Noria."));
+    assert!(text.contains("Termina en el navegador y vuelve a abrir Flower."));
     assert!(!text.contains("Comando de inicio de sesión copiado"));
     click(&mut app, &screen, GithubSetupAction::Close);
     assert!(matches!(app.overlay, Overlay::None));

@@ -414,7 +414,7 @@ fn scrolls_each_terminal_history_with_its_own_scrollbar() -> std::io::Result<()>
             &[
                 "-NoProfile",
                 "-Command",
-                "1..120 | ForEach-Object { Write-Output \"Line $_\" }; Write-Output 'NORIA-END'",
+                "1..120 | ForEach-Object { Write-Output \"Line $_\" }; Write-Output 'FLOWER-END'",
             ],
         )
     } else {
@@ -422,7 +422,7 @@ fn scrolls_each_terminal_history_with_its_own_scrollbar() -> std::io::Result<()>
             "sh",
             &[
                 "-c",
-                "i=1; while [ \"$i\" -le 120 ]; do echo \"Line $i\"; i=$((i+1)); done; echo NORIA-END",
+                "i=1; while [ \"$i\" -le 120 ]; do echo \"Line $i\"; i=$((i+1)); done; echo FLOWER-END",
             ],
         )
     };
@@ -438,7 +438,7 @@ fn scrolls_each_terminal_history_with_its_own_scrollbar() -> std::io::Result<()>
             .consoles
             .sessions
             .iter()
-            .all(|session| session.console.screen().contents().contains("NORIA-END"))
+            .all(|session| session.console.screen().contents().contains("FLOWER-END"))
         {
             break;
         }
@@ -516,8 +516,8 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     };
     git(&["init", "--initial-branch=main"])?;
-    git(&["config", "user.name", "Noria Test"])?;
-    git(&["config", "user.email", "noria-test@example.invalid"])?;
+    git(&["config", "user.name", "Test User"])?;
+    git(&["config", "user.email", "flower-test@example.invalid"])?;
     git(&["config", "commit.gpgsign", "false"])?;
     let subject = "Fix 表示 and keep the complete subject available in commit details";
     fs::write(root.join("base.txt"), "remove this\n")?;
@@ -596,12 +596,12 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     assert_eq!(list_heading(3).trim(), "History");
     let latest = button(GitAction::ShowCommit(0));
     let commit = button(GitAction::ShowCommit(1));
-    assert!(row_text(latest).starts_with(" ●   Polish Noria Test"));
+    assert!(row_text(latest).starts_with(" ●   Polish Test User"));
     assert_eq!(commit.y, latest.y + 1);
     let text = row_text(commit);
     assert!(text.starts_with(" ◉─╮ Fix 表"));
     assert!(text.trim_end().ends_with("..."));
-    assert!(!text.contains("Noria"));
+    assert!(!text.contains("Test User"));
     assert!(!text.contains(&hash));
     assert!(commit.right() < screen.explorer.right());
     let buffer = terminal.backend().buffer();
@@ -609,7 +609,7 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     let initial = button(GitAction::ShowCommit(3));
     assert_eq!(review.y, commit.y + 1);
     assert_eq!(initial.y, review.y + 1);
-    assert!(row_text(review).starts_with(" │ ● Review Noria Test"));
+    assert!(row_text(review).starts_with(" │ ● Review Test User"));
     assert!(row_text(initial).starts_with(" ●─╯ Initial commit"));
     let main_lane = &buffer[(review.x + 1, review.y)];
     let review_lane = &buffer[(review.x + 3, review.y)];
@@ -620,7 +620,7 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
         "the main and review lanes need distinct colors"
     );
     let author = &buffer[(review.x + 12, review.y)];
-    assert_eq!(author.symbol(), "N");
+    assert_eq!(author.symbol(), "T");
     assert_ne!(author.fg, buffer[(review.x + 5, review.y)].fg);
     assert_eq!(author.bg, Color::Rgb(18, 18, 18));
     assert!(screen.git_scroll.track.is_empty());
@@ -663,7 +663,7 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
             .any(|line| line.contains(&format!("Commit Details · {review_hash}")))
     );
     assert!(lines.windows(2).any(|rows| {
-        rows[0].contains("Noria Test · 2024-02-29 12:34:56 -0500") && rows[1].contains("Review")
+        rows[0].contains("Test User · 2024-02-29 12:34:56 -0500") && rows[1].contains("Review")
     }));
     assert!(screen_contains(&terminal, "full message marker."));
     assert!(screen_contains(&terminal, "1 file changed, 2 (+), 1 (-)"));
@@ -836,8 +836,8 @@ fn gives_successive_side_branches_distinct_colors() -> std::io::Result<()> {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
     };
     git(&["init", "--initial-branch=main"])?;
-    git(&["config", "user.name", "Noria Test"])?;
-    git(&["config", "user.email", "noria-test@example.invalid"])?;
+    git(&["config", "user.name", "Flower Test"])?;
+    git(&["config", "user.email", "flower-test@example.invalid"])?;
     git(&["config", "commit.gpgsign", "false"])?;
     git(&["commit", "--allow-empty", "-m", "Initial"])?;
     git(&["switch", "-c", "alpha"])?;

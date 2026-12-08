@@ -1,10 +1,10 @@
-# Contributing to Noria
+# Contributing to Flower
 
 Write code, comments, documentation, and commit messages in English.
 
 ## Branching workflow
 
-Noria uses [Gitflow](https://www.atlassian.com/git/tutorials/comparing-workflows/gitflow-workflow).
+Flower uses [Gitflow](https://www.atlassian.com/git/tutorials/comparing-workflows/gitflow-workflow).
 
 | Branch | Start from | Role or merge target |
 | --- | --- | --- |
@@ -63,7 +63,7 @@ page.
 
 ## Finding the code
 
-Noria is one Cargo application crate. See the
+Flower is one Cargo application crate. See the
 [architecture guide](docs/development/architecture.md) for its module map,
 application flow, and testing approach.
 

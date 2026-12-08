@@ -1,7 +1,7 @@
 //! Updates the Windows Terminal tab title for this console.
 //!
 //! ConPTY forwards console title changes to the terminal. Saving the title
-//! through the console API lets Noria restore it even when the shell stays open.
+//! through the console API lets Flower restore it even when the shell stays open.
 //! Project changes affect the displayed title for the current session only.
 
 use std::path::Path;
@@ -32,7 +32,7 @@ impl TabTitle {
 
     /// Uses the workspace root so switching editor files leaves the title alone.
     pub(super) fn update(&mut self, project: Option<&Path>) {
-        let mut title = String::from("Noria");
+        let mut title = String::from(crate::BRAND);
         if let Some(project) = project {
             title.push_str(" | ");
             title.extend(file_name(project).chars().filter(|ch| !ch.is_control()));

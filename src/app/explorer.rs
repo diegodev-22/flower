@@ -18,7 +18,7 @@ use std::{
 
 use crate::{
     editor::{
-        SAVE_PREFIX, SAVE_SUFFIX,
+        LEGACY_SAVE_PREFIX, SAVE_PREFIX, SAVE_SUFFIX,
         text::{TextBuffer, display_width_from},
     },
     i18n::Message,
@@ -717,7 +717,8 @@ fn valid_entry_name(name: &str) -> bool {
 
 pub(super) fn hidden_entry_name(name: &str) -> bool {
     name.eq_ignore_ascii_case(".git")
-        || (name.starts_with(SAVE_PREFIX) && name.ends_with(SAVE_SUFFIX))
+        || (name.ends_with(SAVE_SUFFIX)
+            && (name.starts_with(SAVE_PREFIX) || name.starts_with(LEGACY_SAVE_PREFIX)))
 }
 
 /// Returns siblings in reverse display order for a last-in, first-out traversal.

@@ -30,7 +30,7 @@ pull-request actions. Repository and pull-request actions open in the browser.
 Git uses its own credential configuration unless **Use GitHub CLI Credentials
 for Git** is selected.
 
-Noria displays a setup guide if GitHub CLI is missing. Do not put passwords,
+Flower displays a setup guide if GitHub CLI is missing. Do not put passwords,
 access tokens, or other credentials in project files or documentation.
 
 ## Panel layout

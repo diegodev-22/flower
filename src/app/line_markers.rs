@@ -48,7 +48,7 @@ impl MarkerJob {
     fn start(path: &Path, work: impl FnOnce() -> MarkerUpdate + Send + 'static) -> Option<Self> {
         let (send, result) = mpsc::channel();
         thread::Builder::new()
-            .name("noria-line-markers".into())
+            .name("flower-line-markers".into())
             .spawn(move || {
                 let _ = send.send(work());
             })

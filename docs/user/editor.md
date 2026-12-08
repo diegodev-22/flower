@@ -1,6 +1,6 @@
 # Editor
 
-Noria edits UTF-8 text files up to 8 MiB and preserves their existing line
+Flower edits UTF-8 text files up to 8 MiB and preserves their existing line
 endings when saving. Use **File > Open File** or `Ctrl+O`; save the active file
 with `Ctrl+S` or all modified files with `Ctrl+Shift+S`.
 
@@ -43,7 +43,7 @@ Use `Ctrl+Shift+F` to search across the project instead.
 ## Tabs and split views
 
 Use `F7` / `F8` to switch tabs. `Ctrl+W` closes the active tab and
-`Ctrl+Shift+F4` closes all tabs; Noria asks before discarding unsaved changes.
+`Ctrl+Shift+F4` closes all tabs; Flower asks before discarding unsaved changes.
 Click the split-view control in the editor toolbar to open a second view. The
 two views have independent active files and scroll positions.
 
@@ -57,10 +57,10 @@ tables, and code blocks.
 
 ## Syntax and external changes
 
-Noria detects syntax from file names, extensions, or recognized first lines.
+Flower detects syntax from file names, extensions, or recognized first lines.
 Large files keep their syntax label but skip highlighting. Unknown formats
 open as plain text.
 
-The Explorer and active file are checked for external changes while Noria is
+The Explorer and active file are checked for external changes while Flower is
 open. Clean buffers reload automatically. If a file changes while it has
-unsaved edits, Noria keeps the edits in memory and prevents a conflicting save.
+unsaved edits, Flower keeps the edits in memory and prevents a conflicting save.

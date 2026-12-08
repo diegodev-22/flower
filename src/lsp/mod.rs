@@ -75,7 +75,7 @@ impl Client {
         let worker_stopped = stopped.clone();
         let worker_project = project.clone();
         thread::Builder::new()
-            .name("noria-lsp".into())
+            .name("flower-lsp".into())
             .spawn(move || {
                 let result = (|| -> Result<(), Failure> {
                     let mut session = Session::start(&worker_project, &worker_stopped)?;
@@ -201,7 +201,7 @@ impl<'a> Session<'a> {
             .take()
             .ok_or_else(|| io::Error::from(io::ErrorKind::BrokenPipe))?;
         thread::Builder::new()
-            .name("noria-lsp-reader".into())
+            .name("flower-lsp-reader".into())
             .spawn(move || {
                 let mut reader = BufReader::new(stdout);
                 loop {

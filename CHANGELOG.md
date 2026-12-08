@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Noria will be documented in this file.
+All notable changes to Flower will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -12,8 +12,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Mark changed locations on the scrollbars of historical Git comparisons.
 - Document the Windows performance budget and provide a repeatable benchmark
   for release size, startup, memory, idle CPU, and typing latency.
-- Support `NORIA_PROFILE_DIR` to run with separate preferences and workspace
+- Support `FLOWER_PROFILE_DIR` to run with separate preferences and workspace
   state, such as when benchmarking with a fresh profile.
+- Check the installed editor version with `flower --version`.
 - Run active source files and run, build, or test projects from the Run menu.
   Stop or rerun commands in a dedicated integrated terminal session.
 - Compare working-tree changes side by side with `HEAD` in the editor, with
@@ -43,7 +44,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Choose a Light, Dark, or Terminal theme in General settings. Terminal mode
   inherits the terminal's default colors and keeps its background transparent.
   Preview the theme before applying it across the workbench and other open
-  Noria instances.
+  Flower instances.
 - Hover over a commit in Git / GitHub to see its author, date and time, commit
   message and short hash, and counts for changed files, insertions, and deletions.
   Long messages wrap, with mouse-wheel scrolling when they exceed the terminal height.
@@ -62,7 +63,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Expand commits in the Git history to see their changed files. Open a file
   for a synchronized split comparison with syntax highlighting, red removals,
   and green additions.
-- Show `Noria | Project Name` in the Windows Terminal tab and update it when
+- Show `Flower | Project Name` in the Windows Terminal tab and update it when
   switching projects.
 - Add folder icons and tree guides to the explorer, plus indentation guides in
   the editor for clearer code and project structure.
@@ -94,7 +95,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Keyboard shortcuts for file commands and navigation, plus mouse support
   for menus, tabs, cursor placement, and scrolling.
 - Automatic refresh of the project explorer and active file when they
-  change on disk. Noria keeps unsaved edits and blocks conflicting saves.
+  change on disk. Flower keeps unsaved edits and blocks conflicting saves.
 - A confirmation before quitting with unsaved changes.
 - Keyboard text selection in the editor and path dialogs, including Select All
   and selection by character or word. In the editor, `Ctrl+Shift+Up` and
@@ -107,10 +108,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   section for switching the interface between English and Spanish. The language
   preference is remembered across sessions.
 - Reopen the last project with its editor tabs, expanded folders, split views,
-  and open panels. While another instance is running, starting Noria without a
+  and open panels. While another instance is running, starting Flower without a
   path opens an empty workbench and leaves the remembered session alone.
 - Close individual tabs with the mouse or keyboard, or close all tabs in one
-  command. Noria asks before discarding unsaved changes.
+  command. Flower asks before discarding unsaved changes.
 - Choose and save a border color for the explorer and editor in General
   settings, with nine presets including gray, pink, green, red, blue, and purple.
 - A subtle vertical scrollbar shows the current position in long files.
@@ -146,6 +147,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Rename the editor and repository to Flower. New installations use the
+  `flower` command, and existing profiles and project run files remain usable.
 - Use a uniform reversed-row highlight for selected Explorer entries in the
   Terminal theme.
 - Color active action buttons with the selected border color in all themes.
@@ -160,18 +163,18 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Group the refresh, expand, and close buttons in the Git / GitHub toolbar.
 - Expand Rust source and test documentation to explain module responsibilities,
   invariants, and non-obvious behavior for contributors.
-- Keep the README focused on Noria's essentials and move detailed user and
+- Keep the README focused on Flower's essentials and move detailed user and
   developer guidance into organized documentation under `docs/`.
-- License Noria under MIT only and place the license text in the repository
+- License Flower under MIT only and place the license text in the repository
   root for GitHub to detect.
 - Document where to find workbench, editor, and Git code, and group input,
   rendering, and session modules by responsibility for contributors.
 - Align muted gray indentation guides with the closing braces of nested blocks.
 - Clear all editor tabs when switching projects, after confirming if any have
   unsaved changes.
-- Frame the top bar around its menu and Noria label at a fixed, compact height.
+- Frame the top bar around its menu and Flower label at a fixed, compact height.
 - Display untracked files as `U` in the Git changes list instead of `??`.
-- The top bar shows **Noria** at the right, and the bottom bar shows the path
+- The top bar shows **Flower** at the right, and the bottom bar shows the path
   of the active file or project folder.
 - The tab close button has its own background and highlights on hover.
 - General settings uses compact selectors for language, border color, and theme.
@@ -220,7 +223,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Keep the Git commit tooltip next to the mouse pointer and flip it away from
   the terminal edge when needed.
 - Wait one second before showing the tooltip for a hovered Git commit.
-- Apply saved General and Editing preferences to other open Noria instances
+- Apply saved General and Editing preferences to other open Flower instances
   without reopening their tabs.
 - Show the full Git history available locally, including commits reachable
   from remote-tracking branches and tags.
@@ -243,4 +246,4 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - The Git / GitHub panel title appears on its top border, like the Terminal
   panel title.
 
-[Unreleased]: https://github.com/diegodev-22/noria/compare/main...develop
+[Unreleased]: https://github.com/diegodev-22/flower/compare/main...develop

@@ -1,4 +1,4 @@
-# Noria Documentation
+# Flower Documentation
 
 This documentation is organized around common user tasks and contributor
 needs. Start with the short [project README](../README.md) for an overview and

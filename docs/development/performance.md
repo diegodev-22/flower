@@ -1,6 +1,6 @@
 # Performance budget
 
-Noria targets low-end Windows PCs. The initial reference target is a two-core
+Flower targets low-end Windows PCs. The initial reference target is a two-core
 PC with 4 GiB of RAM and an SSD, running Windows 11. Treat the limits below as
 requirements to validate on that hardware. Results from faster machines are
 useful as a baseline for regressions.
@@ -8,8 +8,8 @@ useful as a baseline for regressions.
 ## Limits and initial baseline
 
 Two runs on December 8, 2026: Windows 11 Pro x64 (build 26300), Intel
-Core i5-12400F, 16 GiB RAM, NVMe SSD. The release build of Noria 1.3.1
-with the Run menu and profile override produced an executable of 8,269,312
+Core i5-12400F, 16 GiB RAM, NVMe SSD. The 1.3.1 development build
+measured before the rename produced an executable of 8,269,312
 bytes. A ZIP containing only that executable, created with PowerShell's
 `Compress-Archive -CompressionLevel Optimal`, was 3,914,962 bytes (3.73 MiB).
 
@@ -37,8 +37,8 @@ dedicated Python virtual environment:
 
 ```powershell
 cargo build --locked --release
-python -m venv "$env:TEMP\noria-bench-venv"
-$benchPython = "$env:TEMP\noria-bench-venv\Scripts\python.exe"
+python -m venv "$env:TEMP\flower-bench-venv"
+$benchPython = "$env:TEMP\flower-bench-venv\Scripts\python.exe"
 & $benchPython -m pip install pywinpty==3.1.2 psutil==7.2.2
 & $benchPython scripts/benchmark.py --check
 ```
@@ -51,9 +51,9 @@ timing is close to its limit.
 The benchmark launches the normal release executable in a 120×30 Windows
 pseudoconsole (ConPTY). It uses a new profile for every launch, so preferences
 and session state are separate from your normal work. To use a separate profile
-manually, set `NORIA_PROFILE_DIR` to an absolute directory before launching
-Noria. Preferences go in its `config` subdirectory and session state goes in
-`data`. When the variable is unset or empty, Noria uses its normal profile.
+manually, set `FLOWER_PROFILE_DIR` to an absolute directory before launching
+Flower. Preferences go in its `config` subdirectory and session state goes in
+`data`. When the variable is unset or empty, Flower uses its normal profile.
 
 ## Workloads and measurement
 
@@ -75,8 +75,8 @@ Noria. Preferences go in its `config` subdirectory and session state goes in
   open Python file. Measure from sending a key until the changed text appears
   in the terminal stream.
 
-The executable size refers to `noria.exe`, excluding debug symbols, the
-Rust toolchain, and project files. CPU and memory are for the Noria process;
+The executable size refers to the editor executable, excluding debug symbols,
+the Rust toolchain, and project files. CPU and memory are for the Flower process;
 the terminal host, language servers, shells, and compilers have separate
 costs. The benchmark does not include Windows Terminal's on-screen rendering,
 Git repositories, project search, or cold starts after reboot. Validate

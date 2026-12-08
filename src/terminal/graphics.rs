@@ -161,7 +161,7 @@ impl EncodeJob {
         let size = key.size;
         let background = key.background;
         match thread::Builder::new()
-            .name("noria-sixel".into())
+            .name("flower-sixel".into())
             .spawn(move || {
                 let _ = send.send(Sixel::encode(&raster, size, background));
             }) {

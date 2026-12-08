@@ -33,7 +33,7 @@ def p95(samples):
 
 def isolated_environment(profile):
     env = dict(os.environ)
-    env["NORIA_PROFILE_DIR"] = str(profile)
+    env["FLOWER_PROFILE_DIR"] = str(profile)
     # Remove developer tools from the child PATH so they cannot start servers.
     env["PATH"] = str(Path(os.environ["SystemRoot"]) / "System32")
     return env
@@ -44,8 +44,8 @@ def verify_profile_support(exe, workspace):
     config = workspace / "preflight" / "config"
     config.mkdir(parents=True)
     for language, title in (
-        ("en-US", "Noria terminal editor"),
-        ("es-ES", "Noria, editor de terminal"),
+        ("en-US", "Flower terminal editor"),
+        ("es-ES", "Flower, editor de terminal"),
     ):
         (config / "language").write_text(language, encoding="ascii")
         help_text = subprocess.run(
@@ -56,11 +56,11 @@ def verify_profile_support(exe, workspace):
             timeout=TIMEOUT,
         ).stdout
         if not help_text.startswith(title.encode("ascii")):
-            raise RuntimeError("The executable does not support NORIA_PROFILE_DIR")
+            raise RuntimeError("The executable does not support FLOWER_PROFILE_DIR")
 
 
 class Workbench:
-    """Drive a single noria.exe and time responses from its terminal stream."""
+    """Drive a single flower.exe and time responses from its terminal stream."""
 
     def __init__(self, exe, cwd, profile, launch_path):
         self.output = Queue()
@@ -127,7 +127,7 @@ class Workbench:
         self.terminal.write("\x11")  # Ctrl+Q
         self.process.wait(TIMEOUT)
         if self.terminal.exitstatus != 0:
-            raise RuntimeError(f"Noria exited with status {self.terminal.exitstatus}")
+            raise RuntimeError(f"Flower exited with status {self.terminal.exitstatus}")
 
     def save_edits(self, fixture):
         expected_size = fixture.stat().st_size + len(KEYS.encode("utf-8"))
@@ -192,7 +192,7 @@ def measure(exe, workspace):
                 metrics[key] = max(metrics.get(key, 0), peak)
                 bench.quit()
                 if not (profile / "data").is_dir():
-                    raise RuntimeError("Noria did not use the isolated profile directory")
+                    raise RuntimeError("Flower did not use the isolated profile directory")
             finally:
                 bench.close()
         metrics[f"{name} startup p95 (ms)"] = p95(launches)
@@ -203,7 +203,7 @@ def measure(exe, workspace):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--exe", type=Path, default=Path("target/release/noria.exe"))
+    parser.add_argument("--exe", type=Path, default=Path("target/release/flower.exe"))
     parser.add_argument("--temp-dir", type=Path, help="Parent directory for temporary fixtures")
     parser.add_argument("--check", action="store_true", help="Exit nonzero if a budget is exceeded")
     args = parser.parse_args()
@@ -211,7 +211,7 @@ def main():
     print(f"{platform.platform()} ({platform.machine()})")
     size = exe.stat().st_size
     print(f"Executable: {size:,} bytes ({size / MIB:.2f} MiB)", flush=True)
-    with TemporaryDirectory(prefix="noria-bench-", dir=args.temp_dir) as workspace:
+    with TemporaryDirectory(prefix="flower-bench-", dir=args.temp_dir) as workspace:
         workspace = Path(workspace).resolve()
         verify_profile_support(exe, workspace)
         metrics = measure(exe, workspace)

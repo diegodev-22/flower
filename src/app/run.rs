@@ -264,7 +264,7 @@ fn compile_file(cwd: &Path, file: &Path, extension: &str) -> Result<Launch, Mess
             args.extend([
                 "--edition=2024".into(),
                 "--crate-name".into(),
-                "noria_program".into(),
+                "flower_program".into(),
             ]);
         }
         args.extend([file.into(), "-o".into(), output.as_os_str().to_owned()]);
@@ -279,7 +279,7 @@ fn compile_file(cwd: &Path, file: &Path, extension: &str) -> Result<Launch, Mess
         [
             OsStr::new("-c"),
             OsStr::new(r#"compiler=$1 output=$2; shift 2; "$compiler" "$@" && exec "$output""#),
-            OsStr::new("noria-run"),
+            OsStr::new("flower-run"),
             compiler.as_os_str(),
             output.as_os_str(),
         ]
@@ -359,9 +359,9 @@ fn windows_launcher(
     // Keep paths and compiler arguments out of the PowerShell source. The
     // optional output is the executable in a private temporary directory.
     let script = "$ErrorActionPreference = 'Stop'; \
-        $arguments = @(ConvertFrom-Json -InputObject $env:NORIA_RUN_ARGS); \
-        $program = $env:NORIA_RUN_PROGRAM; $output = $env:NORIA_RUN_OUTPUT; \
-        Remove-Item Env:NORIA_RUN_ARGS,Env:NORIA_RUN_PROGRAM,Env:NORIA_RUN_OUTPUT -ErrorAction SilentlyContinue; \
+        $arguments = @(ConvertFrom-Json -InputObject $env:FLOWER_RUN_ARGS); \
+        $program = $env:FLOWER_RUN_PROGRAM; $output = $env:FLOWER_RUN_OUTPUT; \
+        Remove-Item Env:FLOWER_RUN_ARGS,Env:FLOWER_RUN_PROGRAM,Env:FLOWER_RUN_OUTPUT -ErrorAction SilentlyContinue; \
         & $program @arguments; \
         if ($LASTEXITCODE -ne 0 -or -not $output) { exit $LASTEXITCODE }; \
         & $output; exit $LASTEXITCODE";
@@ -382,12 +382,12 @@ fn windows_launcher(
             script,
         ],
     );
-    command.env("NORIA_RUN_PROGRAM", program);
+    command.env("FLOWER_RUN_PROGRAM", program);
     command.env(
-        "NORIA_RUN_ARGS",
+        "FLOWER_RUN_ARGS",
         serde_json::to_string(&args).map_err(run_error)?,
     );
-    command.env("NORIA_RUN_OUTPUT", output.unwrap_or_else(|| Path::new("")));
+    command.env("FLOWER_RUN_OUTPUT", output.unwrap_or_else(|| Path::new("")));
     Ok(command)
 }
 

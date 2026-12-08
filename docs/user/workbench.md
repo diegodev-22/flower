@@ -1,14 +1,14 @@
 # Workbench
 
-Noria's workbench combines the project Explorer, editor, integrated terminal,
+Flower's workbench combines the project Explorer, editor, integrated terminal,
 and Git / GitHub panel.
 
 ## Projects and sessions
 
 Pass a file or folder as the single command-line argument to open it at startup.
-Without a path, Noria restores the last saved project and its tabs, expanded
+Without a path, Flower restores the last saved project and its tabs, expanded
 folders, split views, and open panels. Restored terminal panels start fresh
-shells. If another Noria instance is running, a new instance starts empty and
+shells. If another Flower instance is running, a new instance starts empty and
 does not replace the remembered session.
 
 Open files and folders from **File**, or use `Ctrl+O` and `Ctrl+Shift+O`.
@@ -72,10 +72,10 @@ before running:
 | Java | JDK 11 or newer for single-source launch | Gradle's `run`, `build`, and `test` tasks, or Maven's `compile` and `test` goals. Set a project command to launch a Maven app. |
 | C# | .NET 10 SDK or newer for file-based apps | `dotnet run` for a `.csproj`; `dotnet build` and `dotnet test` for a project or solution |
 
-For project commands, Noria searches upward from the active file within the
+For project commands, Flower searches upward from the active file within the
 open workspace. Open a source file in the intended project if the workspace
 contains several projects. If the default command is unavailable or the target
-is ambiguous, specify the desired action in `.noria/run.json`. For example:
+is ambiguous, specify the desired action in `.flower/run.json`. For example:
 
 ```json
 {
@@ -85,7 +85,7 @@ is ambiguous, specify the desired action in `.noria/run.json`. For example:
 ```
 
 Each of `run`, `build`, and `test` is optional. Commands run from the directory
-containing `.noria`. Use a program on `PATH`, an absolute executable path, or
+containing `.flower`. Use a program on `PATH`, an absolute executable path, or
 a relative path beginning with `./`. List each argument separately. On Windows,
 select an executable as `program`; to use a script, select its interpreter
 and pass the script as an argument. Project commands run with your current user
@@ -108,12 +108,12 @@ permissions, including any scripts the build tool invokes.
   `Left` / `Right` or `Space` to change it; select **Apply** to save.
 - **Keyboard Shortcuts** lets you change bindings. Click a row or select it
   with the arrow keys and press `Enter`, then press the new combination.
-  Noria saves it immediately or identifies the action and section already
+  Flower saves it immediately or identifies the action and section already
   using it. A key may be shared by actions that apply in different contexts.
   Press `Esc` to cancel a capture, or use **Restore default** (`Delete`) to
   reset the selected binding. These controls stay fixed within this screen.
 
-General, Editing, and Keyboard Shortcuts settings are shared across Noria
+General, Editing, and Keyboard Shortcuts settings are shared across Flower
 instances. Applying a change updates open terminal tabs and windows, and new
 instances use the saved settings. Unconfirmed choices stay in their dialog.
 
