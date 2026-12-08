@@ -15,6 +15,7 @@ mod images;
 mod input;
 mod line_markers;
 mod menu;
+mod panel_visibility;
 mod scroll;
 mod search;
 mod source_control;
@@ -183,10 +184,10 @@ pub(crate) struct App {
     pub(crate) focus: Focus,
     pub(crate) overlay: Overlay,
     status: Option<StatusNotice>,
+    panel_visibility: panel_visibility::PanelVisibility,
     pub(crate) pointer: Option<Position>,
     pointer_hover: bool,
     pub(crate) explorer_width: Option<u16>,
-    pub(crate) explorer_collapsed: bool,
     pub(crate) consoles: Consoles,
     pub(crate) git: SourceControl,
     syntax_worker: SyntaxWorker,
@@ -220,10 +221,10 @@ impl App {
             focus: Focus::Editor,
             overlay: Overlay::None,
             status: None,
+            panel_visibility: panel_visibility::PanelVisibility::new(false, false, Instant::now()),
             pointer: None,
             pointer_hover: false,
             explorer_width: None,
-            explorer_collapsed: false,
             consoles: Consoles::default(),
             git: source_control::SourceControl::default(),
             syntax_worker: SyntaxWorker::default(),
@@ -242,6 +243,11 @@ impl App {
         app.explorer_width = settings.explorer_width;
         let store = settings.workspace_store();
         app.settings = settings;
+        app.panel_visibility = panel_visibility::PanelVisibility::new(
+            app.settings.preferences.hide_explorer,
+            app.settings.preferences.auto_hide_menu,
+            Instant::now(),
+        );
         let registration_error = match store {
             Ok(store) => {
                 app.workspace_store = store;
@@ -264,6 +270,18 @@ impl App {
 
     pub(crate) fn language(&self) -> Language {
         self.settings.preferences.language
+    }
+
+    fn explorer_available(&self) -> bool {
+        !self.settings.preferences.hide_explorer || self.search.open
+    }
+
+    fn workspace_focus(&self) -> Focus {
+        if self.explorer_available() {
+            Focus::Explorer
+        } else {
+            Focus::Editor
+        }
     }
 
     fn set_status(&mut self, message: Option<Message>) {

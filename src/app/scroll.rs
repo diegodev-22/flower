@@ -187,7 +187,7 @@ impl App {
                 if matches!(self.overlay, Overlay::None) && screen.pane_divider.contains(point) {
                     self.scroll_drag = Some(ScrollDrag::Divider {
                         start_x: point.x,
-                        width: screen.explorer.width,
+                        width: screen.sidebar_width(),
                         resized: false,
                     });
                     return true;
@@ -226,7 +226,7 @@ impl App {
                         ExplorerSide::Left => delta,
                         ExplorerSide::Right => -delta,
                     };
-                    let available = screen.editor.width + screen.explorer.width;
+                    let available = screen.editor.width + screen.sidebar_width();
                     self.explorer_width = Some(clamp_explorer_width(
                         i32::from(width) + width_delta,
                         available,
@@ -349,11 +349,14 @@ impl App {
             Overlay::None if screen.terminal_panel.contains(point) => screen
                 .console_at(point)
                 .map(|grid| Pane::Console(grid.index)),
-            Overlay::None if screen.explorer.contains(point) => Some(if self.search.open {
-                Pane::Search
-            } else {
-                Pane::Explorer
-            }),
+            Overlay::None if screen.search_pane.contains(point) => Some(Pane::Search),
+            Overlay::None if self.explorer_available() && screen.explorer.contains(point) => {
+                Some(if self.search.open {
+                    Pane::Search
+                } else {
+                    Pane::Explorer
+                })
+            }
             Overlay::None if screen.editor.contains(point) => screen
                 .editor_view_at(point)
                 .map(|view| Pane::Editor(view.side)),

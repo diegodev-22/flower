@@ -32,8 +32,9 @@ Right-click a file or folder to rename it or move it to the trash. Right-click
 a folder and choose **New File** to create a file directly inside it. Renaming
 keeps open tabs and unsaved edits attached to their new paths.
 
-Click the toolbar chevron to collapse both panels into a narrow rail. Hover
-over the rail and click its chevron to restore them.
+Use **Settings > General > Hide Explorer** to slide the tree out of view.
+The editor uses the recovered space, and Git / GitHub stays available as a
+separate panel. Project search can open on its own while the tree is hidden.
 
 Drag a divider to resize adjacent panels. Scroll long views with the arrow or
 page keys, the mouse wheel, or the scrollbar. The Explorer shows Git status
@@ -56,6 +57,10 @@ the running shells active. `Ctrl+Shift+V` pastes into the focused shell, while
   remains transparent when the terminal is transparent. Use `Up` / `Down` to
   choose a setting and `Left` / `Right` to change it. The theme previews
   immediately; press `Enter` or select **Apply** to save it. Dark is the default.
+  **Auto-hide menu bar** slides the top bar away after five seconds without
+  mouse activity in its area, even if the pointer stays there. Move the pointer
+  along the top of the window to reveal it. Moving over an open menu or
+  using its keyboard controls restarts the countdown.
 - **Editing** controls visual wrapping, line numbers, indentation guides, and
   automatic delimiter pairing. Use `Up` / `Down` to select an option and
   `Left` / `Right` or `Space` to change it; select **Apply** to save.

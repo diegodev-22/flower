@@ -12,6 +12,7 @@ use super::{App, Command, ConsoleAction, Editing, General, GitAction, Overlay};
 impl App {
     /// Opens the requested menu, or closes it if it is already open.
     pub(super) fn toggle_menu(&mut self, target: Menu) {
+        self.touch_menu(std::time::Instant::now());
         self.overlay = if matches!(self.overlay, Overlay::Menu { menu, .. } if menu == target) {
             Overlay::None
         } else {

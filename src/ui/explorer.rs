@@ -1,8 +1,8 @@
 //! Renders the project tree and its Git decorations without mutating documents.
 //!
 //! The renderer clips the prepared tree snapshot to the current viewport.
-//! The explorer toolbar is visible on hover. The collapsed strip only offers
-//! the control to reopen the sidebar.
+//! The explorer toolbar is visible on hover. Project search can also occupy
+//! its own pane while the tree is hidden.
 
 use ratatui::{
     layout::Rect,
@@ -17,7 +17,6 @@ use crate::{
         file_name, reveal,
     },
     editor::text::{clip_line, display_width_from, visible_graphemes},
-    settings::ExplorerSide,
 };
 
 use super::{Axis, Screen, UiFrame, label, palette::Palette, pane, pane_scrollbar, row, style};
@@ -26,12 +25,16 @@ use super::{Axis, Screen, UiFrame, label, palette::Palette, pane, pane_scrollbar
 pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Screen) {
     let palette = frame.palette;
     let base = palette.canvas();
-    if !screen.explorer_rail.is_empty() {
-        let border = palette.workbench_border(app.settings.preferences.border_color, false);
-        let block = pane("", border, base);
-        let header = row(block.inner(screen.explorer_rail), 0);
-        frame.render_widget(block, screen.explorer_rail);
-        draw_toolbar(frame, app, screen.explorer_rail, header, screen);
+    if !screen.search_pane.is_empty() {
+        let language = app.language();
+        let title = format!(" {} ", language.text("search-pane-title"));
+        let focused = app.focus == Focus::Explorer;
+        let border = palette.workbench_border(app.settings.preferences.border_color, focused);
+        let block = pane(&title, border, base);
+        let body = block.inner(screen.search_pane);
+        frame.render_widget(block, screen.search_pane);
+        let show_scrollbars = app.show_scrollbars(Focus::Explorer, screen.search_pane);
+        super::search::draw(frame, app, screen, body, show_scrollbars);
         return;
     }
     if screen.explorer.is_empty() {
@@ -224,20 +227,10 @@ fn draw_toolbar(
     let Some(point) = app.pointer.filter(|&point| pane.contains(point)) else {
         return header;
     };
-    let has_creation = !app.explorer_collapsed && app.explorer.is_some();
-    let width = if has_creation && header.width < 12 {
-        1
-    } else {
-        header.width.min(3)
-    };
-    let (symbol, compact) = match (
-        app.settings.preferences.explorer_side,
-        app.explorer_collapsed,
-    ) {
-        (ExplorerSide::Left, false) | (ExplorerSide::Right, true) => (" ‹ ", "‹"),
-        (ExplorerSide::Left, true) | (ExplorerSide::Right, false) => (" › ", "›"),
-    };
-    let can_create = has_creation && header.width >= width * 4;
+    if app.settings.preferences.hide_explorer || app.explorer.is_none() || header.width < 3 {
+        return header;
+    }
+    let width = if header.width < 12 { 1 } else { 3 };
     let mut button = |symbol, compact, active| {
         header.width -= width;
         let area = Rect::new(header.right(), header.y, width, 1);
@@ -258,12 +251,9 @@ fn draw_toolbar(
         );
         area
     };
-    screen.explorer_toggle = button(symbol, compact, false);
-    if can_create {
-        screen.explorer_new_folder = button(" 🗀+", "🗀", false);
-        screen.explorer_new_file = button(" ▤+", "▤", false);
-        screen.explorer_search = button(" ⌕ ", "⌕", app.search.open);
-    }
+    screen.explorer_new_folder = button(" 🗀+", "🗀", false);
+    screen.explorer_new_file = button(" ▤+", "▤", false);
+    screen.explorer_search = button(" ⌕ ", "⌕", app.search.open);
     header
 }
 

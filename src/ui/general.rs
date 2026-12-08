@@ -22,7 +22,7 @@ pub(super) fn draw(
 ) {
     let palette = frame.palette;
     let border = palette.border(general.preferences.border_color);
-    let inner = settings_dialog(frame, (72, 11), language, "settings-general", border);
+    let inner = settings_dialog(frame, (72, 13), language, "settings-general", border);
     if inner.is_empty() {
         return;
     }
@@ -57,6 +57,16 @@ pub(super) fn draw(
             GeneralField::Theme => (
                 "settings-theme",
                 general.preferences.theme.details().1,
+                None,
+            ),
+            GeneralField::HideExplorer => (
+                "settings-hide-explorer",
+                toggle_label(general.preferences.hide_explorer),
+                None,
+            ),
+            GeneralField::AutoHideMenu => (
+                "settings-auto-hide-menu",
+                toggle_label(general.preferences.auto_hide_menu),
                 None,
             ),
         };
@@ -112,4 +122,12 @@ pub(super) fn draw(
         &format!("{} [Esc]", language.text("button-cancel")),
         screen,
     );
+}
+
+fn toggle_label(enabled: bool) -> &'static str {
+    if enabled {
+        "settings-enabled"
+    } else {
+        "settings-disabled"
+    }
 }

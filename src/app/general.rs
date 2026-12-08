@@ -4,12 +4,14 @@
 //! Keyboard and mouse actions operate on the same draft so cancelling a
 //! dialog discards changes regardless of how they were made.
 
+use std::time::Instant;
+
 use crate::{
     i18n::{Language, Message},
     settings::{BorderColor, EditingOption, ExplorerSide, Preferences, Theme},
 };
 
-use super::{App, Overlay, Tab};
+use super::{App, Focus, Overlay, SearchAction, Tab};
 
 impl App {
     /// Adopts settings saved by another instance and rebases any open dialog.
@@ -51,8 +53,28 @@ impl App {
     /// affected views reveal their carets using the new layout.
     fn update_preference_layout(&mut self, previous: Preferences) {
         let current = self.settings.preferences;
-        if previous.explorer_side != current.explorer_side {
+        if previous.explorer_side != current.explorer_side
+            || previous.hide_explorer != current.hide_explorer
+        {
             self.scroll_drag = None;
+            if current.hide_explorer && !previous.hide_explorer {
+                if self.search.open {
+                    let focus = self.focus;
+                    self.search_action(SearchAction::Close);
+                    self.focus = focus;
+                }
+                if self.focus == Focus::Explorer {
+                    self.focus = Focus::Editor;
+                }
+            }
+            self.reveal_editor_cursors();
+        }
+        if previous.hide_explorer != current.hide_explorer {
+            self.change_explorer_visibility(Instant::now());
+        }
+        if previous.auto_hide_menu != current.auto_hide_menu {
+            self.touch_menu(Instant::now());
+            self.reveal_editor_cursors();
         }
         if [EditingOption::WrapLines, EditingOption::LineNumbers]
             .into_iter()
@@ -100,14 +122,18 @@ pub(crate) enum GeneralField {
     BorderColor,
     ExplorerSide,
     Theme,
+    HideExplorer,
+    AutoHideMenu,
 }
 
 impl GeneralField {
-    pub(crate) const ALL: [Self; 4] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Language,
         Self::BorderColor,
         Self::ExplorerSide,
         Self::Theme,
+        Self::HideExplorer,
+        Self::AutoHideMenu,
     ];
 }
 
@@ -147,6 +173,8 @@ impl General {
             GeneralField::Theme => {
                 self.preferences.theme = cycle(&Theme::ALL, self.preferences.theme, forward);
             }
+            GeneralField::HideExplorer => self.preferences.hide_explorer ^= true,
+            GeneralField::AutoHideMenu => self.preferences.auto_hide_menu ^= true,
         }
     }
 }

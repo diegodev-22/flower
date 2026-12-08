@@ -496,7 +496,7 @@ impl App {
         explorer.left = 0;
         let expand = folder != explorer.root && explorer.expanded.insert(folder.clone());
         let result = if expand { explorer.refresh() } else { Ok(()) };
-        self.focus = Focus::Explorer;
+        self.focus = self.workspace_focus();
         self.overlay = entry_name_prompt(EntryNameAction::Create { kind, folder }, String::new());
         if let Err(error) = result {
             self.entry_name_error("explorer-create-error", error);
@@ -627,24 +627,12 @@ impl App {
                 self.close_tab(index);
             }
         }
-        self.focus = Focus::Explorer;
+        self.focus = self.workspace_focus();
         if let Err(error) = result {
             self.set_status(Some(Message::error("status-folder-error", error)));
         }
         self.refresh_source_control(true);
         self.checkpoint_workspace();
-    }
-
-    /// Folds the explorer and Git together without changing either panel's state.
-    pub(super) fn set_explorer_collapsed(&mut self, collapsed: bool) {
-        if self.explorer_collapsed != collapsed {
-            self.explorer_collapsed = collapsed;
-            if collapsed && matches!(self.focus, Focus::Explorer | Focus::Git) {
-                self.focus = Focus::Editor;
-            }
-            self.scroll_drag = None;
-            self.reveal_editor_cursors();
-        }
     }
 
     /// Toggles the selected folder or opens the selected file in the editor.

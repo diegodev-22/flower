@@ -27,10 +27,10 @@ use super::ScrollTarget;
 #[derive(Default)]
 pub(crate) struct Screen {
     pub(crate) topbar: Rect,
+    pub(crate) menu_reveal_area: Rect,
     pub(crate) menu_buttons: Vec<(Menu, Rect)>,
     pub(crate) explorer: Rect,
-    pub(crate) explorer_rail: Rect,
-    pub(crate) explorer_toggle: Rect,
+    pub(crate) search_pane: Rect,
     pub(crate) explorer_search: Rect,
     pub(crate) explorer_new_file: Rect,
     pub(crate) explorer_new_folder: Rect,
@@ -150,6 +150,16 @@ pub(crate) struct EditingTarget {
 }
 
 impl Screen {
+    /// Width of the sidebar currently sharing horizontal space with the editor.
+    pub(crate) fn sidebar_width(&self) -> u16 {
+        [self.explorer, self.git_panel, self.search_pane]
+            .into_iter()
+            .filter(|area| !area.is_empty())
+            .map(|area| area.width)
+            .max()
+            .unwrap_or_default()
+    }
+
     pub(crate) fn editor_view(&self, side: EditorSide) -> Option<&EditorViewTarget> {
         self.editor_views.iter().find(|view| view.side == side)
     }

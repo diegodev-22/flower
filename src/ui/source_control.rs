@@ -51,7 +51,9 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
     if inner.is_empty() {
         return;
     }
-    draw_controls(frame, row(inner, 0), git.expanded, screen);
+    let expand_control =
+        (!app.settings.preferences.hide_explorer && !app.search.open).then_some(git.expanded);
+    draw_controls(frame, row(inner, 0), expand_control, screen);
     let line = row(inner, 1);
     if line.is_empty() {
         return;
@@ -298,16 +300,25 @@ fn commit_tooltip_columns(
     (width >= 4).then_some((x, width))
 }
 
-fn draw_controls(frame: &mut UiFrame<'_, '_>, area: Rect, expanded: bool, screen: &mut Screen) {
+fn draw_controls(
+    frame: &mut UiFrame<'_, '_>,
+    area: Rect,
+    expanded: Option<bool>,
+    screen: &mut Screen,
+) {
     let palette = frame.palette;
     let controls = [
-        (GitAction::Toggle, "×"),
-        (GitAction::Expand, if expanded { "↘" } else { "↗" }),
-        (GitAction::Refresh, "↻"),
+        (GitAction::Toggle, Some("×")),
+        (
+            GitAction::Expand,
+            expanded.map(|expanded| if expanded { "↘" } else { "↗" }),
+        ),
+        (GitAction::Refresh, Some("↻")),
     ];
     let button_width = if area.width >= 9 { 3 } else { 1 };
     let mut x = area.right();
     for (action, symbol) in controls {
+        let Some(symbol) = symbol else { continue };
         if x - area.x < button_width {
             break;
         }

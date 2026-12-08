@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Auto-hide the top menu bar after five seconds of pointer inactivity. Move
+  the pointer over the top of the workbench to reveal it with a short transition.
 - Toggle overwrite mode in editable files with `Insert`, with an `INS`/`OVR`
   indicator in the status bar.
 - Forward mouse input, including wheel scrolling, to terminal applications
@@ -34,10 +36,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Right-click Explorer entries to rename them, move them to the trash, or
   create a file inside a folder.
 - Create files and folders from the Explorer toolbar, which appears on hover.
-- Collapse the Explorer and Git / GitHub into a slim sidebar and expand them
-  again without losing the current panel layout.
 - Choose the left or right edge for the Explorer and Git / GitHub in the
-  compact General settings form. The collapsed sidebar stays on the chosen edge.
+  compact General settings form.
 - Offer visual wrapping, line numbers, indentation guides, and bracket pairing
   in Editing settings, using General-style state selectors without row backgrounds.
 - Mark added lines in green and modified lines in yellow with solid bars
@@ -130,6 +130,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Move Explorer visibility to General settings. The Explorer slides fully out
+  of view; Git / GitHub and project search remain available independently.
 - Draw continuous Explorer tree branches with elbows for the last sibling.
   The guides also follow provisional files and folders during creation.
 - Synchronize vertical scrolling between Markdown source and its split preview.

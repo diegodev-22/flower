@@ -225,7 +225,7 @@ impl ProjectSearch {
 
 impl App {
     pub(super) fn search_focused(&self) -> bool {
-        self.search.open && !self.explorer_collapsed && self.focus == Focus::Explorer
+        self.search.open && self.focus == Focus::Explorer
     }
 
     pub(super) fn open_search(&mut self, mode: SearchMode) {
@@ -236,7 +236,6 @@ impl App {
         self.dismiss_completion();
         self.scroll_drag = None;
         self.selecting_text = false;
-        self.set_explorer_collapsed(false);
         self.focus = Focus::Explorer;
         self.search.open = true;
         self.search.options.mode = mode;
@@ -251,7 +250,12 @@ impl App {
             SearchAction::MatchCase => self.search.options.case_sensitive ^= true,
             SearchAction::WholeWord => self.search.options.whole_word ^= true,
             SearchAction::Regex => self.search.options.regex ^= true,
-            SearchAction::Close => self.search.open = false,
+            SearchAction::Close => {
+                self.search.open = false;
+                if self.settings.preferences.hide_explorer {
+                    self.focus = Focus::Editor;
+                }
+            }
         }
         self.search.request(Instant::now());
     }

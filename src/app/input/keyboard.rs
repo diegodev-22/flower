@@ -93,12 +93,8 @@ impl App {
                         Focus::Editor
                     }
                     Focus::Editor if self.consoles.visible => Focus::Terminal,
-                    Focus::Editor | Focus::Terminal
-                        if self.git.visible && !self.explorer_collapsed =>
-                    {
-                        Focus::Git
-                    }
-                    _ if !self.explorer_collapsed => Focus::Explorer,
+                    Focus::Editor | Focus::Terminal if self.git.visible => Focus::Git,
+                    _ if self.explorer_available() => Focus::Explorer,
                     _ => {
                         if self.git.comparison.is_none() && screen.editor_views.len() == 2 {
                             self.focus_editor_side(EditorSide::Primary);
@@ -121,6 +117,9 @@ impl App {
     }
 
     fn overlay_key(&mut self, key: KeyEvent, screen: &Screen) {
+        if matches!(self.overlay, Overlay::Menu { .. }) {
+            self.touch_menu(std::time::Instant::now());
+        }
         if key.code == KeyCode::Esc {
             self.cancel_overlay();
             return;

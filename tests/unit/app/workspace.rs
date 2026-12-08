@@ -28,7 +28,7 @@ fn creates_entries_from_the_hovered_explorer_toolbar_without_overwriting() -> io
     let mut terminal = Terminal::new(TestBackend::new(110, 25)).expect("test backend initializes");
 
     let screen = render(&mut terminal, &mut app);
-    assert!(screen.explorer_toggle.is_empty());
+    assert!(screen.explorer_search.is_empty());
     assert!(screen.explorer_new_file.is_empty());
     assert!(screen.explorer_new_folder.is_empty());
     mouse(
@@ -43,7 +43,10 @@ fn creates_entries_from_the_hovered_explorer_toolbar_without_overwriting() -> io
         screen.explorer_new_file.right(),
         screen.explorer_new_folder.x
     );
-    assert_eq!(screen.explorer_new_folder.right(), screen.explorer_toggle.x);
+    assert_eq!(
+        screen.explorer_new_folder.right() + 1,
+        screen.explorer.right()
+    );
 
     click(&mut app, &screen, screen.explorer_new_folder);
     let dialog = render(&mut terminal, &mut app);
@@ -108,7 +111,7 @@ fn creates_entries_from_the_hovered_explorer_toolbar_without_overwriting() -> io
         screen.editor.as_position(),
     );
     let hidden = render(&mut terminal, &mut app);
-    assert!(hidden.explorer_toggle.is_empty());
+    assert!(hidden.explorer_search.is_empty());
     assert!(hidden.explorer_new_file.is_empty());
     assert!(hidden.explorer_new_folder.is_empty());
     Ok(())

@@ -30,12 +30,29 @@ impl App {
                 self.key(key, screen);
             }
             Event::Mouse(mouse) if mouse.kind == MouseEventKind::Moved => {
+                let point = Position::new(mouse.column, mouse.row);
+                let over_menu = screen.menu_reveal_area.contains(point)
+                    || screen
+                        .menu_rows
+                        .iter()
+                        .any(|(_, area)| area.contains(point));
+                if over_menu && self.scroll_drag.is_none() && !self.selecting_text {
+                    self.touch_menu(Instant::now());
+                }
                 if self.forward_console_mouse(mouse, screen) {
                     return true;
                 }
-                return self.mouse_moved(Position::new(mouse.column, mouse.row), screen);
+                return self.mouse_moved(point, screen);
             }
-            Event::Mouse(mouse) => self.mouse(mouse, screen),
+            Event::Mouse(mouse) => {
+                if screen
+                    .topbar
+                    .contains(Position::new(mouse.column, mouse.row))
+                {
+                    self.touch_menu(Instant::now());
+                }
+                self.mouse(mouse, screen);
+            }
             Event::Paste(text) => {
                 self.dismiss_completion();
                 self.paste(&text);

@@ -537,7 +537,7 @@ impl App {
         self.editor_side = EditorSide::Primary;
         self.editor_split_width = None;
         self.status = None;
-        self.focus = if self.explorer.is_some() && !self.explorer_collapsed {
+        self.focus = if self.explorer.is_some() && self.explorer_available() {
             Focus::Explorer
         } else {
             Focus::Editor

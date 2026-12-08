@@ -40,7 +40,6 @@ impl App {
                 screen.editor_split_button.contains(point),
                 screen.markdown_preview_button.contains(point),
                 screen.markdown_side_button.contains(point),
-                screen.explorer_toggle.contains(point),
                 screen.explorer_search.contains(point),
                 screen.explorer_new_file.contains(point),
                 screen.explorer_new_folder.contains(point),
@@ -68,7 +67,7 @@ impl App {
         let panes = |point| {
             (
                 screen.explorer.contains(point),
-                screen.explorer_rail.contains(point),
+                screen.search_pane.contains(point),
                 screen.editor.contains(point),
                 screen.pane_divider.contains(point).then_some(point),
                 screen
@@ -247,7 +246,8 @@ impl App {
         } else if !matches!(self.overlay, Overlay::None) {
             return;
         }
-        if screen.explorer_rows.contains(point)
+        if !self.settings.preferences.hide_explorer
+            && screen.explorer_rows.contains(point)
             && self.explorer_menu(usize::from(point.y - screen.explorer_rows.y), point)
         {
             return;
@@ -530,9 +530,7 @@ impl App {
             Overlay::None => {}
         }
 
-        if screen.explorer_toggle.contains(point) {
-            self.set_explorer_collapsed(!self.explorer_collapsed);
-        } else if screen.explorer_search.contains(point) {
+        if screen.explorer_search.contains(point) {
             if self.search.open {
                 self.search_action(SearchAction::Close);
             } else {
@@ -583,7 +581,9 @@ impl App {
             } else {
                 self.activate(tab.index);
             }
-        } else if screen.explorer.contains(point) {
+        } else if (self.explorer_available() && screen.explorer.contains(point))
+            || screen.search_pane.contains(point)
+        {
             self.focus = Focus::Explorer;
             if screen.search_input.contains(point) {
                 let column = self.search.left + usize::from(point.x - screen.search_input.x);

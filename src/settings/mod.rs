@@ -34,6 +34,8 @@ pub(crate) struct Preferences {
     pub(crate) border_color: BorderColor,
     pub(crate) explorer_side: ExplorerSide,
     pub(crate) theme: Theme,
+    pub(crate) hide_explorer: bool,
+    pub(crate) auto_hide_menu: bool,
     pub(crate) editing: EditingPreferences,
 }
 
@@ -77,6 +79,8 @@ impl Preferences {
                 .into_iter()
                 .find(|theme| theme.details().0 == text)
         });
+        let hide_explorer = read_toggle(folder, "hide-explorer", previous.hide_explorer);
+        let auto_hide_menu = read_toggle(folder, "auto-hide-menu", previous.auto_hide_menu);
         let mut editing = EditingPreferences::default();
         for option in EditingOption::ALL {
             let enabled = read_choice(
@@ -93,6 +97,8 @@ impl Preferences {
             border_color,
             explorer_side,
             theme,
+            hide_explorer,
+            auto_hide_menu,
             editing,
         }
     }
@@ -111,6 +117,12 @@ impl Preferences {
         }
         if self.theme != baseline.theme {
             updated.theme = self.theme;
+        }
+        if self.hide_explorer != baseline.hide_explorer {
+            updated.hide_explorer = self.hide_explorer;
+        }
+        if self.auto_hide_menu != baseline.auto_hide_menu {
+            updated.auto_hide_menu = self.auto_hide_menu;
         }
         for option in EditingOption::ALL {
             let enabled = self.editing.enabled(option);
@@ -212,7 +224,40 @@ impl Settings {
         } else {
             Ok(())
         };
-        let mut result = language.and(border).and(explorer_side).and(theme);
+        let explorer_visibility =
+            if preferences.hide_explorer != self.saved_preferences.hide_explorer {
+                self.write_preference(
+                    "hide-explorer",
+                    if preferences.hide_explorer {
+                        "true"
+                    } else {
+                        "false"
+                    },
+                )
+                .map(|()| self.saved_preferences.hide_explorer = preferences.hide_explorer)
+            } else {
+                Ok(())
+            };
+        let menu_visibility = if preferences.auto_hide_menu != self.saved_preferences.auto_hide_menu
+        {
+            self.write_preference(
+                "auto-hide-menu",
+                if preferences.auto_hide_menu {
+                    "true"
+                } else {
+                    "false"
+                },
+            )
+            .map(|()| self.saved_preferences.auto_hide_menu = preferences.auto_hide_menu)
+        } else {
+            Ok(())
+        };
+        let mut result = language
+            .and(border)
+            .and(explorer_side)
+            .and(theme)
+            .and(explorer_visibility)
+            .and(menu_visibility);
         for option in EditingOption::ALL {
             let enabled = preferences.editing.enabled(option);
             if self.saved_preferences.editing.enabled(option) != enabled {
@@ -264,6 +309,10 @@ fn config_modified(folder: &Path) -> Option<SystemTime> {
     fs::metadata(folder)
         .and_then(|metadata| metadata.modified())
         .ok()
+}
+
+fn read_toggle(folder: &Path, name: &str, previous: bool) -> bool {
+    read_choice(folder, name, previous, false, |text| text.parse().ok())
 }
 
 fn read_choice<T>(
