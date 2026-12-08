@@ -70,6 +70,7 @@ pub(super) struct Palette {
     pub(super) scroll_thumb: Color,
     pub(super) scroll_track: Color,
     pub(super) selection: Color,
+    pub(super) selection_text: Color,
     pub(super) tree_guide: Color,
     pub(super) indent_guide: Color,
     pub(super) active_indent_guide: Color,
@@ -97,19 +98,19 @@ impl Palette {
         Style::new().fg(self.text).bg(self.background)
     }
 
-    /// Styles selected text using terminal reverse video when colors are inherited.
+    /// Styles selected text with a high-contrast surface or terminal reverse video.
     ///
-    /// The Terminal theme reverses the host defaults instead of painting a
-    /// fixed selection color, preserving the host's background outside the
-    /// selected cells.
-    pub(super) fn selected_text(&self, foreground: Color) -> Style {
+    /// Fixed themes use a dedicated foreground/background pair so syntax
+    /// colors cannot make a selection hard to read. Terminal mode reverses
+    /// the host defaults without painting a fixed background.
+    pub(super) fn selected_text(&self) -> Style {
         if self.theme == Theme::Terminal {
             Style::new()
                 .fg(Color::Reset)
                 .bg(Color::Reset)
                 .add_modifier(Modifier::REVERSED)
         } else {
-            Style::new().fg(foreground).bg(self.selection)
+            Style::new().fg(self.selection_text).bg(self.selection)
         }
     }
 
@@ -120,7 +121,7 @@ impl Palette {
         } else if self.theme == Theme::Terminal {
             surface.add_modifier(Modifier::REVERSED)
         } else {
-            surface.bg(self.bar)
+            surface.bg(self.selection)
         }
     }
 
@@ -270,7 +271,8 @@ const DARK: Palette = Palette {
     modified: rgb(0xf6d671),
     scroll_thumb: rgb(0x828282),
     scroll_track: rgb(0x4a4a4a),
-    selection: rgb(0x404040),
+    selection: rgb(0x2b6fa3),
+    selection_text: Color::White,
     tree_guide: rgb(0x4f555f),
     indent_guide: rgb(0x444952),
     active_indent_guide: rgb(0x656d7a),
@@ -333,7 +335,8 @@ const LIGHT: Palette = Palette {
     modified: rgb(0x805400),
     scroll_thumb: rgb(0x63768d),
     scroll_track: rgb(0xa9b6c6),
-    selection: rgb(0xd7e6f7),
+    selection: rgb(0x244e7b),
+    selection_text: Color::White,
     tree_guide: rgb(0x75869b),
     indent_guide: rgb(0xa2aebe),
     active_indent_guide: rgb(0x6f8198),
@@ -397,6 +400,7 @@ const TERMINAL: Palette = Palette {
     scroll_thumb: Color::Indexed(7),
     scroll_track: Color::Indexed(8),
     selection: Color::Reset,
+    selection_text: Color::Reset,
     tree_guide: Color::Indexed(8),
     indent_guide: Color::Indexed(8),
     active_indent_guide: Color::Indexed(7),

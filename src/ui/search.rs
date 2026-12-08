@@ -143,7 +143,13 @@ pub(super) fn draw(
         .enumerate()
     {
         let selected = search.top + offset == search.selected;
-        let base = palette.selected_surface(palette.canvas(), selected);
+        let base = palette
+            .selected_surface(palette.canvas(), selected)
+            .fg(if selected {
+                palette.selection_text
+            } else {
+                palette.text
+            });
         let spans = if let Some(text) = &hit.text {
             let name = file_name(&hit.path);
             // Keep some space for the matching text in a narrow Explorer.
@@ -166,10 +172,22 @@ pub(super) fn draw(
                 }
             }
             vec![
-                Span::styled(location, base.fg(palette.muted)),
+                Span::styled(
+                    location,
+                    base.fg(if selected {
+                        palette.selection_text
+                    } else {
+                        palette.muted
+                    }),
+                ),
                 Span::styled(
                     matched,
-                    base.fg(palette.accent).add_modifier(Modifier::BOLD),
+                    base.fg(if selected {
+                        palette.selection_text
+                    } else {
+                        palette.accent
+                    })
+                    .add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(context, base),
             ]
@@ -203,9 +221,7 @@ fn draw_button(
     let colors = if app.pointer.is_some_and(|point| area.contains(point)) {
         style(palette.ink, palette.muted)
     } else if active {
-        palette
-            .selected_text(palette.text)
-            .add_modifier(Modifier::BOLD)
+        palette.selected_text().add_modifier(Modifier::BOLD)
     } else {
         style(palette.text, palette.bar)
     };

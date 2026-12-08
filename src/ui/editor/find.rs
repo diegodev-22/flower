@@ -164,7 +164,7 @@ fn button(
     let colors = if pointer.is_some_and(|point| area.contains(point)) {
         style(palette.ink, palette.muted)
     } else if active {
-        palette.selected_text(palette.text)
+        palette.selected_text()
     } else {
         style(palette.text, palette.bar)
     };

@@ -135,6 +135,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Increase contrast for document matches, text selections, and keyboard-focused
+  items.
 - Move sidebar visibility to General settings. The Explorer and Git / GitHub
   slide out of view together, and project search stays available independently.
 - Draw continuous Explorer tree branches with elbows for the last sibling.

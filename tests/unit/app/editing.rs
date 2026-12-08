@@ -45,11 +45,16 @@ fn applies_and_restores_editing_options_without_changing_the_document() -> io::R
     let buffer = terminal.backend().buffer();
     let modal_background = Color::Rgb(14, 14, 14);
     for target in &screen.editing_fields {
+        let expected = if target.option == EditingOption::LineNumbers {
+            Color::Rgb(43, 111, 163)
+        } else {
+            modal_background
+        };
         for x in target.area.left()..target.area.right() {
             assert_eq!(
                 buffer[(x, target.area.y)].bg,
-                modal_background,
-                "option rows inherit the modal background"
+                expected,
+                "focused option has a visible selection background"
             );
         }
     }
@@ -63,15 +68,15 @@ fn applies_and_restores_editing_options_without_changing_the_document() -> io::R
     assert!(line_numbers.value.right() <= line_numbers.next.left());
     assert_eq!(
         buffer[(line_numbers.previous.x, line_numbers.previous.y)].bg,
-        Color::Rgb(218, 218, 218)
+        Color::Rgb(43, 111, 163)
     );
     assert_eq!(
         buffer[(line_numbers.value.x, line_numbers.value.y)].bg,
-        Color::Rgb(28, 28, 28)
+        Color::Rgb(43, 111, 163)
     );
     assert_eq!(
         buffer[(line_numbers.next.x, line_numbers.next.y)].bg,
-        Color::Rgb(218, 218, 218)
+        Color::Rgb(43, 111, 163)
     );
     click(&mut app, &screen, line_numbers.next);
     assert!(matches!(
@@ -500,7 +505,7 @@ fn drag_selects_wrapped_code_and_keeps_it_selected_until_an_edit_or_click() -> i
     let screen = render(&mut terminal, &mut app);
     assert_eq!(
         terminal.backend().buffer()[(end.x, end.y)].bg,
-        Color::Rgb(64, 64, 64)
+        Color::Rgb(43, 111, 163)
     );
 
     key(&mut app, &screen, KeyCode::Delete, KeyModifiers::NONE);

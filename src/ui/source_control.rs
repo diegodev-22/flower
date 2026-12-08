@@ -700,7 +700,7 @@ pub(super) fn draw_dialog(
             {
                 let target = row(body, (index - top) as u16);
                 let color = if index == *selected {
-                    style(palette.muted, palette.bar)
+                    palette.selected_text()
                 } else {
                     style(palette.text, palette.pane)
                 };

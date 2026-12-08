@@ -49,7 +49,7 @@ pub(super) fn bar(
         let target = Rect::new(x, content.y, width, content.height);
         let active = matches!(overlay, Overlay::Menu { menu: active, .. } if menu == *active);
         let button_style = if active {
-            style(palette.ink, palette.accent)
+            palette.selected_text()
         } else {
             palette.canvas()
         };
@@ -195,7 +195,7 @@ fn columns(title: &str, keys: &str, width: u16, desired_keys: usize) -> String {
 
 fn option_style(palette: &Palette, selected: bool) -> Style {
     if selected {
-        style(palette.ink, palette.accent)
+        palette.selected_text()
     } else {
         style(palette.text, palette.pane)
     }

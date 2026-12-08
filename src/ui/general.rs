@@ -73,17 +73,17 @@ pub(super) fn draw(
         };
         let focused = general.field == field;
         let heading_style = if focused {
-            style(border, palette.pane).add_modifier(Modifier::BOLD)
+            palette.selected_text().add_modifier(Modifier::BOLD)
         } else {
             style(palette.text, palette.pane)
         };
         let arrow_style = if focused {
-            style(palette.ink, palette.accent)
+            palette.selected_text().add_modifier(Modifier::BOLD)
         } else {
             style(palette.text, palette.bar)
         };
         let value_style = if focused {
-            style(palette.text, palette.bar).add_modifier(Modifier::BOLD)
+            palette.selected_text().add_modifier(Modifier::BOLD)
         } else {
             style(palette.text, palette.bar)
         };

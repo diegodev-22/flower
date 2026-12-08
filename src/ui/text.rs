@@ -63,7 +63,7 @@ impl TextLine<'_> {
                 .filter(|run| run.foreground != SyntaxColor::Plain)
                 .map(|run| palette.syntax(run.foreground));
             if is_selected(offset) {
-                palette.selected_text(foreground.unwrap_or(palette.text))
+                palette.selected_text()
             } else if let Some(color) = foreground {
                 self.base.fg(color)
             } else {
@@ -103,7 +103,7 @@ impl TextLine<'_> {
             {
                 buffer[(area.x + column as u16, area.y)]
                     .set_char(' ')
-                    .set_style(palette.selected_text(palette.text));
+                    .set_style(palette.selected_text());
             }
         }
     }

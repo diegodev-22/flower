@@ -237,9 +237,7 @@ fn draw_toolbar(
         let colors = if area.contains(point) {
             style(palette.ink, palette.muted)
         } else if active {
-            palette
-                .selected_text(palette.text)
-                .add_modifier(Modifier::BOLD)
+            palette.selected_text().add_modifier(Modifier::BOLD)
         } else {
             style(palette.text, palette.bar)
         };
@@ -269,8 +267,11 @@ fn draw_explorer_entry(
 ) {
     let palette = frame.palette;
     let base = palette.selected_surface(palette.canvas(), selected);
-    let name_color =
-        decoration.map_or(palette.text, |change| git_decoration_color(palette, change));
+    let name_color = if selected {
+        palette.selection_text
+    } else {
+        decoration.map_or(palette.text, |change| git_decoration_color(palette, change))
+    };
     let name_style = base.fg(name_color).add_modifier(if entry.directory {
         Modifier::BOLD
     } else {

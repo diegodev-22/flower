@@ -68,7 +68,7 @@ pub(super) fn draw(
                 let selected = editor.selected == Some(index);
                 let action = format!("  {}", shortcut_title(item, language));
                 let action_style = if selected {
-                    palette.selected_text(palette.text)
+                    palette.selected_text()
                 } else {
                     style(palette.text, palette.pane)
                 };
@@ -90,7 +90,7 @@ pub(super) fn draw(
                     keycap,
                     &text,
                     if selected {
-                        style(palette.ink, palette.accent)
+                        palette.selected_text()
                     } else {
                         style(palette.text, palette.bar)
                     },

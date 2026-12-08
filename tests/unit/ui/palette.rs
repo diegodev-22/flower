@@ -27,7 +27,6 @@ fn fixed_palettes_keep_text_legible_across_editor_and_workbench_surfaces() {
         }
         for surface in [
             palette.background,
-            palette.selection,
             palette.diff_added.bg.expect("addition background"),
             palette.diff_removed.bg.expect("removal background"),
         ] {
@@ -35,6 +34,18 @@ fn fixed_palettes_keep_text_legible_across_editor_and_workbench_surfaces() {
                 assert_contrast(theme, foreground, surface, 4.5);
             }
         }
+        assert_contrast(theme, palette.selection_text, palette.selection, 4.5);
+        assert_contrast(theme, palette.selection, palette.background, 3.0);
+        assert_ne!(
+            palette.selected_surface(palette.canvas(), true),
+            palette.canvas()
+        );
+        assert_eq!(
+            palette.selected_text(),
+            Style::new()
+                .fg(palette.selection_text)
+                .bg(palette.selection)
+        );
         for index in 0..16 {
             let foreground = palette
                 .console(vt100::Color::Idx(index), vt100::Color::Default)
@@ -81,7 +92,7 @@ fn terminal_palette_inherits_default_colors_and_uses_terminal_ansi_colors() {
         );
     }
     assert_eq!(
-        palette.selected_text(Color::Indexed(2)),
+        palette.selected_text(),
         Style::new()
             .fg(Color::Reset)
             .bg(Color::Reset)
@@ -109,8 +120,11 @@ fn assert_contrast(theme: Theme, foreground: Color, background: Color, minimum: 
 }
 
 fn luminance(color: Color) -> f64 {
-    let Color::Rgb(r, g, b) = color else {
-        panic!("theme palette should not depend on terminal defaults");
+    let (r, g, b) = match color {
+        Color::Rgb(r, g, b) => (r, g, b),
+        Color::White => (255, 255, 255),
+        Color::Black => (0, 0, 0),
+        _ => panic!("theme palette should not depend on terminal defaults"),
     };
     let linear = |component| {
         let value = f64::from(component) / 255.0;

@@ -57,20 +57,20 @@ pub(super) fn draw(
                 EditingOption::AutoCloseDelimiters => "settings-auto-close-delimiters",
             }),
             if focused {
-                style(border, palette.pane).add_modifier(Modifier::BOLD)
+                palette.selected_text().add_modifier(Modifier::BOLD)
             } else {
                 style(palette.text, palette.pane)
             },
         );
         let arrow_style = if focused {
-            style(palette.ink, palette.accent)
+            palette.selected_text().add_modifier(Modifier::BOLD)
         } else {
             style(palette.text, palette.bar)
         };
         label(frame, previous, " ‹ ", arrow_style);
         let state = format!("  {}  ", language.text(value_key));
         let state_style = if focused {
-            style(palette.text, palette.bar).add_modifier(Modifier::BOLD)
+            palette.selected_text().add_modifier(Modifier::BOLD)
         } else {
             style(palette.text, palette.bar)
         };

@@ -130,7 +130,7 @@ fn selects_copies_and_pastes_between_the_editor_and_path_dialog() -> io::Result<
     let screen = render(&mut terminal, &mut app);
     assert_eq!(
         terminal.backend().buffer()[(screen.editor_text.x, screen.editor_text.y)].bg,
-        ratatui::style::Color::Rgb(64, 64, 64)
+        ratatui::style::Color::Rgb(43, 111, 163)
     );
     key(&mut app, &screen, KeyCode::Char('c'), control);
     key(&mut app, &screen, KeyCode::Char('o'), control);

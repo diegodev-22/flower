@@ -392,7 +392,7 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
     let amber = Color::Rgb(245, 192, 101);
     let green = Color::Rgb(115, 201, 145);
     for (name, color, badge) in [
-        ("config", amber, "•"),
+        ("config", Color::White, "•"),
         ("new folder", green, "•"),
         ("client ñ.ts", green, "U"),
         ("staged.ts", green, "A"),

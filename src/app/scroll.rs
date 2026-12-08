@@ -138,7 +138,7 @@ impl App {
 
     /// Shows only the scrollbars belonging to the hovered or dragged editor group.
     pub(crate) fn show_editor_scrollbars(&self, side: EditorSide, area: Rect) -> bool {
-        matches!(self.overlay, Overlay::None)
+        matches!(self.overlay, Overlay::None | Overlay::Find(_))
             && (self.pointer.is_some_and(|point| area.contains(point))
                 || matches!(self.scroll_drag, Some(ScrollDrag::Bar { pane: Pane::Editor(target), .. }) if target == side))
     }
@@ -362,6 +362,9 @@ impl App {
             Overlay::None if screen.editor.contains(point) => screen
                 .editor_view_at(point)
                 .map(|view| Pane::Editor(view.side)),
+            Overlay::Find(_) if !screen.find_popup.contains(point) => screen
+                .editor_view_at(point)
+                .map(|view| Pane::Editor(view.side)),
             Overlay::Shortcuts(_) if screen.shortcut_rows.contains(point) => Some(Pane::Shortcuts),
             _ => None,
         }
@@ -416,7 +419,7 @@ impl App {
                     Axis::Horizontal => (&mut explorer.left, screen.explorer_left_limit),
                 }
             }
-            (Overlay::None, Pane::Editor(side)) => {
+            (Overlay::None | Overlay::Find(_), Pane::Editor(side)) => {
                 let Some(target) = screen.editor_view(side) else {
                     return;
                 };

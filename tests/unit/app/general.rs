@@ -117,6 +117,12 @@ fn chooses_border_colors_and_draws_an_explicit_dark_background() -> io::Result<(
         assert!(!screen_contains(&terminal, hint));
     }
     assert_eq!(screen.general_fields.len(), 6);
+    let focused = screen.general_fields[0].area.as_position();
+    assert_eq!(
+        terminal.backend().buffer()[focused].bg,
+        Color::Rgb(43, 111, 163)
+    );
+    assert_eq!(terminal.backend().buffer()[focused].fg, Color::White);
     for (previous, next) in screen
         .general_fields
         .iter()

@@ -5,16 +5,18 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crossterm::event::{Event, KeyCode, KeyModifiers};
+use crossterm::event::{Event, KeyCode, KeyModifiers, MouseEventKind};
 use ratatui::{
     Terminal,
     backend::{Backend, TestBackend},
+    layout::Position,
+    style::Color,
 };
 
 use crate::app::{EditorSide, FindAction};
 
 use super::{
-    App, Overlay, Screen, Settings, active_selection, click, key, render, screen_contains,
+    App, Overlay, Screen, Settings, active_selection, click, key, mouse, render, screen_contains,
 };
 
 #[test]
@@ -106,6 +108,45 @@ fn cancels_stale_work_when_the_query_and_disk_text_change() -> io::Result<()> {
     finish_find(&mut app);
     assert_eq!(active_selection(&app), Some("wanted"));
     assert!(matches!(&app.overlay, Overlay::Find(find) if find.count() == 2));
+    Ok(())
+}
+
+#[test]
+fn highlights_the_current_match_and_keeps_find_open_while_scrolling() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let root = directory.path();
+    let path = root.join("long.txt");
+    fs::write(&path, "needle\n".repeat(100))?;
+    let mut app = App::start(
+        root.to_path_buf(),
+        Settings::at(root.join("config"), root.join("state")),
+        Some(&path),
+    );
+    let mut terminal = Terminal::new(TestBackend::new(100, 20)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    key(&mut app, &screen, KeyCode::Char('f'), KeyModifiers::CONTROL);
+    app.handle(Event::Paste("needle".into()), &screen);
+
+    let screen = render(&mut terminal, &mut app);
+    let view = screen
+        .editor_view(EditorSide::Primary)
+        .expect("primary editor");
+    for column in view.text.x..view.text.x + "needle".len() as u16 {
+        let selected = &terminal.backend().buffer()[(column, view.text.y)];
+        assert_eq!(selected.bg, Color::Rgb(43, 111, 163));
+        assert_eq!(selected.fg, Color::White);
+    }
+    assert!(matches!(&app.overlay, Overlay::Find(find) if find.count() == 100));
+
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::ScrollDown,
+        Position::new(view.text.x, view.text.y),
+    );
+    assert!(matches!(&app.overlay, Overlay::Find(_)));
+    assert_eq!(app.active_text().expect("document is open").views[0].top, 3);
+    assert_eq!(active_selection(&app), Some("needle"));
     Ok(())
 }
 

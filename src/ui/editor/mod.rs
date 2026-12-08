@@ -520,7 +520,7 @@ pub(super) fn draw_completion(frame: &mut UiFrame<'_, '_>, app: &App, screen: &S
         .enumerate()
     {
         let colors = if first + offset == selected {
-            style(palette.ink, palette.accent)
+            palette.selected_text()
         } else {
             style(palette.text, palette.bar)
         };
