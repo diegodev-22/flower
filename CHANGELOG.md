@@ -135,8 +135,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
-- Move Explorer visibility to General settings. The Explorer slides fully out
-  of view; Git / GitHub and project search remain available independently.
+- Move sidebar visibility to General settings. The Explorer and Git / GitHub
+  slide out of view together, and project search stays available independently.
 - Draw continuous Explorer tree branches with elbows for the last sibling.
   The guides also follow provisional files and folders during creation.
 - Synchronize vertical scrolling between Markdown source and its split preview.

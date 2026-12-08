@@ -17,7 +17,7 @@ use ratatui::{
 };
 
 use crate::{
-    app::{GeneralField, GitAction, MenuItem},
+    app::{Focus, GeneralField, GitAction, MenuItem},
     settings::{BorderColor, EditingOption, ExplorerSide, Preferences, Theme},
 };
 
@@ -174,7 +174,7 @@ fn chooses_border_colors_and_draws_an_explicit_dark_background() -> io::Result<(
 }
 
 #[test]
-fn moves_the_sidebar_and_restores_the_explorer_without_hiding_git() -> io::Result<()> {
+fn hides_and_restores_the_explorer_and_git_sidebar_together() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
     let root = folder.path();
     let project = root.join("project");
@@ -242,25 +242,30 @@ fn moves_the_sidebar_and_restores_the_explorer_without_hiding_git() -> io::Resul
     assert_eq!(draft.explorer, resized.explorer);
     click(&mut app, &draft, draft.accept);
     assert!(settings().preferences.hide_explorer);
+    assert!(app.focus == Focus::Editor);
     app.update_panel_visibility(Instant::now() + Duration::from_millis(65));
     let sliding = render(&mut terminal, &mut app);
-    assert!(sliding.explorer.height > 0 && sliding.explorer.height < resized.explorer.height);
+    assert!(sliding.explorer.width > 0 && sliding.explorer.width < resized.explorer.width);
+    assert_eq!(sliding.explorer.width, sliding.git_panel.width);
     app.update_panel_visibility(Instant::now() + Duration::from_millis(160));
     let hidden = render(&mut terminal, &mut app);
     assert!(hidden.explorer.is_empty() && hidden.explorer_rows.is_empty());
-    assert_eq!(hidden.git_panel.y, hidden.editor.y);
-    assert_eq!(hidden.editor.right(), hidden.git_panel.x);
+    assert!(hidden.git_panel.is_empty() && hidden.git_buttons.is_empty());
+    assert!(hidden.pane_divider.is_empty());
+    assert_eq!(hidden.editor.width, 100);
+    key(&mut app, &hidden, KeyCode::F(6), KeyModifiers::NONE);
+    assert!(app.focus == Focus::Editor);
 
     app.git_action(GitAction::Toggle);
-    let full = render(&mut terminal, &mut app);
-    assert_eq!(full.editor.width, 100);
-    key(&mut app, &full, KeyCode::Char('p'), KeyModifiers::CONTROL);
+    assert!(app.git.visible, "the saved Git panel state is kept");
+    assert!(render(&mut terminal, &mut app).git_panel.is_empty());
+    key(&mut app, &hidden, KeyCode::Char('p'), KeyModifiers::CONTROL);
     let search = render(&mut terminal, &mut app);
-    assert!(search.explorer.is_empty() && !search.search_input.is_empty());
+    assert!(search.explorer.is_empty() && search.git_panel.is_empty());
+    assert!(!search.search_input.is_empty());
     key(&mut app, &search, KeyCode::Esc, KeyModifiers::NONE);
     assert_eq!(render(&mut terminal, &mut app).editor.width, 100);
 
-    app.git_action(GitAction::Toggle);
     open_general(&mut app);
     let draft = render(&mut terminal, &mut app);
     click(

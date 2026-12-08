@@ -20,6 +20,7 @@ impl App {
     /// Returns the commit beneath the pointer when no modal or drag owns input.
     pub(crate) fn hovered_git_commit(&self, screen: &Screen) -> Option<(usize, Position)> {
         if !self.pointer_hover
+            || !self.git_panel_available()
             || !matches!(self.overlay, Overlay::None)
             || self.scroll_drag.is_some()
             || self.selecting_text
@@ -567,7 +568,7 @@ impl App {
             } else if let Some(grid) = screen.console_at(point) {
                 self.console_action(ConsoleAction::Select(grid.index));
             }
-        } else if screen.git_panel.contains(point) {
+        } else if self.git_panel_available() && screen.git_panel.contains(point) {
             self.focus = Focus::Git;
             self.git.editing_message = screen.git_input.contains(point);
             if self.git.editing_message {

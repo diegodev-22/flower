@@ -110,7 +110,7 @@ impl App {
                         Focus::Editor
                     }
                     Focus::Editor if self.consoles.visible => Focus::Terminal,
-                    Focus::Editor | Focus::Terminal if self.git.visible => Focus::Git,
+                    Focus::Editor | Focus::Terminal if self.git_panel_available() => Focus::Git,
                     _ if self.explorer_available() => Focus::Explorer,
                     _ => {
                         if self.git.comparison.is_none() && screen.editor_views.len() == 2 {

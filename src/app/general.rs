@@ -63,14 +63,14 @@ impl App {
                     self.search_action(SearchAction::Close);
                     self.focus = focus;
                 }
-                if self.focus == Focus::Explorer {
+                if matches!(self.focus, Focus::Explorer | Focus::Git) {
                     self.focus = Focus::Editor;
                 }
             }
             self.reveal_editor_cursors();
         }
         if previous.hide_explorer != current.hide_explorer {
-            self.change_explorer_visibility(Instant::now());
+            self.change_sidebar_visibility(Instant::now());
         }
         if previous.auto_hide_menu != current.auto_hide_menu {
             self.touch_menu(Instant::now());

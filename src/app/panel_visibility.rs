@@ -13,7 +13,7 @@ const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 const OPEN: u16 = 1024;
 
 pub(super) struct PanelVisibility {
-    explorer: Slide,
+    sidebar: Slide,
     menu: Slide,
     menu_hide_at: Option<Instant>,
 }
@@ -21,7 +21,7 @@ pub(super) struct PanelVisibility {
 impl PanelVisibility {
     pub(super) fn new(hide_explorer: bool, auto_hide_menu: bool, now: Instant) -> Self {
         Self {
-            explorer: Slide::new(!hide_explorer),
+            sidebar: Slide::new(!hide_explorer),
             menu: Slide::new(true),
             menu_hide_at: auto_hide_menu.then_some(now + MENU_IDLE),
         }
@@ -79,9 +79,9 @@ impl Slide {
 }
 
 impl App {
-    pub(super) fn change_explorer_visibility(&mut self, now: Instant) {
+    pub(super) fn change_sidebar_visibility(&mut self, now: Instant) {
         self.panel_visibility
-            .explorer
+            .sidebar
             .set_visible(!self.settings.preferences.hide_explorer, now);
     }
 
@@ -96,8 +96,8 @@ impl App {
         panels.menu.set_visible(true, now);
     }
 
-    pub(crate) fn explorer_extent(&self, size: u16) -> u16 {
-        self.panel_visibility.explorer.cells(size)
+    pub(crate) fn sidebar_extent(&self, size: u16) -> u16 {
+        self.panel_visibility.sidebar.cells(size)
     }
 
     pub(crate) fn menu_height(&self, size: u16) -> u16 {
@@ -119,7 +119,7 @@ impl App {
                 self.overlay = Overlay::None;
             }
         }
-        let changed = expired | panels.explorer.advance(now) | panels.menu.advance(now);
+        let changed = expired | panels.sidebar.advance(now) | panels.menu.advance(now);
         if changed {
             self.reveal_editor_cursors();
         }
@@ -129,7 +129,7 @@ impl App {
     /// Returns the next animation frame or idle timeout, whichever comes first.
     pub(crate) fn panel_visibility_deadline(&self, now: Instant) -> Option<Instant> {
         let panels = &self.panel_visibility;
-        let animating = panels.explorer.motion.is_some() || panels.menu.motion.is_some();
+        let animating = panels.sidebar.motion.is_some() || panels.menu.motion.is_some();
         [
             animating.then_some(now + FRAME_INTERVAL),
             panels.menu_hide_at,

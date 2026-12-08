@@ -32,9 +32,10 @@ Right-click a file or folder to rename it or move it to the trash. Right-click
 a folder and choose **New File** to create a file directly inside it. Renaming
 keeps open tabs and unsaved edits attached to their new paths.
 
-Use **Settings > General > Hide Explorer** to slide the tree out of view.
-The editor uses the recovered space, and Git / GitHub stays available as a
-separate panel. Project search can open on its own while the tree is hidden.
+Use **Settings > General > Hide Explorer and Git / GitHub** to slide the
+entire sidebar out of view. The editor uses the recovered space, and the
+panels return to their previous layout when shown again. Project search can
+open on its own while the sidebar is hidden.
 
 Drag a divider to resize adjacent panels. Scroll long views with the arrow or
 page keys, the mouse wheel, or the scrollbar. The Explorer shows Git status

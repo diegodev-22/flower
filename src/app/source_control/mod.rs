@@ -632,6 +632,10 @@ impl App {
         self.overlay = Overlay::None;
         match action {
             GitAction::Toggle => {
+                if self.settings.preferences.hide_explorer {
+                    self.set_status(Some(Message::new("git-sidebar-hidden")));
+                    return;
+                }
                 self.git.visible = !self.git.visible;
                 if self.git.visible {
                     self.focus = Focus::Git;

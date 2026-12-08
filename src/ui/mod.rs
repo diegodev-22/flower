@@ -97,10 +97,10 @@ fn draw_workbench(
         default_explorer_width
     };
     let search_only = app.settings.preferences.hide_explorer && app.search.open;
-    let explorer_width = if app.git.visible || search_only {
+    let explorer_width = if search_only {
         full_width
     } else {
-        app.explorer_extent(full_width)
+        app.sidebar_extent(full_width)
     };
     let resizable = can_resize && explorer_width > 0 && explorer_width == full_width;
     let [sidebar, editor] = match app.settings.preferences.explorer_side {
@@ -120,18 +120,13 @@ fn draw_workbench(
         ExplorerSide::Right => sidebar.x,
     };
     let git_expanded = app.git.expanded && !app.search.open;
-    let (mut explorer, mut git_panel) = split_panel(
+    let (explorer, git_panel) = split_panel(
         sidebar,
-        app.git.visible,
+        app.git.visible && !search_only,
         git_expanded,
         app.git.height,
         sidebar.height / 2,
     );
-    if app.git.visible && !search_only {
-        explorer.height = app.explorer_extent(explorer.height);
-        git_panel.y = explorer.bottom();
-        git_panel.height = sidebar.bottom().saturating_sub(git_panel.y);
-    }
     let (editor, terminal_panel) = split_panel(
         editor,
         app.consoles.visible,

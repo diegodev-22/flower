@@ -345,7 +345,9 @@ impl App {
 
     fn scroll_pane_at(&self, point: Position, screen: &Screen) -> Option<Pane> {
         match self.overlay {
-            Overlay::None if screen.git_panel.contains(point) => Some(Pane::Git),
+            Overlay::None if self.git_panel_available() && screen.git_panel.contains(point) => {
+                Some(Pane::Git)
+            }
             Overlay::None if screen.terminal_panel.contains(point) => screen
                 .console_at(point)
                 .map(|grid| Pane::Console(grid.index)),

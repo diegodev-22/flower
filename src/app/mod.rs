@@ -283,6 +283,11 @@ impl App {
         !self.settings.preferences.hide_explorer || self.search.open
     }
 
+    /// Reports whether the Git panel can receive input, independently of its saved open state.
+    fn git_panel_available(&self) -> bool {
+        self.git.visible && !self.settings.preferences.hide_explorer
+    }
+
     fn workspace_focus(&self) -> Focus {
         if self.explorer_available() {
             Focus::Explorer
