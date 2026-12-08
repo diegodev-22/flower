@@ -46,7 +46,7 @@ fn applies_and_restores_editing_options_without_changing_the_document() -> io::R
     let modal_background = Color::Rgb(14, 14, 14);
     for target in &screen.editing_fields {
         let expected = if target.option == EditingOption::LineNumbers {
-            Color::Rgb(43, 111, 163)
+            Color::Rgb(118, 118, 118)
         } else {
             modal_background
         };
@@ -68,15 +68,15 @@ fn applies_and_restores_editing_options_without_changing_the_document() -> io::R
     assert!(line_numbers.value.right() <= line_numbers.next.left());
     assert_eq!(
         buffer[(line_numbers.previous.x, line_numbers.previous.y)].bg,
-        Color::Rgb(43, 111, 163)
+        Color::Rgb(118, 118, 118)
     );
     assert_eq!(
         buffer[(line_numbers.value.x, line_numbers.value.y)].bg,
-        Color::Rgb(43, 111, 163)
+        Color::Rgb(118, 118, 118)
     );
     assert_eq!(
         buffer[(line_numbers.next.x, line_numbers.next.y)].bg,
-        Color::Rgb(43, 111, 163)
+        Color::Rgb(118, 118, 118)
     );
     click(&mut app, &screen, line_numbers.next);
     assert!(matches!(
@@ -505,7 +505,7 @@ fn drag_selects_wrapped_code_and_keeps_it_selected_until_an_edit_or_click() -> i
     let screen = render(&mut terminal, &mut app);
     assert_eq!(
         terminal.backend().buffer()[(end.x, end.y)].bg,
-        Color::Rgb(43, 111, 163)
+        Color::Rgb(118, 118, 118)
     );
 
     key(&mut app, &screen, KeyCode::Delete, KeyModifiers::NONE);

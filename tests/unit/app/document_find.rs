@@ -43,7 +43,14 @@ fn searches_unsaved_text_and_navigates_unicode_matches_in_the_active_pane() -> i
         .expect("secondary editor");
     assert!(!screen.find_popup.is_empty());
     assert_eq!(screen.find_popup.right(), pane.area.right());
-    assert_eq!(screen.find_popup.bottom(), pane.area.y);
+    assert_eq!(screen.find_popup.y, pane.area.y);
+    assert!(pane.area.contains(screen.find_popup.as_position()));
+    assert_eq!(pane.text.y, pane.area.y);
+    assert_ne!(
+        terminal.backend().buffer()[(pane.text.x, pane.text.y)].symbol(),
+        " ",
+        "source text remains visible beside the floating search popup"
+    );
     assert!(screen_contains(&terminal, "Find"));
     assert_eq!(
         terminal.backend_mut().get_cursor_position(),
@@ -133,7 +140,7 @@ fn highlights_the_current_match_and_keeps_find_open_while_scrolling() -> io::Res
         .expect("primary editor");
     for column in view.text.x..view.text.x + "needle".len() as u16 {
         let selected = &terminal.backend().buffer()[(column, view.text.y)];
-        assert_eq!(selected.bg, Color::Rgb(43, 111, 163));
+        assert_eq!(selected.bg, Color::Rgb(118, 118, 118));
         assert_eq!(selected.fg, Color::White);
     }
     assert!(matches!(&app.overlay, Overlay::Find(find) if find.count() == 100));

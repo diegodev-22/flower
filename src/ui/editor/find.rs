@@ -1,7 +1,8 @@
 //! Renders the document search popup above the active source view.
 //!
-//! The popup reserves its rows so the selected match cannot sit underneath it.
-//! Small views keep the query usable even when the border or buttons do not fit.
+//! The popup floats over the active source view so it does not reserve an
+//! otherwise empty band across the editor. Small views keep the query usable
+//! even when the border or buttons do not fit.
 
 use ratatui::{
     layout::{Constraint, Layout, Position, Rect},
@@ -17,8 +18,8 @@ use crate::{
     ui::{Screen, UiFrame, dialogs::field, label, popup, row, style},
 };
 
-/// Reserves a top-right rectangle and returns the remaining source view.
-pub(super) fn reserve(area: Rect) -> (Rect, Rect) {
+/// Places the search popup in the top-right corner of the active editor view.
+pub(super) fn bounds(area: Rect) -> Rect {
     let width = area.width.min(46);
     let height = match (area.height, width) {
         (0, _) => 0,
@@ -26,9 +27,7 @@ pub(super) fn reserve(area: Rect) -> (Rect, Rect) {
         (5.., 12..) => 4,
         _ => 1,
     };
-    let bounds = Rect::new(area.right() - width, area.y, width, height);
-    let text = Rect::new(area.x, bounds.bottom(), area.width, area.height - height);
-    (bounds, text)
+    Rect::new(area.right() - width, area.y, width, height)
 }
 
 pub(in crate::ui) fn draw(

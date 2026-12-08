@@ -215,13 +215,9 @@ fn draw_editor_view(
 ) {
     let palette = frame.palette;
     let base = palette.canvas();
-    let area = if side == app.editor_side && matches!(app.overlay, Overlay::Find(_)) {
-        let (popup, source) = find::reserve(area);
-        screen.find_popup = popup;
-        source
-    } else {
-        area
-    };
+    if side == app.editor_side && matches!(app.overlay, Overlay::Find(_)) {
+        screen.find_popup = find::bounds(area);
+    }
     let mut target = EditorViewTarget {
         side,
         area,
