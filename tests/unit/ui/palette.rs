@@ -36,6 +36,7 @@ fn fixed_palettes_keep_text_legible_across_editor_and_workbench_surfaces() {
         }
         assert_contrast(theme, palette.selection_text, palette.selection, 4.5);
         assert_contrast(theme, palette.selection, palette.background, 3.0);
+        assert_eq!(palette.selection, Color::Rgb(118, 118, 118));
         assert_ne!(
             palette.selected_surface(palette.canvas(), true),
             palette.canvas()
