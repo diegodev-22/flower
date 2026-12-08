@@ -15,6 +15,7 @@ mod line_markers;
 mod markdown;
 mod panels;
 mod path_dialog;
+mod run;
 mod scroll;
 mod search;
 mod shortcuts;

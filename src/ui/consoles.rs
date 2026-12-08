@@ -10,6 +10,7 @@ use ratatui::{
 
 use crate::app::{App, ConsoleAction, Consoles, Focus, Overlay};
 use crate::editor::text::display_width;
+use crate::i18n::Language;
 
 use super::{
     Axis, ConsoleGridTarget, MIN_CONSOLE_GRID_WIDTH, Screen, UiFrame, label, pane, pane_scrollbar,
@@ -35,7 +36,7 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
         return;
     }
     let consoles = &app.consoles;
-    let list_width = session_list_width(consoles, body.width);
+    let list_width = session_list_width(consoles, body.width, language);
     let (grids, list_divider, list) = if list_width == 0 {
         (body, Rect::ZERO, Rect::ZERO)
     } else {
@@ -77,7 +78,7 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
         } else {
             ""
         };
-        let title = format!("{marker}{} {}", session.number, session.name);
+        let title = format!("{marker}{} {}", session.number, session.name(language));
         let split_marker = if consoles.is_split_session(index) {
             "◫"
         } else {
@@ -244,7 +245,7 @@ fn session_button_width(title: &str, list_width: u16) -> u16 {
 }
 
 /// Fits the sidebar to its widest row while reserving space for terminal output.
-fn session_list_width(consoles: &Consoles, body_width: u16) -> u16 {
+fn session_list_width(consoles: &Consoles, body_width: u16, language: Language) -> u16 {
     let content_width = consoles
         .sessions
         .iter()
@@ -255,7 +256,7 @@ fn session_list_width(consoles: &Consoles, body_width: u16) -> u16 {
             } else {
                 ""
             };
-            let title = format!("{marker}{} {}", session.number, session.name);
+            let title = format!("{marker}{} {}", session.number, session.name(language));
             display_width(&title)
                 .saturating_add(3)
                 .saturating_add(usize::from(consoles.is_split_session(index)))

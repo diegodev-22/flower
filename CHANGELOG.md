@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Run active source files and run, build, or test projects from the Run menu.
+  Stop or rerun commands in a dedicated integrated terminal session.
 - Compare working-tree changes side by side with `HEAD` in the editor, with
   aligned lines and syntax highlighting.
 - Document manual source installation and safety guidance for AI-assisted

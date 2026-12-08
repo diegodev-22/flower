@@ -1,5 +1,6 @@
 //! Defines and dispatches the workbench menus.
 
+use super::run::RunAction;
 use super::{App, Command, ConsoleAction, Editing, General, GitAction, Overlay, ShortcutEditor};
 
 impl App {
@@ -33,6 +34,7 @@ impl App {
                 self.overlay = Overlay::Editing(Editing::new(self.settings.preferences));
             }
             MenuItem::Terminal(action) => self.console_action(action),
+            MenuItem::Run(action) => self.run_action(action),
             MenuItem::Git(action) => self.git_action(action),
         }
     }
@@ -44,6 +46,7 @@ pub(crate) enum Menu {
     File,
     Settings,
     Terminal,
+    Run,
     Git,
 }
 
@@ -55,6 +58,7 @@ pub(crate) enum MenuItem {
     Shortcuts,
     Editing,
     Terminal(ConsoleAction),
+    Run(RunAction),
     Git(GitAction),
 }
 
@@ -72,13 +76,20 @@ const FILE_ITEMS: [MenuItem; 10] = [
 ];
 
 impl Menu {
-    pub(crate) const ALL: [Self; 4] = [Self::File, Self::Settings, Self::Terminal, Self::Git];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::File,
+        Self::Settings,
+        Self::Terminal,
+        Self::Git,
+        Self::Run,
+    ];
 
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::File => "menu-file",
             Self::Settings => "menu-settings",
             Self::Terminal => "terminal-title",
+            Self::Run => "run-menu",
             Self::Git => "git-menu",
         }
     }
@@ -92,6 +103,14 @@ impl Menu {
                 MenuItem::Terminal(ConsoleAction::Split),
                 MenuItem::Terminal(ConsoleAction::Toggle),
                 MenuItem::Terminal(ConsoleAction::CloseAll),
+            ],
+            Self::Run => &[
+                MenuItem::Run(RunAction::File),
+                MenuItem::Run(RunAction::Project),
+                MenuItem::Run(RunAction::Build),
+                MenuItem::Run(RunAction::Test),
+                MenuItem::Run(RunAction::Rerun),
+                MenuItem::Run(RunAction::Stop),
             ],
             Self::Git => &[
                 MenuItem::Git(GitAction::Toggle),
@@ -131,6 +150,7 @@ impl MenuItem {
             Self::Shortcuts => "settings-shortcuts",
             Self::Editing => "settings-editing",
             Self::Terminal(action) => action.label(),
+            Self::Run(action) => action.label(),
             Self::Git(action) => action.label(),
         }
     }

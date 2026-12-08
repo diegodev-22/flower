@@ -50,6 +50,47 @@ Hide the panel with **Show or Hide Terminal** or ``Ctrl+` ``; hiding it leaves
 the running shells active. `Ctrl+Shift+V` pastes into the focused shell, while
 `Ctrl+C` is passed to the shell.
 
+## Run code
+
+Use the top-level **Run** menu to run the active file or the project. Save
+changes before starting. The **Run** session in the integrated terminal shows
+build and program output and accepts input. **Stop Execution** keeps that
+output available; **Rerun Last Command** restarts the last file or project
+action without closing other terminal sessions.
+
+**Run Active File** starts in the file's folder. Use **Run Project** for files
+that depend on a project build, browser tooling, or another entry point.
+Install the appropriate runtime or compiler and make it available on `PATH`
+before running:
+
+| Language | Active file | Project run, build, and tests |
+| --- | --- | --- |
+| Rust | `rustc`, with a working linker | `cargo run`, `cargo build`, and `cargo test` |
+| JavaScript / TypeScript | Node.js; TypeScript uses the project's `tsx` if installed, or Node's native type stripping. JSX and TSX require local `tsx`. | Declared `start`, `build`, and `test` scripts using npm |
+| Python | Python, preferring a nearby `.venv` or `venv` | `__main__.py` or `main.py`; tests use `unittest discover` |
+| C / C++ | Clang, GCC, or MSVC in a developer environment | Build with Make or CMake; CMake tests use CTest. CMake expects a configured `build` directory. Set a project command to run a built program. |
+| Java | JDK 11 or newer for single-source launch | Gradle's `run`, `build`, and `test` tasks, or Maven's `compile` and `test` goals. Set a project command to launch a Maven app. |
+| C# | .NET 10 SDK or newer for file-based apps | `dotnet run` for a `.csproj`; `dotnet build` and `dotnet test` for a project or solution |
+
+For project commands, Noria searches upward from the active file within the
+open workspace. Open a source file in the intended project if the workspace
+contains several projects. If the default command is unavailable or the target
+is ambiguous, specify the desired action in `.noria/run.json`. For example:
+
+```json
+{
+  "run": { "program": "cargo", "args": ["run", "--bin", "web-server"] },
+  "test": { "program": "cargo", "args": ["test", "--workspace"] }
+}
+```
+
+Each of `run`, `build`, and `test` is optional. Commands run from the directory
+containing `.noria`. Use a program on `PATH`, an absolute executable path, or
+a relative path beginning with `./`. List each argument separately. On Windows,
+select an executable as `program`; to use a script, select its interpreter
+and pass the script as an argument. Project commands run with your current user
+permissions, including any scripts the build tool invokes.
+
 ## Settings
 
 - **General** selects the interface language, workbench border color, Explorer

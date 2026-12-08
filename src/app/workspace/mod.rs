@@ -130,6 +130,7 @@ impl App {
     /// Remembers and displays an accepted workspace.
     pub(super) fn open_workspace(&mut self, explorer: Explorer) {
         self.search = Default::default();
+        self.last_run = None;
         self.explorer = Some(explorer);
         self.focus = self.workspace_focus();
         self.status = None;

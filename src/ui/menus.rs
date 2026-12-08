@@ -86,6 +86,7 @@ pub(super) fn dropdown(
         Menu::File => 42,
         Menu::Settings => 34,
         Menu::Terminal => 50,
+        Menu::Run => 42,
         Menu::Git => 58,
     });
     let x = screen

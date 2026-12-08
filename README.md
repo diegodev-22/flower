@@ -104,6 +104,8 @@ See Microsoft's guide to [unbinding keys](https://learn.microsoft.com/windows/te
 
 - Local code completion for Rust, JavaScript, TypeScript, Python, C, C++, Java,
   and C#. See the [setup guide](docs/user/code-completion.md).
+- Run active source files and project commands in the integrated terminal.
+  See [Run code](docs/user/workbench.md#run-code) for supported tools.
 - Git changes, staging, history, branches, and optional GitHub CLI integration.
   See [Git and GitHub](docs/user/git-and-github.md).
 - Choose the interface language, editor options, border color, and Explorer

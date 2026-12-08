@@ -17,6 +17,7 @@ mod input;
 mod line_markers;
 mod menu;
 mod panel_visibility;
+mod run;
 mod scroll;
 mod search;
 mod shortcut_editor;
@@ -195,6 +196,7 @@ pub(crate) struct App {
     pointer_hover: bool,
     pub(crate) explorer_width: Option<u16>,
     pub(crate) consoles: Consoles,
+    last_run: Option<run::Request>,
     pub(crate) git: SourceControl,
     syntax_worker: SyntaxWorker,
     marker_job: Option<line_markers::MarkerJob>,
@@ -233,6 +235,7 @@ impl App {
             pointer_hover: false,
             explorer_width: None,
             consoles: Consoles::default(),
+            last_run: None,
             git: source_control::SourceControl::default(),
             syntax_worker: SyntaxWorker::default(),
             marker_job: None,

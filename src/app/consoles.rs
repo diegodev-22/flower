@@ -4,7 +4,13 @@
 //! Hidden sessions still drain output so their shells can continue running
 //! while the workbench displays another pane.
 
-use crate::{i18n::Message, terminal::console::Console};
+use portable_pty::CommandBuilder;
+use tempfile::TempDir;
+
+use crate::{
+    i18n::{Language, Message},
+    terminal::console::Console,
+};
 
 use super::{App, Focus, Overlay};
 
@@ -36,9 +42,28 @@ impl ConsoleAction {
 /// An integrated terminal and the identity it keeps until closed.
 pub(crate) struct Session {
     pub(crate) number: usize,
-    pub(crate) name: &'static str,
     group: usize,
     pub(crate) console: Console,
+    // Shut down the process before dropping any build products it may be using.
+    kind: SessionKind,
+}
+
+/// Keeps temporary build products alive for the lifetime of a run session.
+enum SessionKind {
+    Shell,
+    Github,
+    Run { _artifacts: Option<TempDir> },
+}
+
+impl Session {
+    pub(crate) fn name(&self, language: Language) -> std::borrow::Cow<'static, str> {
+        match self.kind {
+            SessionKind::Run { .. } => language.text("run-menu"),
+            SessionKind::Github => "GitHub".into(),
+            SessionKind::Shell if cfg!(windows) => "PowerShell".into(),
+            SessionKind::Shell => "Shell".into(),
+        }
+    }
 }
 
 /// Stores terminals across panel hide and show, grouped into single or split views.
@@ -103,6 +128,39 @@ impl Consoles {
 }
 
 impl App {
+    /// Returns the index of the dedicated execution session, if still open.
+    pub(super) fn run_console_index(&self) -> Option<usize> {
+        self.consoles
+            .sessions
+            .iter()
+            .position(|session| matches!(session.kind, SessionKind::Run { .. }))
+    }
+
+    /// Replaces the execution session after a new console starts successfully.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the console cannot start. The old session is kept.
+    pub(super) fn launch_run_console(
+        &mut self,
+        cwd: &std::path::Path,
+        command: CommandBuilder,
+        artifacts: Option<TempDir>,
+    ) -> std::io::Result<()> {
+        let console = Console::spawn_command(cwd, command)?;
+        if let Some(index) = self.run_console_index() {
+            self.console_action(ConsoleAction::Close(index));
+        }
+        self.add_console(
+            console,
+            SessionKind::Run {
+                _artifacts: artifacts,
+            },
+            None,
+        );
+        Ok(())
+    }
+
     /// Launches a shell or a supplied program in the current workspace directory.
     ///
     /// A split joins the active group if it has room. With no active group,
@@ -123,28 +181,31 @@ impl App {
         let result = Console::spawn(self.workspace_directory(), command);
         match result {
             Ok(console) => {
-                let consoles = &mut self.consoles;
-                consoles.next += 1;
-                consoles.sessions.push(Session {
-                    number: consoles.next,
-                    name: if command.is_some() {
-                        "GitHub"
-                    } else if cfg!(windows) {
-                        "PowerShell"
-                    } else {
-                        "Shell"
-                    },
-                    group: group.filter(|_| split).unwrap_or(consoles.next),
-                    console,
-                });
-                consoles.active = consoles.sessions.len() - 1;
-                consoles.list_top = consoles.active;
-                consoles.visible = true;
-                self.focus = Focus::Terminal;
-                self.status = None;
+                let kind = if command.is_some() {
+                    SessionKind::Github
+                } else {
+                    SessionKind::Shell
+                };
+                self.add_console(console, kind, group.filter(|_| split));
             }
             Err(error) => self.set_status(Some(Message::error("terminal-error", error))),
         }
+    }
+
+    fn add_console(&mut self, console: Console, kind: SessionKind, group: Option<usize>) {
+        let consoles = &mut self.consoles;
+        consoles.next += 1;
+        consoles.sessions.push(Session {
+            number: consoles.next,
+            kind,
+            group: group.unwrap_or(consoles.next),
+            console,
+        });
+        consoles.active = consoles.sessions.len() - 1;
+        consoles.list_top = consoles.active;
+        consoles.visible = true;
+        self.focus = Focus::Terminal;
+        self.status = None;
     }
 
     /// Keeps hidden sessions running, but drops processes when they are closed.
