@@ -410,7 +410,8 @@ const TERMINAL: Palette = Palette {
     diff_removed: Style::new().fg(Color::Indexed(9)).bg(Color::Reset),
     borders: [
         Color::Indexed(7),
-        Color::Indexed(13),
+        // ANSI bright magenta often looks violet; preserve the pink preset with truecolor.
+        rgb(0xf49bcc),
         Color::Indexed(10),
         Color::Indexed(9),
         Color::Indexed(12),
