@@ -135,6 +135,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Use a uniform reversed-row highlight for selected Explorer entries in the
+  Terminal theme.
 - Color active action buttons with the selected border color in all themes.
 - Use stronger neutral-gray highlights for document matches, text selections,
   and keyboard-focused items.
