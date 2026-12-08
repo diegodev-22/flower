@@ -27,13 +27,31 @@ use super::{
 pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, border: Color, screen: &mut Screen) {
     let language = app.language();
     let palette = frame.palette;
+    let keymap = &app.settings.shortcuts;
     match &mut app.overlay {
         Overlay::Menu { menu, selected } => {
-            menus::dropdown(frame, *menu, *selected, language, border, screen)
+            menus::dropdown(frame, *menu, *selected, language, border, keymap, screen)
         }
-        Overlay::General(general) => general::draw(frame, language, general, screen),
-        Overlay::Editing(editing) => editing::draw(frame, language, editing, screen),
-        Overlay::Shortcuts { top } => shortcuts::draw(frame, language, border, top, screen),
+        Overlay::General(general) => general::draw(
+            frame,
+            language,
+            general,
+            &keymap.display("shortcut-cancel"),
+            screen,
+        ),
+        Overlay::Editing(editing) => editing::draw(
+            frame,
+            language,
+            editing,
+            &keymap.display("shortcut-cancel"),
+            screen,
+        ),
+        Overlay::Shortcuts(editor) => {
+            shortcuts::draw(frame, language, border, editor, keymap, screen)
+        }
+        Overlay::Find(find) => {
+            super::editor::find::draw(frame, find, language, border, keymap, app.pointer, screen)
+        }
         Overlay::OpenPath {
             command,
             input,
@@ -49,7 +67,9 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, border: Color, sc
             label(
                 frame,
                 row(inner, 0),
-                &language.text("path-hint"),
+                &Message::new("path-hint")
+                    .with("browse", keymap.display("button-browse"))
+                    .render(language),
                 style(palette.muted, palette.pane),
             );
             screen.path_input = row(inner, 1);
@@ -158,7 +178,7 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, border: Color, sc
                     style(palette.warning, palette.pane),
                 );
             } else {
-                let key = language.yes_key().to_ascii_uppercase().to_string();
+                let key = keymap.discard_key(language);
                 let hint = Message::new("explorer-delete-hint").with("key", key);
                 label(
                     frame,
@@ -193,7 +213,10 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, border: Color, sc
             label(
                 frame,
                 row(inner, 1),
-                &language.text("discard-hint"),
+                &Message::new("discard-hint")
+                    .with("discard", keymap.discard_key(language))
+                    .with("cancel", keymap.display("shortcut-cancel"))
+                    .render(language),
                 style(palette.muted, palette.pane),
             );
             buttons(
@@ -204,7 +227,9 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, border: Color, sc
                 screen,
             );
         }
-        Overlay::Git(git) => source_control::draw_dialog(frame, git, language, border, screen),
+        Overlay::Git(git) => {
+            source_control::draw_dialog(frame, git, language, border, keymap, screen)
+        }
         Overlay::None => {}
     }
 }

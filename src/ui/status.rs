@@ -33,7 +33,13 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &App, area: Rect) {
             .as_ref()
             .filter(|explorer| !explorer.languages.is_empty())
             .map_or_else(
-                || language.text("status-idle-hint").into_owned(),
+                || {
+                    Message::new("status-idle-hint")
+                        .with("menu", app.settings.shortcuts.display("shortcut-menu"))
+                        .with("focus", app.settings.shortcuts.display("shortcut-focus"))
+                        .render(language)
+                        .into_owned()
+                },
                 |explorer| explorer.languages.join(", "),
             ),
         Some(Tab::Image(tab)) => super::editor::image::status(tab, language),

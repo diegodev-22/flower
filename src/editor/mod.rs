@@ -8,6 +8,7 @@
 mod history;
 pub(crate) mod image;
 pub(crate) mod line_changes;
+pub(crate) mod search;
 pub(crate) mod snippets;
 pub(crate) mod syntax;
 pub(crate) mod text;

@@ -138,7 +138,7 @@ impl App {
 
     /// Shows only the scrollbars belonging to the hovered or dragged editor group.
     pub(crate) fn show_editor_scrollbars(&self, side: EditorSide, area: Rect) -> bool {
-        matches!(self.overlay, Overlay::None)
+        matches!(self.overlay, Overlay::None | Overlay::Find(_))
             && (self.pointer.is_some_and(|point| area.contains(point))
                 || matches!(self.scroll_drag, Some(ScrollDrag::Bar { pane: Pane::Editor(target), .. }) if target == side))
     }
@@ -187,7 +187,7 @@ impl App {
                 if matches!(self.overlay, Overlay::None) && screen.pane_divider.contains(point) {
                     self.scroll_drag = Some(ScrollDrag::Divider {
                         start_x: point.x,
-                        width: screen.explorer.width,
+                        width: screen.sidebar_width(),
                         resized: false,
                     });
                     return true;
@@ -226,7 +226,7 @@ impl App {
                         ExplorerSide::Left => delta,
                         ExplorerSide::Right => -delta,
                     };
-                    let available = screen.editor.width + screen.explorer.width;
+                    let available = screen.editor.width + screen.sidebar_width();
                     self.explorer_width = Some(clamp_explorer_width(
                         i32::from(width) + width_delta,
                         available,
@@ -345,21 +345,27 @@ impl App {
 
     fn scroll_pane_at(&self, point: Position, screen: &Screen) -> Option<Pane> {
         match self.overlay {
-            Overlay::None if screen.git_panel.contains(point) => Some(Pane::Git),
+            Overlay::None if self.git_panel_available() && screen.git_panel.contains(point) => {
+                Some(Pane::Git)
+            }
             Overlay::None if screen.terminal_panel.contains(point) => screen
                 .console_at(point)
                 .map(|grid| Pane::Console(grid.index)),
-            Overlay::None if screen.explorer.contains(point) => Some(if self.search.open {
-                Pane::Search
-            } else {
-                Pane::Explorer
-            }),
+            Overlay::None if screen.search_pane.contains(point) => Some(Pane::Search),
+            Overlay::None if self.explorer_available() && screen.explorer.contains(point) => {
+                Some(if self.search.open {
+                    Pane::Search
+                } else {
+                    Pane::Explorer
+                })
+            }
             Overlay::None if screen.editor.contains(point) => screen
                 .editor_view_at(point)
                 .map(|view| Pane::Editor(view.side)),
-            Overlay::Shortcuts { .. } if screen.shortcut_rows.contains(point) => {
-                Some(Pane::Shortcuts)
-            }
+            Overlay::Find(_) if !screen.find_popup.contains(point) => screen
+                .editor_view_at(point)
+                .map(|view| Pane::Editor(view.side)),
+            Overlay::Shortcuts(_) if screen.shortcut_rows.contains(point) => Some(Pane::Shortcuts),
             _ => None,
         }
     }
@@ -413,7 +419,7 @@ impl App {
                     Axis::Horizontal => (&mut explorer.left, screen.explorer_left_limit),
                 }
             }
-            (Overlay::None, Pane::Editor(side)) => {
+            (Overlay::None | Overlay::Find(_), Pane::Editor(side)) => {
                 let Some(target) = screen.editor_view(side) else {
                     return;
                 };
@@ -452,9 +458,10 @@ impl App {
                     Axis::Horizontal => (&mut view.left, target.left_limit),
                 }
             }
-            (Overlay::Shortcuts { top }, Pane::Shortcuts) if axis == Axis::Vertical => {
-                (top, last_row(shortcut_count(), screen.shortcut_rows))
-            }
+            (Overlay::Shortcuts(editor), Pane::Shortcuts) if axis == Axis::Vertical => (
+                &mut editor.top,
+                last_row(shortcut_count(), screen.shortcut_rows),
+            ),
             (Overlay::None, Pane::Git) if axis == Axis::Vertical => {
                 let last = self.git.last_row(screen.git_list.height);
                 (&mut self.git.top, last)

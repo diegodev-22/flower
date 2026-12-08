@@ -29,6 +29,17 @@ and guides affect only the display. In supported source files, typing an opening
 delimiter inserts its match; typing an existing closing delimiter moves past
 it.
 
+## Find in the current document
+
+Press `Ctrl+F` to open the search box in the upper-right corner of the active
+editor pane. It searches the text in memory, including unsaved changes. A
+single-line selection is used as the initial query.
+
+Use `Enter` and `Shift+Enter` or the arrow buttons to move through matches.
+**Aa** (`Alt+C`) matches case, and **ab** (`Alt+W`) matches whole words.
+Press `Esc` to close the box and return to the selected occurrence.
+Use `Ctrl+Shift+F` to search across the project instead.
+
 ## Tabs and split views
 
 Use `F7` / `F8` to switch tabs. `Ctrl+W` closes the active tab and

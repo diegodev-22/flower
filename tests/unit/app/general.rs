@@ -11,13 +11,13 @@ use std::{
 use crossterm::event::{Event, KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::{
     Terminal,
-    backend::TestBackend,
+    backend::{Backend, TestBackend},
     layout::Position,
     style::{Color, Modifier},
 };
 
 use crate::{
-    app::{GeneralField, GitAction, MenuItem},
+    app::{Focus, GeneralField, GitAction, MenuItem},
     settings::{BorderColor, EditingOption, ExplorerSide, Preferences, Theme},
 };
 
@@ -116,7 +116,13 @@ fn chooses_border_colors_and_draws_an_explicit_dark_background() -> io::Result<(
     ] {
         assert!(!screen_contains(&terminal, hint));
     }
-    assert_eq!(screen.general_fields.len(), 4);
+    assert_eq!(screen.general_fields.len(), 6);
+    let focused = screen.general_fields[0].area.as_position();
+    assert_eq!(
+        terminal.backend().buffer()[focused].bg,
+        Color::Rgb(43, 111, 163)
+    );
+    assert_eq!(terminal.backend().buffer()[focused].fg, Color::White);
     for (previous, next) in screen
         .general_fields
         .iter()
@@ -174,7 +180,7 @@ fn chooses_border_colors_and_draws_an_explicit_dark_background() -> io::Result<(
 }
 
 #[test]
-fn moves_the_collapsed_sidebar_to_the_right_and_restores_both_panels() -> io::Result<()> {
+fn hides_and_restores_the_explorer_and_git_sidebar_together() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
     let root = folder.path();
     let project = root.join("project");
@@ -186,15 +192,6 @@ fn moves_the_collapsed_sidebar_to_the_right_and_restores_both_panels() -> io::Re
     let mut terminal = Terminal::new(TestBackend::new(100, 25)).expect("test backend initializes");
     let left = render(&mut terminal, &mut app);
     assert_eq!(left.explorer.right(), left.editor.x);
-    mouse(
-        &mut app,
-        &left,
-        MouseEventKind::Moved,
-        left.explorer.as_position(),
-    );
-    let left = render(&mut terminal, &mut app);
-    click(&mut app, &left, left.explorer_toggle);
-
     open_general(&mut app);
     let screen = render(&mut terminal, &mut app);
     let side = screen
@@ -206,39 +203,17 @@ fn moves_the_collapsed_sidebar_to_the_right_and_restores_both_panels() -> io::Re
     let screen = render(&mut terminal, &mut app);
     assert!(screen_contains(&terminal, "Right"));
     assert!(
-        screen.explorer_rail.x < screen.editor.x,
+        screen.explorer.x < screen.editor.x,
         "draft does not move the sidebar"
     );
     click(&mut app, &screen, screen.accept);
     assert_eq!(settings().preferences.explorer_side, ExplorerSide::Right);
 
-    let rail = render(&mut terminal, &mut app);
-    assert_eq!(rail.editor.right(), rail.explorer_rail.x);
-    mouse(
-        &mut app,
-        &rail,
-        MouseEventKind::Moved,
-        rail.explorer_rail.as_position(),
-    );
-    let rail = render(&mut terminal, &mut app);
-    assert_eq!(rail.explorer_toggle.y, left.explorer_toggle.y);
-    assert!(rail.git_panel.is_empty());
-    assert_eq!(
-        terminal.backend().buffer()[(rail.explorer_toggle.x + 1, rail.explorer_toggle.y)].symbol(),
-        "‹"
-    );
-    click(&mut app, &rail, rail.explorer_toggle);
     let right = render(&mut terminal, &mut app);
     assert_eq!(right.editor.right(), right.explorer.x);
     assert_eq!(right.explorer.x, right.git_panel.x);
     assert_eq!(right.explorer.width, left.explorer.width);
     assert_eq!(right.git_panel.height, left.git_panel.height);
-    assert_eq!(
-        terminal.backend().buffer()[(right.explorer_toggle.x + 1, right.explorer_toggle.y)]
-            .symbol(),
-        "›"
-    );
-
     let divider = right.pane_divider.as_position();
     let wider = Position::new(divider.x - 8, divider.y);
     mouse(
@@ -262,25 +237,50 @@ fn moves_the_collapsed_sidebar_to_the_right_and_restores_both_panels() -> io::Re
     );
     assert_eq!(resized.explorer.width, right.explorer.width + 8);
     assert_eq!(resized.git_panel.width, resized.explorer.width);
-    mouse(
+    open_general(&mut app);
+    let draft = render(&mut terminal, &mut app);
+    click(
         &mut app,
-        &resized,
-        MouseEventKind::Moved,
-        resized.explorer.as_position(),
+        &draft,
+        general_next(&draft, GeneralField::HideExplorer),
     );
-    let resized = render(&mut terminal, &mut app);
-    click(&mut app, &resized, resized.explorer_toggle);
-    let rail = render(&mut terminal, &mut app);
-    assert_eq!(rail.explorer_rail.right(), resized.explorer.right());
-    mouse(
+    let draft = render(&mut terminal, &mut app);
+    assert_eq!(draft.explorer, resized.explorer);
+    click(&mut app, &draft, draft.accept);
+    assert!(settings().preferences.hide_explorer);
+    assert!(app.focus == Focus::Editor);
+    app.update_panel_visibility(Instant::now() + Duration::from_millis(65));
+    let sliding = render(&mut terminal, &mut app);
+    assert!(sliding.explorer.width > 0 && sliding.explorer.width < resized.explorer.width);
+    assert_eq!(sliding.explorer.width, sliding.git_panel.width);
+    app.update_panel_visibility(Instant::now() + Duration::from_millis(160));
+    let hidden = render(&mut terminal, &mut app);
+    assert!(hidden.explorer.is_empty() && hidden.explorer_rows.is_empty());
+    assert!(hidden.git_panel.is_empty() && hidden.git_buttons.is_empty());
+    assert!(hidden.pane_divider.is_empty());
+    assert_eq!(hidden.editor.width, 100);
+    key(&mut app, &hidden, KeyCode::F(6), KeyModifiers::NONE);
+    assert!(app.focus == Focus::Editor);
+
+    app.git_action(GitAction::Toggle);
+    assert!(app.git.visible, "the saved Git panel state is kept");
+    assert!(render(&mut terminal, &mut app).git_panel.is_empty());
+    key(&mut app, &hidden, KeyCode::Char('p'), KeyModifiers::CONTROL);
+    let search = render(&mut terminal, &mut app);
+    assert!(search.explorer.is_empty() && search.git_panel.is_empty());
+    assert!(!search.search_input.is_empty());
+    key(&mut app, &search, KeyCode::Esc, KeyModifiers::NONE);
+    assert_eq!(render(&mut terminal, &mut app).editor.width, 100);
+
+    open_general(&mut app);
+    let draft = render(&mut terminal, &mut app);
+    click(
         &mut app,
-        &rail,
-        MouseEventKind::Moved,
-        rail.explorer_rail.as_position(),
+        &draft,
+        general_next(&draft, GeneralField::HideExplorer),
     );
-    let rail = render(&mut terminal, &mut app);
-    assert_eq!(rail.explorer_toggle.y, resized.explorer_toggle.y);
-    click(&mut app, &rail, rail.explorer_toggle);
+    click(&mut app, &draft, draft.accept);
+    app.update_panel_visibility(Instant::now() + Duration::from_millis(160));
     let restored = render(&mut terminal, &mut app);
     assert_eq!(restored.explorer, resized.explorer);
     assert_eq!(restored.git_panel, resized.git_panel);
@@ -289,6 +289,55 @@ fn moves_the_collapsed_sidebar_to_the_right_and_restores_both_panels() -> io::Re
     let reopened = render(&mut terminal, &mut reopened);
     assert_eq!(reopened.explorer.x, resized.explorer.x);
     assert_eq!(reopened.explorer.width, resized.explorer.width);
+    Ok(())
+}
+
+#[test]
+fn animates_the_menu_bar_on_pointer_activity_and_expires_while_the_pointer_stays() -> io::Result<()>
+{
+    let folder = tempfile::tempdir()?;
+    let root = folder.path();
+    let settings = || Settings::at(root.join("config"), root.join("state"));
+    let mut app = App::start(root.to_path_buf(), settings(), Some(root));
+    let mut terminal = Terminal::new(TestBackend::new(100, 24)).expect("test backend initializes");
+    open_general(&mut app);
+    let draft = render(&mut terminal, &mut app);
+    click(
+        &mut app,
+        &draft,
+        general_next(&draft, GeneralField::AutoHideMenu),
+    );
+    click(&mut app, &draft, draft.accept);
+    assert!(settings().preferences.auto_hide_menu);
+    let shown = render(&mut terminal, &mut app);
+    let point = shown.menu_reveal_area.as_position();
+    mouse(&mut app, &shown, MouseEventKind::Moved, point);
+    let deadline = app.panel_visibility_deadline(Instant::now()).unwrap();
+    assert!(!app.update_panel_visibility(deadline - Duration::from_millis(1)));
+    app.update_panel_visibility(deadline);
+    app.update_panel_visibility(deadline + Duration::from_millis(80));
+    let sliding = render(&mut terminal, &mut app);
+    assert!(sliding.topbar.height > 0 && sliding.topbar.height < shown.topbar.height);
+    app.update_panel_visibility(deadline + Duration::from_millis(160));
+    let hidden = render(&mut terminal, &mut app);
+    assert!(hidden.topbar.is_empty() && hidden.menu_buttons.is_empty());
+    assert!(hidden.editor.height > shown.editor.height);
+    assert_eq!(app.pointer, Some(point));
+
+    mouse(
+        &mut app,
+        &hidden,
+        MouseEventKind::Moved,
+        Position::new(point.x + 1, point.y),
+    );
+    app.update_panel_visibility(Instant::now() + Duration::from_millis(160));
+    let reopened = render(&mut terminal, &mut app);
+    assert_eq!(shown.topbar, reopened.topbar);
+    key(&mut app, &reopened, KeyCode::F(10), KeyModifiers::NONE);
+    assert!(!render(&mut terminal, &mut app).menu_rows.is_empty());
+    let deadline = app.panel_visibility_deadline(Instant::now()).unwrap();
+    app.update_panel_visibility(deadline);
+    assert!(render(&mut terminal, &mut app).menu_rows.is_empty());
     Ok(())
 }
 
@@ -332,15 +381,42 @@ fn previews_and_persists_the_theme_and_recolors_an_open_document() -> io::Result
 
     open_general(&mut app);
     let screen = render(&mut terminal, &mut app);
-    for code in [KeyCode::Up, KeyCode::Right, KeyCode::Enter] {
+    for code in [
+        KeyCode::Up,
+        KeyCode::Up,
+        KeyCode::Up,
+        KeyCode::Right,
+        KeyCode::Enter,
+    ] {
         key(&mut app, &screen, code, KeyModifiers::NONE);
     }
     render(&mut terminal, &mut app);
     let cells = terminal.backend().buffer();
     assert_eq!(cells[keyword].fg, Color::Rgb(101, 53, 134));
     assert_eq!(cells[keyword].bg, Color::Rgb(245, 247, 250));
-    assert!(cells[keyword].modifier.contains(Modifier::UNDERLINED));
+    assert!(!cells[keyword].modifier.contains(Modifier::UNDERLINED));
+    assert_eq!(terminal.backend_mut().get_cursor_position(), Ok(keyword));
     assert_eq!(settings().preferences.theme, Theme::Light);
+
+    open_general(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    let theme = screen
+        .general_fields
+        .iter()
+        .find(|target| target.field == GeneralField::Theme)
+        .expect("theme selector is visible");
+    click(&mut app, &screen, theme.next);
+    let screen = render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "Terminal"));
+    assert_eq!(
+        terminal.backend().buffer()[Position::ORIGIN].bg,
+        Color::Reset
+    );
+    assert_eq!(terminal.backend().buffer()[keyword].bg, Color::Reset);
+    assert_eq!(settings().preferences.theme, Theme::Light);
+    click(&mut app, &screen, screen.accept);
+    assert_eq!(settings().preferences.theme, Theme::Terminal);
+    assert_eq!(fs::read_to_string(root.join("config/theme"))?, "terminal\n");
     Ok(())
 }
 
@@ -379,9 +455,7 @@ fn colors_both_menus_and_their_dialogs_and_scrolls_grouped_shortcuts() -> io::Re
     assert!(screen_contains(&terminal, "Settings › Keyboard Shortcuts"));
     assert!(screen_contains(&terminal, "Close [Esc]"));
     assert!(!screen_contains(&terminal, "Mouse wheel"));
-    for heading in ["Interface", "Files and tabs"] {
-        assert!(screen_contains(&terminal, heading));
-    }
+    assert!(screen_contains(&terminal, "Interface"));
     app.handle(
         Event::Mouse(MouseEvent {
             kind: MouseEventKind::ScrollDown,
@@ -391,7 +465,7 @@ fn colors_both_menus_and_their_dialogs_and_scrolls_grouped_shortcuts() -> io::Re
         }),
         &screen,
     );
-    assert!(matches!(app.overlay, Overlay::Shortcuts { top } if top > 0));
+    assert!(matches!(&app.overlay, Overlay::Shortcuts(editor) if editor.top > 0));
     key(&mut app, &screen, KeyCode::End, KeyModifiers::NONE);
     let screen = render(&mut terminal, &mut app);
     assert!(screen_contains(&terminal, "Insert a line break"));
@@ -457,6 +531,8 @@ fn shares_applied_preferences_across_instances_and_preserves_open_drafts() -> io
     for code in [
         KeyCode::Right,
         KeyCode::Up,
+        KeyCode::Up,
+        KeyCode::Up,
         KeyCode::Right,
         KeyCode::Up,
         KeyCode::Right,
@@ -504,6 +580,15 @@ fn open_general(app: &mut App) {
     for code in [KeyCode::F(10), KeyCode::Right, KeyCode::Enter] {
         key(app, &Screen::default(), code, KeyModifiers::NONE);
     }
+}
+
+fn general_next(screen: &Screen, field: GeneralField) -> ratatui::layout::Rect {
+    screen
+        .general_fields
+        .iter()
+        .find(|target| target.field == field)
+        .expect("field is visible")
+        .next
 }
 
 fn assert_popup_border(terminal: &Terminal<TestBackend>, color: Color) {

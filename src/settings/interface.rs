@@ -20,16 +20,19 @@ pub(crate) enum Theme {
     #[default]
     Dark,
     Light,
+    /// Inherits the terminal's default colors and ANSI palette.
+    Terminal,
 }
 
 impl Theme {
-    pub(crate) const ALL: [Self; 2] = [Self::Dark, Self::Light];
+    pub(crate) const ALL: [Self; 3] = [Self::Dark, Self::Light, Self::Terminal];
 
     /// Returns the persisted identifier and the localized name.
     pub(crate) fn details(self) -> (&'static str, &'static str) {
         match self {
             Self::Dark => ("dark", "theme-dark"),
             Self::Light => ("light", "theme-light"),
+            Self::Terminal => ("terminal", "theme-terminal"),
         }
     }
 }

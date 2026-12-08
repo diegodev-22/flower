@@ -8,6 +8,7 @@
 mod border_color;
 mod editing;
 mod interface;
+pub(crate) mod shortcuts;
 mod workspace;
 
 use std::{
@@ -18,6 +19,7 @@ use std::{
 };
 
 use directories::ProjectDirs;
+use shortcuts::{Chord, ShortcutError, Shortcuts};
 
 use crate::i18n::Language;
 pub(crate) use border_color::BorderColor;
@@ -34,6 +36,8 @@ pub(crate) struct Preferences {
     pub(crate) border_color: BorderColor,
     pub(crate) explorer_side: ExplorerSide,
     pub(crate) theme: Theme,
+    pub(crate) hide_explorer: bool,
+    pub(crate) auto_hide_menu: bool,
     pub(crate) editing: EditingPreferences,
 }
 
@@ -77,6 +81,8 @@ impl Preferences {
                 .into_iter()
                 .find(|theme| theme.details().0 == text)
         });
+        let hide_explorer = read_toggle(folder, "hide-explorer", previous.hide_explorer);
+        let auto_hide_menu = read_toggle(folder, "auto-hide-menu", previous.auto_hide_menu);
         let mut editing = EditingPreferences::default();
         for option in EditingOption::ALL {
             let enabled = read_choice(
@@ -93,6 +99,8 @@ impl Preferences {
             border_color,
             explorer_side,
             theme,
+            hide_explorer,
+            auto_hide_menu,
             editing,
         }
     }
@@ -112,6 +120,12 @@ impl Preferences {
         if self.theme != baseline.theme {
             updated.theme = self.theme;
         }
+        if self.hide_explorer != baseline.hide_explorer {
+            updated.hide_explorer = self.hide_explorer;
+        }
+        if self.auto_hide_menu != baseline.auto_hide_menu {
+            updated.auto_hide_menu = self.auto_hide_menu;
+        }
         for option in EditingOption::ALL {
             let enabled = self.editing.enabled(option);
             if enabled != baseline.editing.enabled(option) {
@@ -125,6 +139,7 @@ impl Preferences {
 #[derive(Default)]
 pub(crate) struct Settings {
     pub(crate) preferences: Preferences,
+    pub(crate) shortcuts: Shortcuts,
     saved_preferences: Preferences,
     pub(crate) explorer_width: Option<u16>,
     config_dir: Option<PathBuf>,
@@ -148,6 +163,7 @@ impl Settings {
         let preferences = Preferences::load(&config_dir, Preferences::default());
         Self {
             preferences,
+            shortcuts: Shortcuts::load(&config_dir).unwrap_or_default(),
             saved_preferences: preferences,
             explorer_width: interface::load_explorer_width(&state_dir),
             config_dir: Some(config_dir),
@@ -156,23 +172,41 @@ impl Settings {
         }
     }
 
-    /// Reads shared preferences without discarding settings that failed to save locally.
+    /// Reads shared settings and reports whether the keyboard bindings changed.
     ///
     /// The fast check uses the directory timestamp because Noria replaces files
     /// atomically. Periodic forced reads also catch in-place edits and filesystems
-    /// with coarse timestamps.
-    pub(crate) fn sync_preferences(&mut self, force: bool) {
+    /// with coarse timestamps. Unsaved local preferences are preserved.
+    pub(crate) fn sync_preferences(&mut self, force: bool) -> bool {
         let Some(folder) = &self.config_dir else {
-            return;
+            return false;
         };
         let modified = config_modified(folder);
         if !force && modified == self.config_modified {
-            return;
+            return false;
         }
         self.config_modified = modified;
         let saved = Preferences::load(folder, self.saved_preferences);
         self.preferences = self.preferences.rebase(self.saved_preferences, saved);
         self.saved_preferences = saved;
+        if let Ok(shortcuts) = Shortcuts::load(folder)
+            && self.shortcuts != shortcuts
+        {
+            self.shortcuts = shortcuts;
+            return true;
+        }
+        false
+    }
+
+    /// Saves one override, without changing the active bindings on failure.
+    pub(crate) fn save_shortcut(
+        &mut self,
+        row: usize,
+        chord: Option<Chord>,
+    ) -> Result<(), ShortcutError> {
+        let folder = self.config_dir.as_deref().ok_or(ShortcutError::Storage)?;
+        self.shortcuts = Shortcuts::save(folder, row, chord)?;
+        Ok(())
     }
 
     /// Applies the choices immediately and saves each changed preference.
@@ -212,7 +246,40 @@ impl Settings {
         } else {
             Ok(())
         };
-        let mut result = language.and(border).and(explorer_side).and(theme);
+        let explorer_visibility =
+            if preferences.hide_explorer != self.saved_preferences.hide_explorer {
+                self.write_preference(
+                    "hide-explorer",
+                    if preferences.hide_explorer {
+                        "true"
+                    } else {
+                        "false"
+                    },
+                )
+                .map(|()| self.saved_preferences.hide_explorer = preferences.hide_explorer)
+            } else {
+                Ok(())
+            };
+        let menu_visibility = if preferences.auto_hide_menu != self.saved_preferences.auto_hide_menu
+        {
+            self.write_preference(
+                "auto-hide-menu",
+                if preferences.auto_hide_menu {
+                    "true"
+                } else {
+                    "false"
+                },
+            )
+            .map(|()| self.saved_preferences.auto_hide_menu = preferences.auto_hide_menu)
+        } else {
+            Ok(())
+        };
+        let mut result = language
+            .and(border)
+            .and(explorer_side)
+            .and(theme)
+            .and(explorer_visibility)
+            .and(menu_visibility);
         for option in EditingOption::ALL {
             let enabled = preferences.editing.enabled(option);
             if self.saved_preferences.editing.enabled(option) != enabled {
@@ -264,6 +331,10 @@ fn config_modified(folder: &Path) -> Option<SystemTime> {
     fs::metadata(folder)
         .and_then(|metadata| metadata.modified())
         .ok()
+}
+
+fn read_toggle(folder: &Path, name: &str, previous: bool) -> bool {
+    read_choice(folder, name, previous, false, |text| text.parse().ok())
 }
 
 fn read_choice<T>(

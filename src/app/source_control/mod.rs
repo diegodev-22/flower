@@ -632,14 +632,17 @@ impl App {
         self.overlay = Overlay::None;
         match action {
             GitAction::Toggle => {
-                self.git.visible = self.explorer_collapsed || !self.git.visible;
+                if self.settings.preferences.hide_explorer {
+                    self.set_status(Some(Message::new("git-sidebar-hidden")));
+                    return;
+                }
+                self.git.visible = !self.git.visible;
                 if self.git.visible {
-                    self.set_explorer_collapsed(false);
                     self.focus = Focus::Git;
                     self.git.editing_message = false;
                     self.refresh_source_control(true);
                 } else if self.focus == Focus::Git {
-                    self.focus = Focus::Explorer;
+                    self.focus = self.workspace_focus();
                 }
                 return;
             }
@@ -650,7 +653,6 @@ impl App {
             GitAction::Refresh => {
                 self.git.notice = None;
                 self.git.hover = hover::CommitHover::default();
-                self.set_explorer_collapsed(false);
                 self.git.visible = true;
                 self.refresh_source_control(true);
                 return;
@@ -681,7 +683,6 @@ impl App {
             GitAction::Init if self.git.repo.is_none() && !self.git.needs_poll() => Operation::Init,
             _ => {
                 let Some(repo) = &self.git.repo else {
-                    self.set_explorer_collapsed(false);
                     self.git.visible = true;
                     self.refresh_source_control(true);
                     return;

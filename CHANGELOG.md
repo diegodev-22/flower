@@ -9,6 +9,13 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Find text in the active editor document with `Ctrl+F`. The compact search
+  shows the current match count, wraps in both directions, and can match
+  case or whole words without searching the rest of the project.
+- Auto-hide the top menu bar after five seconds of pointer inactivity. Move
+  the pointer over the top of the workbench to reveal it with a short transition.
+- Customize keyboard shortcuts in Settings, with conflict messages that name
+  the existing action and its section, plus per-binding reset to defaults.
 - Toggle overwrite mode in editable files with `Insert`, with an `INS`/`OVR`
   indicator in the status bar.
 - Forward mouse input, including wheel scrolling, to terminal applications
@@ -22,8 +29,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Search project files, folders, and text from the Explorer toolbar. Use
   `Ctrl+P` for paths or `Ctrl+Shift+F` for content, and open text matches
   directly in the editor.
-- Choose a Light or Dark theme in General settings. Preview the theme before
-  applying it across the workbench and other open Noria instances.
+- Choose a Light, Dark, or Terminal theme in General settings. Terminal mode
+  inherits the terminal's default colors and keeps its background transparent.
+  Preview the theme before applying it across the workbench and other open
+  Noria instances.
 - Hover over a commit in Git / GitHub to see its author, date and time, commit
   message and short hash, and counts for changed files, insertions, and deletions.
   Long messages wrap, with mouse-wheel scrolling when they exceed the terminal height.
@@ -32,10 +41,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Right-click Explorer entries to rename them, move them to the trash, or
   create a file inside a folder.
 - Create files and folders from the Explorer toolbar, which appears on hover.
-- Collapse the Explorer and Git / GitHub into a slim sidebar and expand them
-  again without losing the current panel layout.
 - Choose the left or right edge for the Explorer and Git / GitHub in the
-  compact General settings form. The collapsed sidebar stays on the chosen edge.
+  compact General settings form.
 - Offer visual wrapping, line numbers, indentation guides, and bracket pairing
   in Editing settings, using General-style state selectors without row backgrounds.
 - Mark added lines in green and modified lines in yellow with solid bars
@@ -128,6 +135,10 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Increase contrast for document matches, text selections, and keyboard-focused
+  items.
+- Move sidebar visibility to General settings. The Explorer and Git / GitHub
+  slide out of view together, and project search stays available independently.
 - Draw continuous Explorer tree branches with elbows for the last sibling.
   The guides also follow provisional files and folders during creation.
 - Synchronize vertical scrolling between Markdown source and its split preview.
@@ -186,6 +197,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Remove the underline beneath the text cursor while keeping the native caret.
 - Render image previews with native Sixel pixels in Windows Terminal, keeping
   fine details that were lost in character-cell previews.
 - Keep the Git commit tooltip next to the mouse pointer and flip it away from

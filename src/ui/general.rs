@@ -18,11 +18,12 @@ pub(super) fn draw(
     frame: &mut UiFrame<'_, '_>,
     language: Language,
     general: &General,
+    cancel_key: &str,
     screen: &mut Screen,
 ) {
     let palette = frame.palette;
     let border = palette.border(general.preferences.border_color);
-    let inner = settings_dialog(frame, (72, 11), language, "settings-general", border);
+    let inner = settings_dialog(frame, (72, 13), language, "settings-general", border);
     if inner.is_empty() {
         return;
     }
@@ -59,20 +60,30 @@ pub(super) fn draw(
                 general.preferences.theme.details().1,
                 None,
             ),
+            GeneralField::HideExplorer => (
+                "settings-hide-explorer",
+                toggle_label(general.preferences.hide_explorer),
+                None,
+            ),
+            GeneralField::AutoHideMenu => (
+                "settings-auto-hide-menu",
+                toggle_label(general.preferences.auto_hide_menu),
+                None,
+            ),
         };
         let focused = general.field == field;
         let heading_style = if focused {
-            style(border, palette.pane).add_modifier(Modifier::BOLD)
+            palette.selected_text().add_modifier(Modifier::BOLD)
         } else {
             style(palette.text, palette.pane)
         };
         let arrow_style = if focused {
-            style(palette.ink, palette.accent)
+            palette.selected_text().add_modifier(Modifier::BOLD)
         } else {
             style(palette.text, palette.bar)
         };
         let value_style = if focused {
-            style(palette.text, palette.bar).add_modifier(Modifier::BOLD)
+            palette.selected_text().add_modifier(Modifier::BOLD)
         } else {
             style(palette.text, palette.bar)
         };
@@ -109,7 +120,15 @@ pub(super) fn draw(
         frame,
         row(inner, actions_row),
         &language.text("button-apply"),
-        &format!("{} [Esc]", language.text("button-cancel")),
+        &format!("{} [{cancel_key}]", language.text("button-cancel")),
         screen,
     );
+}
+
+fn toggle_label(enabled: bool) -> &'static str {
+    if enabled {
+        "settings-enabled"
+    } else {
+        "settings-disabled"
+    }
 }

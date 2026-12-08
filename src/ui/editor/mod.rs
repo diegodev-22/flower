@@ -6,6 +6,7 @@
 //! effects are measured in the same cells as the rendered text.
 
 mod comparison;
+pub(super) mod find;
 pub(super) mod image;
 mod line_markers;
 mod markdown;
@@ -214,6 +215,13 @@ fn draw_editor_view(
 ) {
     let palette = frame.palette;
     let base = palette.canvas();
+    let area = if side == app.editor_side && matches!(app.overlay, Overlay::Find(_)) {
+        let (popup, source) = find::reserve(area);
+        screen.find_popup = popup;
+        source
+    } else {
+        area
+    };
     let mut target = EditorViewTarget {
         side,
         area,
@@ -232,7 +240,10 @@ fn draw_editor_view(
             label(
                 frame,
                 row(area, 1),
-                &app.language().text("editor-open-hint"),
+                &crate::i18n::Message::new("editor-open-hint")
+                    .with("open", app.settings.shortcuts.display("command-open-file"))
+                    .with("menu", app.settings.shortcuts.display("shortcut-menu"))
+                    .render(app.language()),
                 base.fg(palette.muted),
             );
         }
@@ -509,7 +520,7 @@ pub(super) fn draw_completion(frame: &mut UiFrame<'_, '_>, app: &App, screen: &S
         .enumerate()
     {
         let colors = if first + offset == selected {
-            style(palette.ink, palette.accent)
+            palette.selected_text()
         } else {
             style(palette.text, palette.bar)
         };

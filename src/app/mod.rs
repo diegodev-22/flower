@@ -8,6 +8,7 @@
 mod clipboard;
 mod completion;
 mod consoles;
+mod document_find;
 mod editor_tabs;
 mod explorer;
 mod general;
@@ -15,8 +16,10 @@ mod images;
 mod input;
 mod line_markers;
 mod menu;
+mod panel_visibility;
 mod scroll;
 mod search;
+mod shortcut_editor;
 mod source_control;
 #[cfg(test)]
 #[path = "../../tests/unit/app/mod.rs"]
@@ -38,6 +41,7 @@ use crate::{
 };
 use clipboard::Clipboard;
 pub(crate) use consoles::{ConsoleAction, Consoles};
+pub(crate) use document_find::{DocumentFind, FindAction};
 pub(crate) use editor_tabs::{EditorSide, Tab};
 use explorer::Explorer;
 pub(crate) use explorer::{
@@ -45,8 +49,9 @@ pub(crate) use explorer::{
 };
 pub(crate) use general::{Editing, General, GeneralField};
 pub(crate) use images::{ImageState, ImageTab};
-pub(crate) use menu::{Menu, MenuItem, ShortcutRow, shortcut_count, shortcuts};
+pub(crate) use menu::{Menu, MenuItem};
 pub(crate) use search::{ProjectSearch, SearchAction, SearchMode};
+pub(crate) use shortcut_editor::{ShortcutEditor, shortcut_count, shortcut_title};
 pub(crate) use source_control::{
     CommitComparison, CommitFile, DiffLine, GITHUB_CLI_INSTALL, GitAction, GitDecoration,
     GitDialog, GithubSetupAction, HISTORY_GRAPH_COLUMNS, HistoryRow, Repository, SourceControl,
@@ -77,6 +82,7 @@ pub(crate) enum Command {
     OpenFile,
     SearchPaths,
     SearchText,
+    FindInDocument,
     Save,
     SaveAll,
     MarkdownPreview,
@@ -87,19 +93,20 @@ pub(crate) enum Command {
 }
 
 impl Command {
-    fn details(self) -> (&'static str, &'static str) {
+    pub(crate) fn label(self) -> &'static str {
         match self {
-            Self::OpenFolder => ("command-open-folder", "Ctrl+Shift+O"),
-            Self::OpenFile => ("command-open-file", "Ctrl+O"),
-            Self::SearchPaths => ("command-search-paths", "Ctrl+P"),
-            Self::SearchText => ("command-search-text", "Ctrl+Shift+F"),
-            Self::Save => ("command-save", "Ctrl+S"),
-            Self::SaveAll => ("command-save-all", "Ctrl+Shift+S"),
-            Self::MarkdownPreview => ("command-markdown-preview", "F9"),
-            Self::MarkdownPreviewToSide => ("command-markdown-preview-side", "Shift+F9"),
-            Self::CloseTab => ("command-close-tab", "Ctrl+W"),
-            Self::CloseAllTabs => ("command-close-all-tabs", "Ctrl+Shift+F4"),
-            Self::Quit => ("command-quit", "Ctrl+Q"),
+            Self::OpenFolder => "command-open-folder",
+            Self::OpenFile => "command-open-file",
+            Self::SearchPaths => "command-search-paths",
+            Self::SearchText => "command-search-text",
+            Self::FindInDocument => "command-find-in-document",
+            Self::Save => "command-save",
+            Self::SaveAll => "command-save-all",
+            Self::MarkdownPreview => "command-markdown-preview",
+            Self::MarkdownPreviewToSide => "command-markdown-preview-side",
+            Self::CloseTab => "command-close-tab",
+            Self::CloseAllTabs => "command-close-all-tabs",
+            Self::Quit => "command-quit",
         }
     }
 }
@@ -113,9 +120,8 @@ pub(crate) enum Overlay {
     },
     General(General),
     Editing(Editing),
-    Shortcuts {
-        top: usize,
-    },
+    Shortcuts(ShortcutEditor),
+    Find(Box<DocumentFind>),
     OpenPath {
         command: Command,
         input: Box<TextBuffer>,
@@ -168,6 +174,7 @@ pub(crate) struct App {
     workspace_save_failed: bool,
     pub(crate) explorer: Option<Explorer>,
     pub(crate) search: ProjectSearch,
+    last_find_query: String,
     pub(crate) tabs: Vec<Tab>,
     image_job: Option<images::ImageJob>,
     pending_project: Option<Explorer>,
@@ -183,10 +190,10 @@ pub(crate) struct App {
     pub(crate) focus: Focus,
     pub(crate) overlay: Overlay,
     status: Option<StatusNotice>,
+    panel_visibility: panel_visibility::PanelVisibility,
     pub(crate) pointer: Option<Position>,
     pointer_hover: bool,
     pub(crate) explorer_width: Option<u16>,
-    pub(crate) explorer_collapsed: bool,
     pub(crate) consoles: Consoles,
     pub(crate) git: SourceControl,
     syntax_worker: SyntaxWorker,
@@ -209,6 +216,7 @@ impl App {
             workspace_save_failed: false,
             explorer: None,
             search: ProjectSearch::default(),
+            last_find_query: String::new(),
             tabs: Vec::new(),
             image_job: None,
             pending_project: None,
@@ -220,10 +228,10 @@ impl App {
             focus: Focus::Editor,
             overlay: Overlay::None,
             status: None,
+            panel_visibility: panel_visibility::PanelVisibility::new(false, false, Instant::now()),
             pointer: None,
             pointer_hover: false,
             explorer_width: None,
-            explorer_collapsed: false,
             consoles: Consoles::default(),
             git: source_control::SourceControl::default(),
             syntax_worker: SyntaxWorker::default(),
@@ -242,6 +250,11 @@ impl App {
         app.explorer_width = settings.explorer_width;
         let store = settings.workspace_store();
         app.settings = settings;
+        app.panel_visibility = panel_visibility::PanelVisibility::new(
+            app.settings.preferences.hide_explorer,
+            app.settings.preferences.auto_hide_menu,
+            Instant::now(),
+        );
         let registration_error = match store {
             Ok(store) => {
                 app.workspace_store = store;
@@ -264,6 +277,23 @@ impl App {
 
     pub(crate) fn language(&self) -> Language {
         self.settings.preferences.language
+    }
+
+    fn explorer_available(&self) -> bool {
+        !self.settings.preferences.hide_explorer || self.search.open
+    }
+
+    /// Reports whether the Git panel can receive input, independently of its saved open state.
+    fn git_panel_available(&self) -> bool {
+        self.git.visible && !self.settings.preferences.hide_explorer
+    }
+
+    fn workspace_focus(&self) -> Focus {
+        if self.explorer_available() {
+            Focus::Explorer
+        } else {
+            Focus::Editor
+        }
     }
 
     fn set_status(&mut self, message: Option<Message>) {
@@ -312,6 +342,7 @@ impl App {
         match command {
             Command::SearchPaths => self.open_search(SearchMode::Paths),
             Command::SearchText => self.open_search(SearchMode::Text),
+            Command::FindInDocument => self.open_document_find(),
             Command::OpenFolder | Command::OpenFile => {
                 self.overlay = Overlay::OpenPath {
                     command,
@@ -377,6 +408,7 @@ impl App {
 
     /// Cancels the current overlay and any project switch waiting for confirmation.
     fn cancel_overlay(&mut self) {
+        self.remember_document_find();
         self.pending_project = None;
         self.overlay = Overlay::None;
     }

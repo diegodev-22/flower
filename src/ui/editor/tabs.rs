@@ -61,7 +61,7 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &App, area: Rect, screen: &
         }
         let tab = Rect::new(x, area.y, widths[index].min(available), 1);
         let tab_style = if index == active {
-            style(palette.ink, palette.accent).add_modifier(Modifier::BOLD)
+            palette.selected_text().add_modifier(Modifier::BOLD)
         } else {
             style(palette.text, palette.bar)
         };

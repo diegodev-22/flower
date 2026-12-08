@@ -111,7 +111,7 @@ fn scrollbars_drag_independently_in_editor_explorer_and_shortcuts() -> io::Resul
     let screen = render(&mut terminal, &mut app);
     let last = shortcut_count() - usize::from(screen.shortcut_rows.height);
     drag_to_end(&mut app, &screen, screen.shortcut_scroll);
-    assert!(matches!(app.overlay, Overlay::Shortcuts { top } if top == last));
+    assert!(matches!(&app.overlay, Overlay::Shortcuts(editor) if editor.top == last));
     let screen = render(&mut terminal, &mut app);
     mouse(
         &mut app,
@@ -119,7 +119,7 @@ fn scrollbars_drag_independently_in_editor_explorer_and_shortcuts() -> io::Resul
         MouseEventKind::ScrollUp,
         screen.shortcut_scroll.thumb.as_position(),
     );
-    assert!(matches!(app.overlay, Overlay::Shortcuts { top } if top == last - 3));
+    assert!(matches!(&app.overlay, Overlay::Shortcuts(editor) if editor.top == last - 3));
     Ok(())
 }
 

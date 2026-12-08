@@ -15,8 +15,8 @@ use ratatui::{
 
 use crate::{
     app::{
-        ConsoleAction, EditorSide, GeneralField, GitAction, GithubSetupAction, Menu, MenuItem,
-        SearchAction,
+        ConsoleAction, EditorSide, FindAction, GeneralField, GitAction, GithubSetupAction, Menu,
+        MenuItem, SearchAction,
     },
     settings::EditingOption,
 };
@@ -27,10 +27,10 @@ use super::ScrollTarget;
 #[derive(Default)]
 pub(crate) struct Screen {
     pub(crate) topbar: Rect,
+    pub(crate) menu_reveal_area: Rect,
     pub(crate) menu_buttons: Vec<(Menu, Rect)>,
     pub(crate) explorer: Rect,
-    pub(crate) explorer_rail: Rect,
-    pub(crate) explorer_toggle: Rect,
+    pub(crate) search_pane: Rect,
     pub(crate) explorer_search: Rect,
     pub(crate) explorer_new_file: Rect,
     pub(crate) explorer_new_folder: Rect,
@@ -44,6 +44,9 @@ pub(crate) struct Screen {
     pub(crate) search_results: Rect,
     pub(crate) search_scroll: ScrollTarget,
     pub(crate) editor: Rect,
+    pub(crate) find_popup: Rect,
+    pub(crate) find_input: Rect,
+    pub(crate) find_buttons: Vec<(FindAction, Rect)>,
     pub(crate) editor_views: Vec<EditorViewTarget>,
     pub(crate) image_views: Vec<ImageTarget>,
     pub(super) native_images: bool,
@@ -63,6 +66,8 @@ pub(crate) struct Screen {
     pub(crate) menu_rows: Vec<(MenuItem, Rect)>,
     pub(crate) general_fields: Vec<GeneralTarget>,
     pub(crate) shortcut_rows: Rect,
+    pub(crate) shortcut_bindings: Vec<(usize, Rect)>,
+    pub(crate) shortcut_reset: Rect,
     pub(crate) shortcut_scroll: ScrollTarget,
     pub(crate) path_input: Rect,
     pub(crate) accept: Rect,
@@ -150,6 +155,16 @@ pub(crate) struct EditingTarget {
 }
 
 impl Screen {
+    /// Width of the sidebar currently sharing horizontal space with the editor.
+    pub(crate) fn sidebar_width(&self) -> u16 {
+        [self.explorer, self.git_panel, self.search_pane]
+            .into_iter()
+            .filter(|area| !area.is_empty())
+            .map(|area| area.width)
+            .max()
+            .unwrap_or_default()
+    }
+
     pub(crate) fn editor_view(&self, side: EditorSide) -> Option<&EditorViewTarget> {
         self.editor_views.iter().find(|view| view.side == side)
     }

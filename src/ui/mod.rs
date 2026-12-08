@@ -40,7 +40,6 @@ pub(crate) use screen::{ImageTarget, Panel, Screen};
 pub(crate) use scrollbar::{Axis, ScrollTarget};
 
 const MIN_EXPLORER_WIDTH: u16 = 10;
-const EXPLORER_RAIL_WIDTH: u16 = 5;
 const MIN_EDITOR_WIDTH: u16 = 16;
 /// Minimum split width including its scrollbar, preserving 24 PTY columns.
 pub(crate) const MIN_CONSOLE_GRID_WIDTH: u16 = 25;
@@ -77,7 +76,8 @@ fn draw_workbench(
     let palette = frame.palette;
     let border = palette.border(app.settings.preferences.border_color);
     frame.render_widget(Block::default().style(palette.canvas()), bounds);
-    let topbar_height = if bounds.height >= 5 { 3 } else { 1 };
+    let menu_height = if bounds.height >= 5 { 3 } else { 1 };
+    let topbar_height = app.menu_height(menu_height);
     let [topbar, workbench, footer] = Layout::vertical([
         Constraint::Length(topbar_height),
         Constraint::Min(0),
@@ -89,16 +89,20 @@ fn draw_workbench(
     } else {
         workbench.width / 3
     };
-    let resizable =
-        !app.explorer_collapsed && workbench.width >= MIN_EXPLORER_WIDTH + MIN_EDITOR_WIDTH + 2;
-    let explorer_width = if app.explorer_collapsed {
-        EXPLORER_RAIL_WIDTH.min(workbench.width.saturating_sub(1))
-    } else if resizable {
+    let can_resize = workbench.width >= MIN_EXPLORER_WIDTH + MIN_EDITOR_WIDTH + 2;
+    let full_width = if can_resize {
         let width = app.explorer_width.unwrap_or(default_explorer_width);
         clamp_explorer_width(i32::from(width), workbench.width)
     } else {
         default_explorer_width
     };
+    let search_only = app.settings.preferences.hide_explorer && app.search.open;
+    let explorer_width = if search_only {
+        full_width
+    } else {
+        app.sidebar_extent(full_width)
+    };
+    let resizable = can_resize && explorer_width > 0 && explorer_width == full_width;
     let [sidebar, editor] = match app.settings.preferences.explorer_side {
         ExplorerSide::Left => {
             Layout::horizontal([Constraint::Length(explorer_width), Constraint::Min(0)])
@@ -115,17 +119,14 @@ fn draw_workbench(
         ExplorerSide::Left => sidebar.right(),
         ExplorerSide::Right => sidebar.x,
     };
-    let (explorer, git_panel) = if app.explorer_collapsed {
-        (Rect::ZERO, Rect::ZERO)
-    } else {
-        split_panel(
-            sidebar,
-            app.git.visible,
-            app.git.expanded,
-            app.git.height,
-            sidebar.height / 2,
-        )
-    };
+    let git_expanded = app.git.expanded && !app.search.open;
+    let (explorer, git_panel) = split_panel(
+        sidebar,
+        app.git.visible && !search_only,
+        git_expanded,
+        app.git.height,
+        sidebar.height / 2,
+    );
     let (editor, terminal_panel) = split_panel(
         editor,
         app.consoles.visible,
@@ -135,12 +136,15 @@ fn draw_workbench(
     );
     let mut screen = Screen {
         native_images,
-        explorer,
-        explorer_rail: if app.explorer_collapsed {
-            sidebar
-        } else {
-            Rect::ZERO
-        },
+        topbar,
+        menu_reveal_area: Rect::new(
+            bounds.x,
+            bounds.y,
+            bounds.width,
+            menu_height.min(bounds.height),
+        ),
+        explorer: if search_only { Rect::ZERO } else { explorer },
+        search_pane: if search_only { explorer } else { Rect::ZERO },
         editor,
         pane_divider: if resizable {
             Rect::new(divider_x - 1, workbench.y, 2, workbench.height)
@@ -150,7 +154,7 @@ fn draw_workbench(
         terminal_panel,
         console_grid_divider: panel_divider(editor, terminal_panel),
         git_panel,
-        git_divider: if app.git.expanded {
+        git_divider: if git_expanded || (app.settings.preferences.hide_explorer && !search_only) {
             Rect::ZERO
         } else {
             panel_divider(explorer, git_panel)
@@ -158,7 +162,9 @@ fn draw_workbench(
         ..Screen::default()
     };
 
-    menus::bar(frame, topbar, language, &app.overlay, border, &mut screen);
+    if !topbar.is_empty() {
+        menus::bar(frame, topbar, language, &app.overlay, border, &mut screen);
+    }
     explorer::draw(frame, app, &mut screen);
     editor::draw(frame, app, &mut screen);
     consoles::draw(frame, app, &mut screen);

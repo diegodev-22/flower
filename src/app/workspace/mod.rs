@@ -14,7 +14,7 @@ use std::{
 
 use crate::{editor::text::TextBuffer, i18n::Message};
 
-use super::{App, Command, DiscardAction, Explorer, Focus, Overlay};
+use super::{App, Command, DiscardAction, Explorer, Overlay};
 
 impl App {
     /// Accepts the same paths as the File menu, including non-Unicode paths.
@@ -118,8 +118,7 @@ impl App {
             .filter(|current| current.root == path)
         {
             explorer.refresh()?;
-            self.set_explorer_collapsed(false);
-            self.focus = Focus::Explorer;
+            self.focus = self.workspace_focus();
             self.status = None;
         } else {
             self.pending_project = Some(Explorer::open(path)?);
@@ -132,8 +131,7 @@ impl App {
     pub(super) fn open_workspace(&mut self, explorer: Explorer) {
         self.search = Default::default();
         self.explorer = Some(explorer);
-        self.set_explorer_collapsed(false);
-        self.focus = Focus::Explorer;
+        self.focus = self.workspace_focus();
         self.status = None;
         self.refresh_source_control(false);
         self.checkpoint_workspace();

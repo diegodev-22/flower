@@ -8,13 +8,13 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
     app::{
-        App, Command, ConsoleAction, EditorSide, ExplorerAction, Focus, GitAction, GitDialog,
-        GithubSetupAction, Menu, Overlay, SearchAction, SearchMode, clipboard::ClipboardAction,
-        shortcut_count,
+        App, Command, ConsoleAction, EditorSide, ExplorerAction, FindAction, Focus, GitAction,
+        GitDialog, GithubSetupAction, Menu, Overlay, SearchAction, SearchMode,
+        clipboard::ClipboardAction,
     },
     editor::text::{Indentation, Movement, TextBuffer},
     i18n::Message,
-    settings::EditingOption,
+    settings::{EditingOption, shortcuts::KeyContext},
     ui::Screen,
 };
 
@@ -24,6 +24,24 @@ impl App {
     /// The rendered areas supply page lengths and identify available split
     /// views. Modal dialogs and focused shells have their own key handling.
     pub(super) fn key(&mut self, key: KeyEvent, screen: &Screen) {
+        if matches!(self.overlay, Overlay::Shortcuts(_)) {
+            self.shortcut_editor_key(key, screen);
+            return;
+        }
+        let context = self.key_context();
+        let mut original = key;
+        if matches!(context, KeyContext::Discard)
+            && key.modifiers.is_empty()
+            && matches!(key.code, KeyCode::Char(character) if character.eq_ignore_ascii_case(&self.language().yes_key()))
+        {
+            original.code = KeyCode::Char('y');
+        }
+        let Some(key) = self.settings.shortcuts.translate(original, context) else {
+            if matches!(context, KeyContext::Terminal) {
+                self.forward_terminal_key(original);
+            }
+            return;
+        };
         if self.completion_key(key) {
             return;
         }
@@ -36,24 +54,23 @@ impl App {
                 && shortcut(key) != Some(Command::Quit)
                 && !(key.modifiers.is_empty() && matches!(key.code, KeyCode::F(6 | 10)))
             {
-                let result = if matches!(key.code, KeyCode::Char('v' | 'V'))
+                if matches!(key.code, KeyCode::Char('v' | 'V'))
                     && key.modifiers == KeyModifiers::CONTROL | KeyModifiers::SHIFT
                 {
-                    self.clipboard
+                    let result = self
+                        .clipboard
                         .read()
                         .map_err(std::io::Error::other)
                         .and_then(|text| {
                             self.consoles
                                 .active_mut()
                                 .map_or(Ok(()), |console| console.paste(&text))
-                        })
+                        });
+                    if let Err(error) = result {
+                        self.set_status(Some(Message::error("terminal-error", error)));
+                    }
                 } else {
-                    self.consoles
-                        .active_mut()
-                        .map_or(Ok(()), |console| console.key(key))
-                };
-                if let Err(error) = result {
-                    self.set_status(Some(Message::error("terminal-error", error)));
+                    self.forward_terminal_key(original);
                 }
                 return;
             }
@@ -93,12 +110,8 @@ impl App {
                         Focus::Editor
                     }
                     Focus::Editor if self.consoles.visible => Focus::Terminal,
-                    Focus::Editor | Focus::Terminal
-                        if self.git.visible && !self.explorer_collapsed =>
-                    {
-                        Focus::Git
-                    }
-                    _ if !self.explorer_collapsed => Focus::Explorer,
+                    Focus::Editor | Focus::Terminal if self.git_panel_available() => Focus::Git,
+                    _ if self.explorer_available() => Focus::Explorer,
                     _ => {
                         if self.git.comparison.is_none() && screen.editor_views.len() == 2 {
                             self.focus_editor_side(EditorSide::Primary);
@@ -120,13 +133,73 @@ impl App {
         }
     }
 
+    fn forward_terminal_key(&mut self, key: KeyEvent) {
+        if let Some(console) = self.consoles.active_mut()
+            && let Err(error) = console.key(key)
+        {
+            self.set_status(Some(Message::error("terminal-error", error)));
+        }
+    }
+
+    fn key_context(&self) -> KeyContext {
+        match &self.overlay {
+            Overlay::Menu { .. } => KeyContext::Menu,
+            Overlay::Find(_) => KeyContext::Find,
+            Overlay::General(_) | Overlay::Editing(_) | Overlay::Shortcuts(_) => {
+                KeyContext::Settings
+            }
+            Overlay::OpenPath { .. } => KeyContext::Path,
+            Overlay::EntryName { .. } => KeyContext::DialogInput,
+            Overlay::DeleteEntry { .. } | Overlay::ConfirmDiscard(_) => KeyContext::Discard,
+            Overlay::ExplorerMenu { .. } => KeyContext::Choices,
+            Overlay::Git(dialog) => match dialog.as_ref() {
+                GitDialog::Branch { .. } => KeyContext::DialogInput,
+                GitDialog::GithubSetup { .. } => KeyContext::GithubSetup,
+                _ => KeyContext::Choices,
+            },
+            Overlay::None => match self.focus {
+                Focus::Explorer if self.search_focused() => KeyContext::Search,
+                Focus::Explorer => KeyContext::Explorer,
+                Focus::Git if self.git.editing_message => KeyContext::GitInput,
+                Focus::Git => KeyContext::Git,
+                Focus::Terminal => KeyContext::Terminal,
+                Focus::Editor
+                    if self.git.comparison.is_some()
+                        || self.editor_is_preview(self.editor_side) =>
+                {
+                    KeyContext::Preview
+                }
+                Focus::Editor => KeyContext::Editor,
+            },
+        }
+    }
+
     fn overlay_key(&mut self, key: KeyEvent, screen: &Screen) {
+        if matches!(self.overlay, Overlay::Menu { .. }) {
+            self.touch_menu(std::time::Instant::now());
+        }
         if key.code == KeyCode::Esc {
             self.cancel_overlay();
             return;
         }
-        let yes = self.language().yes_key();
         match &mut self.overlay {
+            Overlay::Find(find) => {
+                let action = match (key.code, key.modifiers) {
+                    (KeyCode::Enter, KeyModifiers::NONE) => FindAction::Next,
+                    (KeyCode::Enter, KeyModifiers::SHIFT) => FindAction::Previous,
+                    (KeyCode::Char('c' | 'C'), KeyModifiers::ALT) => FindAction::MatchCase,
+                    (KeyCode::Char('w' | 'W'), KeyModifiers::ALT) => FindAction::WholeWord,
+                    _ => {
+                        if shortcut(key) == Some(Command::FindInDocument) {
+                            find.input.select_all();
+                        } else {
+                            edit_text(&mut find.input, key, None);
+                        }
+                        return;
+                    }
+                };
+                self.document_find_action(action);
+            }
             Overlay::Menu { menu, selected } if key.modifiers.is_empty() => match key.code {
                 KeyCode::Down => *selected = (*selected + 1) % menu.items().len(),
                 KeyCode::Up => {
@@ -174,24 +247,6 @@ impl App {
             {
                 editing.switch_field(false);
             }
-            Overlay::Shortcuts { top } if key.modifiers.is_empty() => {
-                let page = usize::from(screen.shortcut_rows.height).max(1);
-                let last = shortcut_count().saturating_sub(page);
-                *top = match key.code {
-                    KeyCode::Up => top.saturating_sub(1),
-                    KeyCode::Down => top.saturating_add(1),
-                    KeyCode::PageUp => top.saturating_sub(page),
-                    KeyCode::PageDown => top.saturating_add(page),
-                    KeyCode::Home => 0,
-                    KeyCode::End => last,
-                    KeyCode::Enter => {
-                        self.overlay = Overlay::None;
-                        return;
-                    }
-                    _ => *top,
-                }
-                .min(last);
-            }
             Overlay::OpenPath {
                 browse_requested, ..
             } if matches!(key.code, KeyCode::Char('b' | 'B'))
@@ -222,10 +277,7 @@ impl App {
                 }
             }
             Overlay::DeleteEntry { .. } if is_text_input(key.modifiers) => match key.code {
-                KeyCode::Char(character)
-                    if character.eq_ignore_ascii_case(&yes)
-                        || character.eq_ignore_ascii_case(&'y') =>
-                {
+                KeyCode::Char('y' | 'Y') => {
                     self.submit_delete_entry();
                 }
                 KeyCode::Char('n' | 'N') | KeyCode::Enter => self.cancel_overlay(),
@@ -275,10 +327,7 @@ impl App {
                 }
             }
             Overlay::ConfirmDiscard(action) if is_text_input(key.modifiers) => match key.code {
-                KeyCode::Char(character)
-                    if character.eq_ignore_ascii_case(&yes)
-                        || character.eq_ignore_ascii_case(&'y') =>
-                {
+                KeyCode::Char('y' | 'Y') => {
                     let action = *action;
                     self.discard(action);
                 }
@@ -503,6 +552,7 @@ impl App {
             self.git.comparison.is_none() && !self.editor_is_preview(self.editor_side);
         let searching = self.search_focused();
         match &mut self.overlay {
+            Overlay::Find(find) => find.input.paste_single_line(text),
             Overlay::OpenPath { input, .. } | Overlay::EntryName { input, .. } => {
                 input.paste_single_line(text);
             }
@@ -541,6 +591,7 @@ impl App {
             self.git.comparison.is_none() && !self.editor_is_preview(self.editor_side);
         let searching = self.search_focused();
         let result = match &mut self.overlay {
+            Overlay::Find(find) => action.apply(&mut self.clipboard, &mut find.input, true),
             Overlay::OpenPath { input, .. } | Overlay::EntryName { input, .. } => {
                 action.apply(&mut self.clipboard, input, true)
             }
@@ -690,6 +741,7 @@ fn shortcut(key: KeyEvent) -> Option<Command> {
     match (character.to_ascii_lowercase(), modifiers) {
         ('o', KeyModifiers::CONTROL) => Some(Command::OpenFile),
         ('p', KeyModifiers::CONTROL) => Some(Command::SearchPaths),
+        ('f', KeyModifiers::CONTROL) => Some(Command::FindInDocument),
         ('s', KeyModifiers::CONTROL) => Some(Command::Save),
         ('w', KeyModifiers::CONTROL) => Some(Command::CloseTab),
         ('q', KeyModifiers::CONTROL) => Some(Command::Quit),

@@ -170,10 +170,10 @@ impl App {
             self.launch_console(false, None);
         }
         self.focus = match session.focus {
-            SessionFocus::Explorer if self.explorer.is_some() => Focus::Explorer,
+            SessionFocus::Explorer if self.explorer.is_some() => self.workspace_focus(),
             SessionFocus::Terminal if self.consoles.visible => Focus::Terminal,
-            SessionFocus::Git if self.git.visible => Focus::Git,
-            _ if self.active.is_none() && self.explorer.is_some() => Focus::Explorer,
+            SessionFocus::Git if self.git_panel_available() => Focus::Git,
+            _ if self.active.is_none() && self.explorer.is_some() => self.workspace_focus(),
             _ => Focus::Editor,
         };
         self.refresh_source_control(false);

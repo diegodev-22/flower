@@ -32,8 +32,10 @@ Right-click a file or folder to rename it or move it to the trash. Right-click
 a folder and choose **New File** to create a file directly inside it. Renaming
 keeps open tabs and unsaved edits attached to their new paths.
 
-Click the toolbar chevron to collapse both panels into a narrow rail. Hover
-over the rail and click its chevron to restore them.
+Use **Settings > General > Hide Explorer and Git / GitHub** to slide the
+entire sidebar out of view. The editor uses the recovered space, and the
+panels return to their previous layout when shown again. Project search can
+open on its own while the sidebar is hidden.
 
 Drag a divider to resize adjacent panels. Scroll long views with the arrow or
 page keys, the mouse wheel, or the scrollbar. The Explorer shows Git status
@@ -51,21 +53,30 @@ the running shells active. `Ctrl+Shift+V` pastes into the focused shell, while
 ## Settings
 
 - **General** selects the interface language, workbench border color, Explorer
-  side, and Light or Dark theme. Use `Up` / `Down` to choose a setting and
-  `Left` / `Right` to change it. The theme previews immediately; press `Enter`
-  or select **Apply** to save it. Dark is the default.
+  side, and Light, Dark, or Terminal theme. Terminal inherits the terminal's
+  default foreground, background, and ANSI color palette, so its background
+  remains transparent when the terminal is transparent. Use `Up` / `Down` to
+  choose a setting and `Left` / `Right` to change it. The theme previews
+  immediately; press `Enter` or select **Apply** to save it. Dark is the default.
+  **Auto-hide menu bar** slides the top bar away after five seconds without
+  mouse activity in its area, even if the pointer stays there. Move the pointer
+  along the top of the window to reveal it. Moving over an open menu or
+  using its keyboard controls restarts the countdown.
 - **Editing** controls visual wrapping, line numbers, indentation guides, and
   automatic delimiter pairing. Use `Up` / `Down` to select an option and
   `Left` / `Right` or `Space` to change it; select **Apply** to save.
-- **Keyboard Shortcuts** displays the main keyboard bindings. It can be
-  navigated with the arrow keys or page keys and scrolled with the mouse wheel
-  or scrollbar.
+- **Keyboard Shortcuts** lets you change bindings. Click a row or select it
+  with the arrow keys and press `Enter`, then press the new combination.
+  Noria saves it immediately or identifies the action and section already
+  using it. A key may be shared by actions that apply in different contexts.
+  Press `Esc` to cancel a capture, or use **Restore default** (`Delete`) to
+  reset the selected binding. These controls stay fixed within this screen.
 
-General and Editing preferences are shared across Noria instances. Applying a
-change updates open terminal tabs and windows, and new instances use the saved
-settings. Unconfirmed choices stay in the dialog where they were made.
+General, Editing, and Keyboard Shortcuts settings are shared across Noria
+instances. Applying a change updates open terminal tabs and windows, and new
+instances use the saved settings. Unconfirmed choices stay in their dialog.
 
-## Keyboard shortcuts
+## Default keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
@@ -77,5 +88,5 @@ settings. Unconfirmed choices stay in the dialog where they were made.
 | `Ctrl+`` | Toggle the integrated terminal panel. |
 | `Ctrl+Shift+V` | Paste into the focused integrated terminal. |
 
-The in-app **Settings > Keyboard Shortcuts** reference lists additional
-navigation and editing bindings.
+**Settings > Keyboard Shortcuts** shows the active navigation and editing
+bindings, including any you have customized.

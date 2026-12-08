@@ -20,6 +20,7 @@ impl App {
     /// Returns the commit beneath the pointer when no modal or drag owns input.
     pub(crate) fn hovered_git_commit(&self, screen: &Screen) -> Option<(usize, Position)> {
         if !self.pointer_hover
+            || !self.git_panel_available()
             || !matches!(self.overlay, Overlay::None)
             || self.scroll_drag.is_some()
             || self.selecting_text
@@ -40,10 +41,13 @@ impl App {
                 screen.editor_split_button.contains(point),
                 screen.markdown_preview_button.contains(point),
                 screen.markdown_side_button.contains(point),
-                screen.explorer_toggle.contains(point),
                 screen.explorer_search.contains(point),
                 screen.explorer_new_file.contains(point),
                 screen.explorer_new_folder.contains(point),
+                screen
+                    .find_buttons
+                    .iter()
+                    .position(|(_, area)| area.contains(point)),
                 screen
                     .search_buttons
                     .iter()
@@ -68,7 +72,7 @@ impl App {
         let panes = |point| {
             (
                 screen.explorer.contains(point),
-                screen.explorer_rail.contains(point),
+                screen.search_pane.contains(point),
                 screen.editor.contains(point),
                 screen.pane_divider.contains(point).then_some(point),
                 screen
@@ -247,7 +251,8 @@ impl App {
         } else if !matches!(self.overlay, Overlay::None) {
             return;
         }
-        if screen.explorer_rows.contains(point)
+        if !self.settings.preferences.hide_explorer
+            && screen.explorer_rows.contains(point)
             && self.explorer_menu(usize::from(point.y - screen.explorer_rows.y), point)
         {
             return;
@@ -428,9 +433,22 @@ impl App {
                 }
                 return;
             }
-            Overlay::Shortcuts { .. } => {
-                if screen.cancel.contains(point) {
-                    self.overlay = Overlay::None;
+            Overlay::Shortcuts(_) => {
+                self.shortcut_editor_click(point, screen);
+                return;
+            }
+            Overlay::Find(find) => {
+                if screen.find_input.contains(point) {
+                    let column = find.left + usize::from(point.x - screen.find_input.x);
+                    find.input.move_to(0, column, extend);
+                } else if let Some(&(action, _)) = screen
+                    .find_buttons
+                    .iter()
+                    .find(|(_, area)| area.contains(point))
+                {
+                    self.document_find_action(action);
+                } else if !screen.find_popup.contains(point) {
+                    self.cancel_overlay();
                 }
                 return;
             }
@@ -530,9 +548,7 @@ impl App {
             Overlay::None => {}
         }
 
-        if screen.explorer_toggle.contains(point) {
-            self.set_explorer_collapsed(!self.explorer_collapsed);
-        } else if screen.explorer_search.contains(point) {
+        if screen.explorer_search.contains(point) {
             if self.search.open {
                 self.search_action(SearchAction::Close);
             } else {
@@ -552,7 +568,7 @@ impl App {
             } else if let Some(grid) = screen.console_at(point) {
                 self.console_action(ConsoleAction::Select(grid.index));
             }
-        } else if screen.git_panel.contains(point) {
+        } else if self.git_panel_available() && screen.git_panel.contains(point) {
             self.focus = Focus::Git;
             self.git.editing_message = screen.git_input.contains(point);
             if self.git.editing_message {
@@ -583,7 +599,9 @@ impl App {
             } else {
                 self.activate(tab.index);
             }
-        } else if screen.explorer.contains(point) {
+        } else if (self.explorer_available() && screen.explorer.contains(point))
+            || screen.search_pane.contains(point)
+        {
             self.focus = Focus::Explorer;
             if screen.search_input.contains(point) {
                 let column = self.search.left + usize::from(point.x - screen.search_input.x);

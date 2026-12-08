@@ -422,6 +422,7 @@ impl App {
                 }
                 self.selecting_text = false;
                 self.dismiss_completion();
+                self.reload_document_find();
                 self.set_status(Some(Message::new("status-reloaded")));
             }
             DiskChange::Conflict if !already_conflicted => {
@@ -537,7 +538,7 @@ impl App {
         self.editor_side = EditorSide::Primary;
         self.editor_split_width = None;
         self.status = None;
-        self.focus = if self.explorer.is_some() && !self.explorer_collapsed {
+        self.focus = if self.explorer.is_some() && self.explorer_available() {
             Focus::Explorer
         } else {
             Focus::Editor

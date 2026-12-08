@@ -19,7 +19,7 @@ use crate::{
     },
     editor::text::{clip_line, display_width},
     i18n::{Language, Message},
-    settings::ExplorerSide,
+    settings::{ExplorerSide, shortcuts::Shortcuts},
 };
 
 use super::{
@@ -51,7 +51,9 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
     if inner.is_empty() {
         return;
     }
-    draw_controls(frame, row(inner, 0), git.expanded, screen);
+    let expand_control =
+        (!app.settings.preferences.hide_explorer && !app.search.open).then_some(git.expanded);
+    draw_controls(frame, row(inner, 0), expand_control, screen);
     let line = row(inner, 1);
     if line.is_empty() {
         return;
@@ -298,16 +300,25 @@ fn commit_tooltip_columns(
     (width >= 4).then_some((x, width))
 }
 
-fn draw_controls(frame: &mut UiFrame<'_, '_>, area: Rect, expanded: bool, screen: &mut Screen) {
+fn draw_controls(
+    frame: &mut UiFrame<'_, '_>,
+    area: Rect,
+    expanded: Option<bool>,
+    screen: &mut Screen,
+) {
     let palette = frame.palette;
     let controls = [
-        (GitAction::Toggle, "×"),
-        (GitAction::Expand, if expanded { "↘" } else { "↗" }),
-        (GitAction::Refresh, "↻"),
+        (GitAction::Toggle, Some("×")),
+        (
+            GitAction::Expand,
+            expanded.map(|expanded| if expanded { "↘" } else { "↗" }),
+        ),
+        (GitAction::Refresh, Some("↻")),
     ];
     let button_width = if area.width >= 9 { 3 } else { 1 };
     let mut x = area.right();
     for (action, symbol) in controls {
+        let Some(symbol) = symbol else { continue };
         if x - area.x < button_width {
             break;
         }
@@ -637,12 +648,20 @@ pub(super) fn draw_dialog(
     git: &mut GitDialog,
     language: Language,
     border: Color,
+    shortcuts: &Shortcuts,
     screen: &mut Screen,
 ) {
     let palette = frame.palette;
     let (title, height) = match git {
         GitDialog::GithubSetup { feedback } => {
-            draw_github_setup(frame, feedback.as_ref(), language, border, screen);
+            draw_github_setup(
+                frame,
+                feedback.as_ref(),
+                language,
+                border,
+                shortcuts,
+                screen,
+            );
             return;
         }
         GitDialog::Branch { .. } => (GitAction::CreateBranch.label(), 7),
@@ -681,7 +700,7 @@ pub(super) fn draw_dialog(
             {
                 let target = row(body, (index - top) as u16);
                 let color = if index == *selected {
-                    style(palette.muted, palette.bar)
+                    palette.selected_text()
                 } else {
                     style(palette.text, palette.pane)
                 };
@@ -732,6 +751,7 @@ fn draw_github_setup(
     feedback: Option<&Message>,
     language: Language,
     border: Color,
+    shortcuts: &Shortcuts,
     screen: &mut Screen,
 ) {
     let palette = frame.palette;
@@ -759,15 +779,27 @@ fn draw_github_setup(
     let actions = [
         (
             GithubSetupAction::CopyInstall,
-            format!(" {} [1] ", language.text(copy_install)),
+            format!(
+                " {} [{}] ",
+                language.text(copy_install),
+                shortcuts.display("shortcut-github-copy-install")
+            ),
         ),
         (
             GithubSetupAction::CopySignIn,
-            format!(" {} [2] ", language.text("github-cli-copy-sign-in")),
+            format!(
+                " {} [{}] ",
+                language.text("github-cli-copy-sign-in"),
+                shortcuts.display("github-cli-copy-sign-in")
+            ),
         ),
         (
             GithubSetupAction::Close,
-            format!(" {} [Esc] ", language.text("button-close")),
+            format!(
+                " {} [{}] ",
+                language.text("button-close"),
+                shortcuts.display("shortcut-cancel")
+            ),
         ),
     ];
     let [install_width, sign_in_width, close_width] = actions
