@@ -106,7 +106,7 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
         frame,
         button,
         &format!(" {commit} "),
-        style(palette.ink, palette.accent),
+        palette.border_button(palette.border(app.settings.preferences.border_color)),
     );
     screen.git_buttons.push((GitAction::Commit, button));
     if inner.height < 4 {
@@ -741,6 +741,7 @@ pub(super) fn draw_dialog(
         row(inner, inner.height.saturating_sub(1)),
         &language.text("button-apply"),
         &language.text("button-cancel"),
+        border,
         screen,
     );
 }

@@ -192,6 +192,12 @@ fn terminal_theme_renders_the_pink_border_preset_as_truecolor() -> io::Result<()
     let pink = Color::Rgb(244, 155, 204);
     assert_eq!(buffer[(screen.editor.x, screen.editor.y)].fg, pink);
     assert_eq!(buffer[(screen.explorer.x, screen.explorer.y)].fg, pink);
+
+    open_general(&mut app);
+    let screen = render(&mut terminal, &mut app);
+    let button = &terminal.backend().buffer()[(screen.accept.x, screen.accept.y)];
+    assert_eq!(button.bg, pink);
+    assert_eq!(button.fg, Color::Black);
     Ok(())
 }
 

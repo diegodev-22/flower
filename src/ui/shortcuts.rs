@@ -129,7 +129,7 @@ pub(super) fn draw(
             .wrap(Wrap { trim: true }),
         notice,
     );
-    draw_footer(frame, footer, language, editor, screen);
+    draw_footer(frame, footer, language, editor, border, screen);
 }
 
 fn draw_footer(
@@ -137,6 +137,7 @@ fn draw_footer(
     area: Rect,
     language: Language,
     editor: &ShortcutEditor,
+    border: Color,
     screen: &mut Screen,
 ) {
     let palette = frame.palette;
@@ -170,7 +171,7 @@ fn draw_footer(
         &reset,
         style(palette.text, palette.bar),
     );
-    label(frame, button, &close, style(palette.ink, palette.accent));
+    label(frame, button, &close, palette.border_button(border));
     screen.cancel = button;
     screen.shortcut_reset = reset_button;
 }

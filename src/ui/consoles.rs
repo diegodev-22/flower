@@ -103,7 +103,7 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
             );
         }
         let selection = if index == consoles.active {
-            style(palette.ink, palette.accent)
+            palette.border_button(palette.border(app.settings.preferences.border_color))
         } else {
             style(palette.muted, palette.bar)
         };

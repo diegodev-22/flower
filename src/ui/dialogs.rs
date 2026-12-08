@@ -80,6 +80,7 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, border: Color, sc
                 &language.text("button-open"),
                 &language.text("button-browse"),
                 &language.text("button-cancel"),
+                border,
                 screen,
             );
         }
@@ -140,6 +141,7 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, border: Color, sc
                 row(inner, 3),
                 &language.text(accept),
                 &language.text("button-cancel"),
+                border,
                 screen,
             );
         }
@@ -192,6 +194,7 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, border: Color, sc
                 row(inner, 3),
                 &title,
                 &language.text("button-cancel"),
+                border,
                 screen,
             );
         }
@@ -224,6 +227,7 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, border: Color, sc
                 row(inner, 3),
                 &language.text("button-discard"),
                 &language.text("button-cancel"),
+                border,
                 screen,
             );
         }
@@ -351,6 +355,7 @@ pub(super) fn buttons(
     area: Rect,
     accept: &str,
     cancel: &str,
+    border: Color,
     screen: &mut Screen,
 ) {
     let accept = format!(" {accept} ");
@@ -365,12 +370,7 @@ pub(super) fn buttons(
     screen.accept = accept_area;
     screen.cancel = cancel_area;
     let palette = frame.palette;
-    label(
-        frame,
-        accept_area,
-        &accept,
-        style(palette.ink, palette.accent),
-    );
+    label(frame, accept_area, &accept, palette.border_button(border));
     label(
         frame,
         cancel_area,
@@ -385,6 +385,7 @@ fn path_buttons(
     accept: &str,
     browse: &str,
     cancel: &str,
+    border: Color,
     screen: &mut Screen,
 ) {
     let accept = format!(" {accept} ");
@@ -403,12 +404,7 @@ fn path_buttons(
     screen.browse = browse_area;
     screen.cancel = cancel_area;
     let palette = frame.palette;
-    label(
-        frame,
-        accept_area,
-        &accept,
-        style(palette.ink, palette.accent),
-    );
+    label(frame, accept_area, &accept, palette.border_button(border));
     label(
         frame,
         browse_area,

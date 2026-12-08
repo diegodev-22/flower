@@ -129,6 +129,19 @@ impl Palette {
         self.borders[color as usize]
     }
 
+    /// Styles an action button with the selected workbench border color.
+    ///
+    /// Fixed themes use their paired foreground. Terminal mode uses black for
+    /// the bright presets and white for blue, which has stronger contrast.
+    pub(super) fn border_button(&self, background: Color) -> Style {
+        let foreground = match (self.theme, background) {
+            (Theme::Terminal, Color::Indexed(12)) => Color::White,
+            (Theme::Terminal, _) => Color::Black,
+            _ => self.ink,
+        };
+        Style::new().fg(foreground).bg(background)
+    }
+
     pub(super) fn workbench_border(&self, color: BorderColor, focused: bool) -> Style {
         let border = Style::new().fg(self.border(color));
         if focused {

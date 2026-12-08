@@ -121,6 +121,7 @@ pub(super) fn draw(
         row(inner, actions_row),
         &language.text("button-apply"),
         &format!("{} [{cancel_key}]", language.text("button-cancel")),
+        border,
         screen,
     );
 }

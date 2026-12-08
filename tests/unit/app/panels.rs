@@ -20,7 +20,7 @@ use ratatui::{
 
 use super::{App, Settings, click, mouse, render, screen_contains};
 use crate::app::{ConsoleAction, Focus, GitAction};
-use crate::settings::{ExplorerSide, Theme};
+use crate::settings::{BorderColor, ExplorerSide, Theme};
 
 #[test]
 fn expands_git_over_the_explorer_and_restores_both_panels() -> std::io::Result<()> {
@@ -225,6 +225,8 @@ fn aligns_terminal_controls_and_resizes_compact_split_sessions() -> std::io::Res
     let root = tempfile::tempdir()?;
     let settings = Settings::at(root.path().join("config"), root.path().join("state"));
     let mut app = App::start(root.path().to_path_buf(), settings, None);
+    app.settings.preferences.theme = Theme::Terminal;
+    app.settings.preferences.border_color = BorderColor::Pink;
     app.launch_console(false, None);
     app.launch_console(true, None);
     app.consoles.sessions[1].number = 10;
@@ -243,6 +245,10 @@ fn aligns_terminal_controls_and_resizes_compact_split_sessions() -> std::io::Res
             .expect("Terminal button is visible")
             .1
     };
+    let active_button = button(ConsoleAction::Select(1));
+    let active_cell = &terminal.backend().buffer()[(active_button.x, active_button.y)];
+    assert_eq!(active_cell.bg, Color::Rgb(244, 155, 204));
+    assert_eq!(active_cell.fg, Color::Black);
     assert_eq!(
         button(ConsoleAction::Toggle).right(),
         screen.terminal_panel.right() - 1

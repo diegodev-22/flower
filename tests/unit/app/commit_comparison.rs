@@ -15,7 +15,7 @@ use ratatui::{Terminal, backend::TestBackend, layout::Rect, style::Color};
 
 use crate::{
     app::{EditorSide, GitAction},
-    settings::EditingOption,
+    settings::{BorderColor, EditingOption, Theme},
 };
 
 use super::{App, Overlay, Screen, Settings, click, key, mouse, render, screen_contains};
@@ -157,7 +157,20 @@ fn expands_commit_files_and_compares_the_selected_revisions() -> io::Result<()> 
     assert!(row_text(&terminal, before.area, y + 3).contains("3     // same"));
     assert!(row_text(&terminal, after.area, y + 3).contains("4     // same"));
 
-    app.settings.preferences.theme = crate::settings::Theme::Light;
+    app.settings.preferences.theme = Theme::Terminal;
+    app.settings.preferences.border_color = BorderColor::Pink;
+    let screen = render(&mut terminal, &mut app);
+    let commit_button = screen
+        .git_buttons
+        .iter()
+        .find(|(action, _)| *action == GitAction::Commit)
+        .expect("Git commit button is visible")
+        .1;
+    let commit = &terminal.backend().buffer()[(commit_button.x, commit_button.y)];
+    assert_eq!(commit.bg, Color::Rgb(244, 155, 204));
+    assert_eq!(commit.fg, Color::Black);
+
+    app.settings.preferences.theme = Theme::Light;
     render(&mut terminal, &mut app);
     let cells = terminal.backend().buffer();
     assert_eq!(
