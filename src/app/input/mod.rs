@@ -15,12 +15,16 @@ use ratatui::layout::Position;
 
 use crate::ui::Screen;
 
-use super::App;
+use super::{App, Overlay};
 
 impl App {
     /// Handles input and returns whether the workbench needs to be redrawn.
     pub(crate) fn handle(&mut self, event: Event, screen: &Screen) -> bool {
         let query_revision = self.search.input.revision();
+        let find_revision = match &self.overlay {
+            Overlay::Find(find) => Some(find.input.revision()),
+            _ => None,
+        };
         match event {
             Event::Key(key) if key.kind != KeyEventKind::Release => {
                 self.scroll_drag = None;
@@ -78,6 +82,11 @@ impl App {
         }
         if self.search.input.revision() != query_revision && self.search.open {
             self.search.request(Instant::now());
+        }
+        if let (Some(revision), Overlay::Find(find)) = (find_revision, &self.overlay)
+            && revision != find.input.revision()
+        {
+            self.request_document_find();
         }
         true
     }

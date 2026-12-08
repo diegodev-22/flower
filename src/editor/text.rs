@@ -266,23 +266,29 @@ impl TextBuffer {
     /// Selects line-relative byte offsets, including any graphemes they overlap.
     pub(crate) fn select_line_bytes(&mut self, row: usize, bytes: Range<usize>) {
         let (start, line) = self.line(row.min(self.line_count() - 1));
+        self.select_bytes(start + bytes.start.min(line.len())..start + bytes.end.min(line.len()));
+    }
+
+    /// Selects document byte offsets, expanding the range to include overlapping graphemes.
+    pub(crate) fn select_bytes(&mut self, bytes: Range<usize>) {
         let boundary = |offset: usize, forward| {
-            let byte = line.floor_char_boundary(offset.min(line.len()));
-            let mut cursor = GraphemeCursor::new(byte, line.len(), true);
-            if cursor.is_boundary(line, 0) == Ok(true) {
+            let text = self.as_str();
+            let byte = text.floor_char_boundary(offset.min(text.len()));
+            let mut cursor = GraphemeCursor::new(byte, text.len(), true);
+            if cursor.is_boundary(text, 0) == Ok(true) {
                 byte
             } else if forward {
                 cursor
-                    .next_boundary(line, 0)
+                    .next_boundary(text, 0)
                     .ok()
                     .flatten()
-                    .unwrap_or(line.len())
+                    .unwrap_or(text.len())
             } else {
-                cursor.prev_boundary(line, 0).ok().flatten().unwrap_or(0)
+                cursor.prev_boundary(text, 0).ok().flatten().unwrap_or(0)
             }
         };
-        let anchor = (!bytes.is_empty()).then(|| start + boundary(bytes.start, false));
-        self.cursor_byte = start + boundary(bytes.end, !bytes.is_empty());
+        let anchor = (!bytes.is_empty()).then(|| boundary(bytes.start, false));
+        self.cursor_byte = boundary(bytes.end, !bytes.is_empty());
         self.anchor_byte = anchor;
         self.history.break_typing();
         self.preferred_column = None;

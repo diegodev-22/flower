@@ -6,6 +6,7 @@
 //! effects are measured in the same cells as the rendered text.
 
 mod comparison;
+pub(super) mod find;
 pub(super) mod image;
 mod line_markers;
 mod markdown;
@@ -214,6 +215,13 @@ fn draw_editor_view(
 ) {
     let palette = frame.palette;
     let base = palette.canvas();
+    let area = if side == app.editor_side && matches!(app.overlay, Overlay::Find(_)) {
+        let (popup, source) = find::reserve(area);
+        screen.find_popup = popup;
+        source
+    } else {
+        area
+    };
     let mut target = EditorViewTarget {
         side,
         area,

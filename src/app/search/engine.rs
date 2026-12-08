@@ -10,9 +10,9 @@ use std::{
 };
 
 use ignore::{DirEntry, WalkBuilder};
-use regex::{Regex, RegexBuilder};
+use regex::Regex;
 
-use crate::editor::{MAX_FILE_BYTES, editable_text};
+use crate::editor::{MAX_FILE_BYTES, editable_text, search::compile};
 
 use super::{
     super::explorer::{hidden_entry_name, is_reparse_point},
@@ -43,7 +43,14 @@ pub(super) fn search(
     canceled: &AtomicBool,
 ) -> Result<SearchResults, SearchError> {
     let pattern = (options.mode != SearchMode::Paths)
-        .then(|| compile(query, options))
+        .then(|| {
+            compile(
+                query,
+                options.case_sensitive,
+                options.whole_word,
+                options.regex,
+            )
+        })
         .transpose()
         .map_err(|_| SearchError::Pattern)?;
     fs::read_dir(root).map_err(SearchError::Read)?;
@@ -131,23 +138,6 @@ fn in_workspace(entry: &DirEntry) -> bool {
         || (!hidden_entry_name(&entry.file_name().to_string_lossy())
             && !entry.path_is_symlink()
             && !(cfg!(windows) && entry.metadata().is_ok_and(|meta| is_reparse_point(&meta))))
-}
-
-fn compile(query: &str, options: SearchOptions) -> Result<Regex, regex::Error> {
-    let expression = if options.regex {
-        query.to_owned()
-    } else {
-        regex::escape(query)
-    };
-    let expression = if options.whole_word {
-        format!(r"\b(?:{expression})\b")
-    } else {
-        expression
-    };
-    RegexBuilder::new(&expression)
-        .case_insensitive(!options.case_sensitive)
-        .size_limit(2 * 1024 * 1024)
-        .build()
 }
 
 fn normalize(path: &str) -> String {

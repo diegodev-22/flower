@@ -8,6 +8,7 @@
 mod clipboard;
 mod completion;
 mod consoles;
+mod document_find;
 mod editor_tabs;
 mod explorer;
 mod general;
@@ -40,6 +41,7 @@ use crate::{
 };
 use clipboard::Clipboard;
 pub(crate) use consoles::{ConsoleAction, Consoles};
+pub(crate) use document_find::{DocumentFind, FindAction};
 pub(crate) use editor_tabs::{EditorSide, Tab};
 use explorer::Explorer;
 pub(crate) use explorer::{
@@ -80,6 +82,7 @@ pub(crate) enum Command {
     OpenFile,
     SearchPaths,
     SearchText,
+    FindInDocument,
     Save,
     SaveAll,
     MarkdownPreview,
@@ -96,6 +99,7 @@ impl Command {
             Self::OpenFile => "command-open-file",
             Self::SearchPaths => "command-search-paths",
             Self::SearchText => "command-search-text",
+            Self::FindInDocument => "command-find-in-document",
             Self::Save => "command-save",
             Self::SaveAll => "command-save-all",
             Self::MarkdownPreview => "command-markdown-preview",
@@ -117,6 +121,7 @@ pub(crate) enum Overlay {
     General(General),
     Editing(Editing),
     Shortcuts(ShortcutEditor),
+    Find(Box<DocumentFind>),
     OpenPath {
         command: Command,
         input: Box<TextBuffer>,
@@ -169,6 +174,7 @@ pub(crate) struct App {
     workspace_save_failed: bool,
     pub(crate) explorer: Option<Explorer>,
     pub(crate) search: ProjectSearch,
+    last_find_query: String,
     pub(crate) tabs: Vec<Tab>,
     image_job: Option<images::ImageJob>,
     pending_project: Option<Explorer>,
@@ -210,6 +216,7 @@ impl App {
             workspace_save_failed: false,
             explorer: None,
             search: ProjectSearch::default(),
+            last_find_query: String::new(),
             tabs: Vec::new(),
             image_job: None,
             pending_project: None,
@@ -330,6 +337,7 @@ impl App {
         match command {
             Command::SearchPaths => self.open_search(SearchMode::Paths),
             Command::SearchText => self.open_search(SearchMode::Text),
+            Command::FindInDocument => self.open_document_find(),
             Command::OpenFolder | Command::OpenFile => {
                 self.overlay = Overlay::OpenPath {
                     command,
@@ -395,6 +403,7 @@ impl App {
 
     /// Cancels the current overlay and any project switch waiting for confirmation.
     fn cancel_overlay(&mut self) {
+        self.remember_document_find();
         self.pending_project = None;
         self.overlay = Overlay::None;
     }

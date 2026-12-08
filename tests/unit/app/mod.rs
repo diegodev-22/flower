@@ -5,6 +5,7 @@
 
 mod commit_comparison;
 mod completion;
+mod document_find;
 mod editing;
 mod editor_split;
 mod explorer;

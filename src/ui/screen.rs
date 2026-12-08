@@ -15,8 +15,8 @@ use ratatui::{
 
 use crate::{
     app::{
-        ConsoleAction, EditorSide, GeneralField, GitAction, GithubSetupAction, Menu, MenuItem,
-        SearchAction,
+        ConsoleAction, EditorSide, FindAction, GeneralField, GitAction, GithubSetupAction, Menu,
+        MenuItem, SearchAction,
     },
     settings::EditingOption,
 };
@@ -44,6 +44,9 @@ pub(crate) struct Screen {
     pub(crate) search_results: Rect,
     pub(crate) search_scroll: ScrollTarget,
     pub(crate) editor: Rect,
+    pub(crate) find_popup: Rect,
+    pub(crate) find_input: Rect,
+    pub(crate) find_buttons: Vec<(FindAction, Rect)>,
     pub(crate) editor_views: Vec<EditorViewTarget>,
     pub(crate) image_views: Vec<ImageTarget>,
     pub(super) native_images: bool,

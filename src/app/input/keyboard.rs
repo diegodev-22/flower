@@ -8,8 +8,9 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
     app::{
-        App, Command, ConsoleAction, EditorSide, ExplorerAction, Focus, GitAction, GitDialog,
-        GithubSetupAction, Menu, Overlay, SearchAction, SearchMode, clipboard::ClipboardAction,
+        App, Command, ConsoleAction, EditorSide, ExplorerAction, FindAction, Focus, GitAction,
+        GitDialog, GithubSetupAction, Menu, Overlay, SearchAction, SearchMode,
+        clipboard::ClipboardAction,
     },
     editor::text::{Indentation, Movement, TextBuffer},
     i18n::Message,
@@ -143,6 +144,7 @@ impl App {
     fn key_context(&self) -> KeyContext {
         match &self.overlay {
             Overlay::Menu { .. } => KeyContext::Menu,
+            Overlay::Find(_) => KeyContext::Find,
             Overlay::General(_) | Overlay::Editing(_) | Overlay::Shortcuts(_) => {
                 KeyContext::Settings
             }
@@ -181,6 +183,23 @@ impl App {
             return;
         }
         match &mut self.overlay {
+            Overlay::Find(find) => {
+                let action = match (key.code, key.modifiers) {
+                    (KeyCode::Enter, KeyModifiers::NONE) => FindAction::Next,
+                    (KeyCode::Enter, KeyModifiers::SHIFT) => FindAction::Previous,
+                    (KeyCode::Char('c' | 'C'), KeyModifiers::ALT) => FindAction::MatchCase,
+                    (KeyCode::Char('w' | 'W'), KeyModifiers::ALT) => FindAction::WholeWord,
+                    _ => {
+                        if shortcut(key) == Some(Command::FindInDocument) {
+                            find.input.select_all();
+                        } else {
+                            edit_text(&mut find.input, key, None);
+                        }
+                        return;
+                    }
+                };
+                self.document_find_action(action);
+            }
             Overlay::Menu { menu, selected } if key.modifiers.is_empty() => match key.code {
                 KeyCode::Down => *selected = (*selected + 1) % menu.items().len(),
                 KeyCode::Up => {
@@ -533,6 +552,7 @@ impl App {
             self.git.comparison.is_none() && !self.editor_is_preview(self.editor_side);
         let searching = self.search_focused();
         match &mut self.overlay {
+            Overlay::Find(find) => find.input.paste_single_line(text),
             Overlay::OpenPath { input, .. } | Overlay::EntryName { input, .. } => {
                 input.paste_single_line(text);
             }
@@ -571,6 +591,7 @@ impl App {
             self.git.comparison.is_none() && !self.editor_is_preview(self.editor_side);
         let searching = self.search_focused();
         let result = match &mut self.overlay {
+            Overlay::Find(find) => action.apply(&mut self.clipboard, &mut find.input, true),
             Overlay::OpenPath { input, .. } | Overlay::EntryName { input, .. } => {
                 action.apply(&mut self.clipboard, input, true)
             }
@@ -720,6 +741,7 @@ fn shortcut(key: KeyEvent) -> Option<Command> {
     match (character.to_ascii_lowercase(), modifiers) {
         ('o', KeyModifiers::CONTROL) => Some(Command::OpenFile),
         ('p', KeyModifiers::CONTROL) => Some(Command::SearchPaths),
+        ('f', KeyModifiers::CONTROL) => Some(Command::FindInDocument),
         ('s', KeyModifiers::CONTROL) => Some(Command::Save),
         ('w', KeyModifiers::CONTROL) => Some(Command::CloseTab),
         ('q', KeyModifiers::CONTROL) => Some(Command::Quit),

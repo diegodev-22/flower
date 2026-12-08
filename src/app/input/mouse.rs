@@ -44,6 +44,10 @@ impl App {
                 screen.explorer_new_file.contains(point),
                 screen.explorer_new_folder.contains(point),
                 screen
+                    .find_buttons
+                    .iter()
+                    .position(|(_, area)| area.contains(point)),
+                screen
                     .search_buttons
                     .iter()
                     .position(|(_, area)| area.contains(point)),
@@ -430,6 +434,21 @@ impl App {
             }
             Overlay::Shortcuts(_) => {
                 self.shortcut_editor_click(point, screen);
+                return;
+            }
+            Overlay::Find(find) => {
+                if screen.find_input.contains(point) {
+                    let column = find.left + usize::from(point.x - screen.find_input.x);
+                    find.input.move_to(0, column, extend);
+                } else if let Some(&(action, _)) = screen
+                    .find_buttons
+                    .iter()
+                    .find(|(_, area)| area.contains(point))
+                {
+                    self.document_find_action(action);
+                } else if !screen.find_popup.contains(point) {
+                    self.cancel_overlay();
+                }
                 return;
             }
             Overlay::OpenPath {

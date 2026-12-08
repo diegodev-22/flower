@@ -422,6 +422,7 @@ impl App {
                 }
                 self.selecting_text = false;
                 self.dismiss_completion();
+                self.reload_document_find();
                 self.set_status(Some(Message::new("status-reloaded")));
             }
             DiskChange::Conflict if !already_conflicted => {

@@ -130,6 +130,7 @@ pub(crate) enum KeyContext {
     Choices,
     Discard,
     GithubSetup,
+    Find,
 }
 
 impl KeyContext {
@@ -152,10 +153,11 @@ const DIALOG_INPUT: u16 = KeyContext::DialogInput.flag();
 const CHOICES: u16 = KeyContext::Choices.flag();
 const DISCARD: u16 = KeyContext::Discard.flag();
 const GITHUB_SETUP: u16 = KeyContext::GithubSetup.flag();
+const FIND: u16 = KeyContext::Find.flag();
 const WORKBENCH: u16 = EDITOR | PREVIEW | EXPLORER | SEARCH | GIT | GIT_INPUT;
-const FIELDS: u16 = SEARCH | GIT_INPUT | PATH | DIALOG_INPUT;
+const FIELDS: u16 = SEARCH | GIT_INPUT | PATH | DIALOG_INPUT | FIND;
 const TEXT: u16 = EDITOR | FIELDS;
-const DIALOG: u16 = MENU | SETTINGS | PATH | DIALOG_INPUT | CHOICES | DISCARD | GITHUB_SETUP;
+const DIALOG: u16 = MENU | SETTINGS | PATH | DIALOG_INPUT | CHOICES | DISCARD | GITHUB_SETUP | FIND;
 
 const NONE: KeyModifiers = KeyModifiers::NONE;
 const CTRL: KeyModifiers = KeyModifiers::CONTROL;
@@ -249,8 +251,8 @@ pub(crate) const SHORTCUT_ROWS: &[ShortcutRow] = &[
     binding!("command-search-paths", WORKBENCH, CTRL, Char('p')),
     binding!("command-search-text", WORKBENCH, CTRL_SHIFT, Char('f')),
     binding!("shortcut-search-mode", SEARCH, NONE, Tab),
-    binding!("shortcut-search-case", SEARCH, ALT, Char('c')),
-    binding!("shortcut-search-whole-word", SEARCH, ALT, Char('w')),
+    binding!("shortcut-search-case", SEARCH | FIND, ALT, Char('c')),
+    binding!("shortcut-search-whole-word", SEARCH | FIND, ALT, Char('w')),
     binding!("shortcut-search-regex", SEARCH, ALT, Char('r')),
     binding!(
         "shortcut-explorer-select",
@@ -308,6 +310,14 @@ pub(crate) const SHORTCUT_ROWS: &[ShortcutRow] = &[
     ),
     binding!("github-cli-copy-sign-in", GITHUB_SETUP, NONE, Char('2')),
     Heading("shortcuts-section-editor"),
+    binding!(
+        "command-find-in-document",
+        WORKBENCH | FIND,
+        CTRL,
+        Char('f')
+    ),
+    binding!("shortcut-find-next", FIND, NONE, Enter),
+    binding!("shortcut-find-previous", FIND, SHIFT, Enter),
     binding!("shortcut-arrows", "left", TEXT | PREVIEW, NONE, Left),
     binding!("shortcut-arrows", "right", TEXT | PREVIEW, NONE, Right),
     binding!("shortcut-arrows", "up", EDITOR | PREVIEW, NONE, Up),

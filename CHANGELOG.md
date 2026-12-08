@@ -9,6 +9,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Find text in the active editor document with `Ctrl+F`. The compact search
+  shows the current match count, wraps in both directions, and can match
+  case or whole words without searching the rest of the project.
 - Auto-hide the top menu bar after five seconds of pointer inactivity. Move
   the pointer over the top of the workbench to reveal it with a short transition.
 - Customize keyboard shortcuts in Settings, with conflict messages that name

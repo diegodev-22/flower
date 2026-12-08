@@ -49,6 +49,9 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, border: Color, sc
         Overlay::Shortcuts(editor) => {
             shortcuts::draw(frame, language, border, editor, keymap, screen)
         }
+        Overlay::Find(find) => {
+            super::editor::find::draw(frame, find, language, border, keymap, app.pointer, screen)
+        }
         Overlay::OpenPath {
             command,
             input,
