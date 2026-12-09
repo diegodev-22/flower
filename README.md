@@ -1,13 +1,34 @@
-# Flower
+<div align="center">
 
-[![Rust 2024](https://img.shields.io/badge/Rust-2024-9A3412?style=flat-square&logo=rust&logoColor=white)](https://doc.rust-lang.org/edition-guide/rust-2024/index.html)
-[![Ratatui](https://img.shields.io/badge/Ratatui-7E22CE?style=flat-square)](https://ratatui.rs/)
-[![Crossterm](https://img.shields.io/badge/Crossterm-0F766E?style=flat-square)](https://docs.rs/crossterm/)
-[![Windows Terminal](https://img.shields.io/badge/Windows%20Terminal-1D4ED8?style=flat-square)](https://learn.microsoft.com/windows/terminal/)
+<p><img src="docs/assets/flower-wordmark.png" width="420" alt="Flower"></p>
 
-Flower is an early-stage code editor for Windows Terminal, built with Rust. It
-combines a project explorer, a tabbed editor, integrated terminals, and Git
-source control.
+<p>A terminal IDE built with Rust for Windows Terminal.</p>
+
+<p>
+  <a href="https://doc.rust-lang.org/edition-guide/rust-2024/index.html"><img alt="Rust 2024" src="https://img.shields.io/badge/Rust-2024-9A3412?style=flat-square&logo=rust&logoColor=white"></a>
+  <a href="https://ratatui.rs/"><img alt="Ratatui" src="https://img.shields.io/badge/Ratatui-7E22CE?style=flat-square"></a>
+  <a href="https://docs.rs/crossterm/"><img alt="Crossterm" src="https://img.shields.io/badge/Crossterm-0F766E?style=flat-square"></a>
+  <a href="https://learn.microsoft.com/windows/terminal/"><img alt="Windows Terminal" src="https://img.shields.io/badge/Windows%20Terminal-1D4ED8?style=flat-square"></a>
+</p>
+
+<p>
+  <a href="README.md">English</a> |
+  <a href="readme/README_es.md">Español</a> |
+  <a href="readme/README_ja.md">日本語</a> |
+  <a href="readme/README_pt.md">Português</a> |
+  <a href="readme/README_fr.md">Français</a> |
+  <a href="readme/README_de.md">Deutsch</a> |
+  <a href="readme/README_zh.md">简体中文</a>
+</p>
+
+<p>
+  <img src="docs/assets/flower-workbench.png" width="92%" alt="Flower in Windows Terminal with the project explorer, Rust editor, Markdown preview, Git panel, and Claude Code running in the integrated terminal">
+</p>
+
+</div>
+
+Flower brings a project explorer, tabbed editor, integrated terminals, and Git
+source control together in one terminal-based development environment.
 
 ## Manual installation
 

@@ -64,6 +64,28 @@ fn expands_git_over_the_explorer_and_restores_both_panels() -> std::io::Result<(
 }
 
 #[test]
+fn git_panel_notices_expire_after_five_seconds() -> std::io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let mut app = App::new(folder.path().to_path_buf());
+
+    let started = Instant::now();
+    app.git
+        .set_notice(Some(crate::i18n::Message::new("git-done")));
+    let deadline = app
+        .git
+        .notice_deadline()
+        .expect("Git panel notice has an expiration");
+    assert!(deadline >= started + Duration::from_secs(5));
+    assert!(app.git.notice.is_some());
+    assert!(!app.git.expire_notice(deadline - Duration::from_millis(1)));
+
+    assert!(app.git.expire_notice(deadline));
+    assert!(app.git.notice.is_none());
+    assert!(!app.git.expire_notice(deadline));
+    Ok(())
+}
+
+#[test]
 fn shows_panel_resize_arrows_only_while_hovering_the_top_border() -> std::io::Result<()> {
     let root = tempfile::tempdir()?;
     let settings = Settings::at(root.path().join("config"), root.path().join("state"));
@@ -523,6 +545,11 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     fs::write(root.join("base.txt"), "remove this\n")?;
     git(&["add", "base.txt"])?;
     git(&["commit", "--allow-empty", "-m", "Initial commit"])?;
+    let remote = folder.path().join("origin.git");
+    let remote = remote.to_string_lossy().into_owned();
+    git(&["init", "--bare", &remote])?;
+    git(&["remote", "add", "origin", &remote])?;
+    git(&["push", "--set-upstream", "origin", "main"])?;
     git(&["branch", "feature/a-very-long-branch-name"])?;
     git(&["switch", "-c", "review"])?;
     fs::write(root.join("base.txt"), "add this\nadd another\n")?;
@@ -547,6 +574,8 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     fs::write(root.join("draft.txt"), "uncommitted")?;
     let settings = Settings::at(folder.path().join("config"), folder.path().join("state"));
     let mut app = App::start(root.to_path_buf(), settings, None);
+    app.settings.preferences.theme = Theme::Dark;
+    app.settings.preferences.border_color = BorderColor::Pink;
     app.git_action(GitAction::Toggle);
     let deadline = Instant::now() + Duration::from_secs(5);
     while app.git.needs_poll() {
@@ -555,6 +584,9 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
             thread::sleep(Duration::from_millis(10));
         }
     }
+    let repo = app.git.repo.as_ref().expect("Git repository is loaded");
+    assert!(repo.upstream);
+    assert!(repo.history.has_pending_push());
     let mut terminal = Terminal::new(TestBackend::new(100, 36)).expect("test backend initializes");
     let screen = render(&mut terminal, &mut app);
     let button = |action| {
@@ -568,17 +600,27 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     let close = button(GitAction::Toggle);
     let expand = button(GitAction::Expand);
     let refresh = button(GitAction::Refresh);
+    let push = button(GitAction::Push);
+    let sync = button(GitAction::Sync);
     assert_eq!(close.right(), screen.git_panel.right() - 1);
     assert_eq!(refresh.right(), expand.x);
     assert_eq!(expand.right(), close.x);
     assert_eq!(expand.y, close.y);
     assert_eq!(close.y, refresh.y);
+    assert_eq!(
+        terminal.backend().buffer()[(push.x, push.y)].bg,
+        Color::Rgb(244, 155, 204),
+        "Push uses the selected Pink border color while commits are pending"
+    );
     let row_text = |area: Rect| {
         let buffer = terminal.backend().buffer();
         (area.left()..area.right())
             .map(|x| buffer[(x, area.y)].symbol())
             .collect::<String>()
     };
+    assert!(row_text(push).contains("Push"));
+    assert!(row_text(sync).contains("Sync"));
+    assert!(sync.x < push.x);
     let list = screen.git_list;
     let list_heading = |offset| row_text(Rect::new(list.x, list.y + offset, list.width, 1));
     assert_eq!(list_heading(0).trim(), "Changes");
@@ -597,6 +639,21 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     let latest = button(GitAction::ShowCommit(0));
     let commit = button(GitAction::ShowCommit(1));
     assert!(row_text(latest).starts_with(" ●   Polish Test User"));
+    let buffer = terminal.backend().buffer();
+    let pending_subject = (latest.left()..latest.right())
+        .find(|x| buffer[(*x, latest.y)].symbol() == "P")
+        .expect("pending commit subject is visible");
+    assert_eq!(
+        buffer[(pending_subject, latest.y)].fg,
+        Color::Rgb(244, 155, 204)
+    );
+    let pending_node = (latest.left()..latest.right())
+        .find(|x| buffer[(*x, latest.y)].symbol() == "●")
+        .expect("pending commit graph node is visible");
+    assert_eq!(
+        buffer[(pending_node, latest.y)].fg,
+        Color::Rgb(244, 155, 204)
+    );
     assert_eq!(commit.y, latest.y + 1);
     let text = row_text(commit);
     assert!(text.starts_with(" ◉─╮ Fix 表"));
@@ -611,6 +668,14 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     assert_eq!(initial.y, review.y + 1);
     assert!(row_text(review).starts_with(" │ ● Review Test User"));
     assert!(row_text(initial).starts_with(" ●─╯ Initial commit"));
+    let initial_subject = (initial.left()..initial.right())
+        .find(|x| buffer[(*x, initial.y)].symbol() == "I")
+        .expect("published commit subject is visible");
+    assert_ne!(
+        buffer[(initial_subject, initial.y)].fg,
+        Color::Rgb(244, 155, 204),
+        "commits already present upstream keep the normal history color"
+    );
     let main_lane = &buffer[(review.x + 1, review.y)];
     let review_lane = &buffer[(review.x + 3, review.y)];
     assert_eq!(main_lane.symbol(), "│");
@@ -799,6 +864,35 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     assert!(
         (0..36).any(|y| terminal.backend().buffer()[(point.x - 1, y)].symbol() == "╮"),
         "a left sidebar flips the tooltip when the pointer is too close to the right edge"
+    );
+
+    app.git_action(GitAction::Push);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.git.needs_poll() {
+        assert!(Instant::now() < deadline, "pushing commits did not finish");
+        if !app.poll_source_control() {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+    let repo = app
+        .git
+        .repo
+        .as_ref()
+        .expect("Git repository remains loaded");
+    assert!(!repo.history.has_pending_push());
+    let pushed = render(&mut terminal, &mut app);
+    assert!(
+        pushed
+            .git_buttons
+            .iter()
+            .all(|(action, _)| *action != GitAction::Push),
+        "Push is hidden after the upstream contains all local commits"
+    );
+    assert!(
+        pushed
+            .git_buttons
+            .iter()
+            .any(|(action, _)| *action == GitAction::Sync)
     );
     Ok(())
 }

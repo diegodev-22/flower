@@ -108,6 +108,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
         }
         let edits_ready = now >= edit_idle_until;
         redraw |= app.expire_status(now);
+        redraw |= app.git.expire_notice(now);
         redraw |= app.update_panel_visibility(now);
         redraw |= app.update_images();
         redraw |= graphics.poll();
@@ -147,6 +148,7 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
             selection_scroll,
             app.completion_deadline(),
             app.git.hover.deadline(),
+            app.git.notice_deadline(),
             app.search.deadline(),
             app.document_find_deadline(),
             app.status_deadline(),

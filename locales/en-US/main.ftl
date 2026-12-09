@@ -280,6 +280,7 @@ git-sync = Sync Changes
 git-publish = Publish Branch
 git-sync-short = Sync
 git-publish-short = Publish
+git-push-short = Push
 git-output = Last Git Output
 git-diff = File Diff
 git-commit-details = Commit Details

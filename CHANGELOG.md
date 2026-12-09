@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Highlight commits that are missing from their upstream and show the
+  configured-color Push button only while commits are pending.
 - Mark changed locations on the scrollbars of historical Git comparisons.
 - Document the Windows performance budget and provide a repeatable benchmark
   for release size, startup, memory, idle CPU, and typing latency.
@@ -147,6 +149,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Center the README title, summary, and technology badges, and link to
+  Spanish, Japanese, Portuguese, French, German, and Chinese translations
+  with pipe-separated language links.
+- Show Flower running in Windows Terminal below the language links in every README.
+- Use a centered, smaller pixel-art Flower logo without a heading divider in
+  every README.
 - Rename the editor and repository to Flower. New installations use the
   `flower` command, and existing profiles and project run files remain usable.
 - Use a uniform reversed-row highlight for selected Explorer entries in the
@@ -216,6 +224,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Automatically clear Git and GitHub operation notices after five seconds.
 - Keep the Pink border preset visibly pink in the Terminal theme instead of
   relying on the terminal's violet-looking ANSI magenta.
 - Remove the underline beneath the text cursor while keeping the native caret.
