@@ -736,7 +736,7 @@ pub(super) fn draw_dialog(
             return;
         }
         GitDialog::ConfirmDeleteBranch(target) => {
-            draw_delete_branch(frame, target, language, border, shortcuts, screen);
+            draw_delete_branch(frame, target, language, border, screen);
             return;
         }
         GitDialog::Branch { rename, .. } => (
@@ -848,7 +848,6 @@ fn draw_delete_branch(
     target: &BranchTarget,
     language: Language,
     border: Color,
-    shortcuts: &Shortcuts,
     screen: &mut Screen,
 ) {
     let width = frame.area().width.min(84);
@@ -875,12 +874,7 @@ fn draw_delete_branch(
         );
     }
     let required = text.len();
-    let hint = Message::new("git-delete-branch-hint")
-        .with("key", shortcuts.discard_key(language))
-        .render(language);
-    wrap_line(&Line::from(hint.into_owned()), columns, &mut text);
-    let height = text
-        .len()
+    let height = required
         .saturating_add(4)
         .min(usize::from(frame.area().height)) as u16;
     let title = language.text(GitAction::DeleteBranch.label());

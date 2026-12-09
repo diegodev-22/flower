@@ -278,7 +278,6 @@ git-delete-branch = Eliminar rama
 git-delete-branch-question = ¿Eliminar la rama local «{ $branch }»?
 git-delete-branch-remote = También se eliminará «{ $branch }» del remoto «{ $remote }».
 git-delete-branch-local = Esta rama no tiene un remoto configurado. Solo se eliminará la rama local.
-git-delete-branch-hint = Pulsa { $key } para eliminar. Intro cancela.
 git-fetch = Traer referencias
 git-pull = Descargar cambios (solo avance rápido)
 git-push = Enviar cambios

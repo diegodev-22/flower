@@ -278,7 +278,6 @@ git-delete-branch = Delete Branch
 git-delete-branch-question = Delete the local branch “{ $branch }”?
 git-delete-branch-remote = This also deletes “{ $branch }” on remote “{ $remote }”.
 git-delete-branch-local = This branch has no remote upstream. Only the local branch will be deleted.
-git-delete-branch-hint = Press { $key } to delete. Enter cancels.
 git-fetch = Fetch
 git-pull = Pull (Fast-Forward Only)
 git-push = Push
