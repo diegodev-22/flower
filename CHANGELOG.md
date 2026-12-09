@@ -267,6 +267,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Security
 
+- Keep legacy Cargo credential files out of Git in nested projects as well as
+  at the repository root.
 - Update JSON parsing to fix crashes and validation errors when reading
   malformed input.
 

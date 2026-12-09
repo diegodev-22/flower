@@ -8,8 +8,7 @@
 .envrc
 
 # Credentials and private keys
-/.cargo/credentials
-/.cargo/credentials.toml
+**/.cargo/credentials
 .git-credentials
 .netrc
 _netrc
