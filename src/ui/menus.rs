@@ -6,8 +6,10 @@
 //! Labels and shortcut text share a row, but the application's menu state
 //! supplies the selected item independently of what fits on screen.
 
+use std::borrow::Cow;
+
 use ratatui::{
-    layout::Rect,
+    layout::{Position, Rect},
     style::{Color, Modifier, Style},
     widgets::Block,
 };
@@ -136,31 +138,64 @@ pub(super) fn dropdown(
 pub(super) fn explorer_menu(
     frame: &mut UiFrame<'_, '_>,
     target: &ExplorerTarget,
-    anchor: ratatui::layout::Position,
+    anchor: Position,
     selected: usize,
     language: Language,
     border: Color,
     screen: &mut Screen,
 ) {
+    let items: Vec<_> = ExplorerAction::items(target.directory)
+        .iter()
+        .map(|action| language.text(action.label()))
+        .collect();
+    context_menu(
+        frame,
+        &file_name(&target.path),
+        &items,
+        anchor,
+        selected,
+        border,
+        &mut screen.explorer_actions,
+    );
+}
+
+/// Draws a pointer menu on the side with room, keeping all hit targets in bounds.
+pub(super) fn context_menu(
+    frame: &mut UiFrame<'_, '_>,
+    name: &str,
+    items: &[Cow<'_, str>],
+    anchor: Position,
+    selected: usize,
+    border: Color,
+    targets: &mut Vec<(usize, Rect)>,
+) {
     let palette = frame.palette;
-    let items = ExplorerAction::items(target.directory);
-    let name = file_name(&target.path);
     let width = items
         .iter()
-        .map(|item| display_width(&language.text(item.label())) + 4)
+        .map(|item| display_width(item) + 4)
         .max()
         .unwrap_or_default()
-        .max(display_width(&name).min(30) + 4);
+        .max(display_width(name).min(30) + 4);
     let bounds = frame.area();
     let width = (width as u16).min(bounds.width);
     let height = (items.len() as u16 + 2).min(bounds.height);
+    let x = if bounds.right().saturating_sub(anchor.x) >= width {
+        anchor.x
+    } else {
+        anchor.x.saturating_add(1).saturating_sub(width)
+    };
+    let y = if bounds.bottom().saturating_sub(anchor.y.saturating_add(1)) >= height {
+        anchor.y.saturating_add(1)
+    } else {
+        anchor.y.saturating_sub(height)
+    };
     let area = Rect::new(
-        anchor.x.min(bounds.right() - width).max(bounds.x),
-        anchor.y.min(bounds.bottom() - height).max(bounds.y),
+        x.clamp(bounds.x, bounds.right() - width),
+        y.clamp(bounds.y, bounds.bottom() - height),
         width,
         height,
     );
-    let title = clip_line(&name, 0, usize::from(width.saturating_sub(4)));
+    let title = clip_line(name, 0, usize::from(width.saturating_sub(4)));
     let inner = popup(frame, area, &title, border);
     let start = (selected + 1).saturating_sub(usize::from(inner.height));
     for (index, item) in items
@@ -170,14 +205,14 @@ pub(super) fn explorer_menu(
         .take(usize::from(inner.height))
     {
         let rect = row(inner, (index - start) as u16);
-        let title = format!(" {}", language.text(item.label()));
+        let title = format!(" {item}");
         label(
             frame,
             rect,
             &title,
             option_style(palette, selected == index),
         );
-        screen.explorer_actions.push((index, rect));
+        targets.push((index, rect));
     }
 }
 
