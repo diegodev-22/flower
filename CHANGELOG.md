@@ -157,6 +157,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Show Flower running in Windows Terminal below the language links in every README.
 - Use a centered, smaller pixel-art Flower logo without a heading divider in
   every README.
+- Correct the shortcuts links in every README and explain the Git panel
+  controls for unpublished commits.
 - Rename the editor and repository to Flower. New installations use the
   `flower` command, and existing profiles and project run files remain usable.
 - Use a uniform reversed-row highlight for selected Explorer entries in the

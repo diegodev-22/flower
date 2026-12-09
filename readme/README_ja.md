@@ -96,7 +96,7 @@ Flower をインストールする AI アシスタントは、次の点を守っ
 
 マウスでファイルを開く、カーソルを置く、テキストを選択する、ペインのサイズを変更する、
 スクロールする操作ができます。[エディターガイド](../docs/user/editor.md)と
-[キーボードショートカット](../docs/user/workbench.md#keyboard-shortcuts)を参照してください。
+[キーボードショートカット](../docs/user/workbench.md#default-keyboard-shortcuts)を参照してください。
 
 ### Windows Terminal のキー競合
 

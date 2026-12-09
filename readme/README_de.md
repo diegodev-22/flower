@@ -102,7 +102,7 @@ Ein KI-Assistent sollte bei der Installation von Flower:
 Mit der Maus lassen sich Dateien öffnen, Cursor platzieren, Text auswählen,
 Bereiche in der Größe ändern und Inhalte scrollen. Siehe den
 [Editor-Leitfaden](../docs/user/editor.md) und die
-[Tastenkürzel](../docs/user/workbench.md#keyboard-shortcuts).
+[Tastenkürzel](../docs/user/workbench.md#default-keyboard-shortcuts).
 
 ### Tastenkonflikte in Windows Terminal
 
