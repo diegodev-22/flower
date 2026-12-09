@@ -256,4 +256,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - The Git / GitHub panel title appears on its top border, like the Terminal
   panel title.
 
+### Security
+
+- Update JSON parsing to fix crashes and validation errors when reading
+  malformed input.
+
 [Unreleased]: https://github.com/diegodev-22/flower/compare/main...develop
