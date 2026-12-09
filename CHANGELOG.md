@@ -151,6 +151,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Pin the Rust toolchain for consistent builds and check Rust documentation in
+  Windows CI.
 - Center the README title, summary, and technology badges, and link to
   Spanish, Japanese, Portuguese, French, German, and Chinese translations
   with pipe-separated language links.
