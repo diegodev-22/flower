@@ -177,8 +177,8 @@ pub(super) fn read_repository(
     previous: Option<&Arc<History>>,
 ) -> Result<Repository, String> {
     let branch = current_branch(&root).ok();
-    let upstream = git_text(&root, ["rev-parse", "--verify", "--quiet", "@{upstream}"]).is_ok();
-    let history = History::read(&root, previous)?;
+    let upstream = git_text(&root, ["rev-parse", "--verify", "--quiet", "@{upstream}"]).ok();
+    let history = History::read(&root, previous, upstream.as_deref())?;
     let remotes = git_text(&root, ["remote"])?
         .lines()
         .map(str::to_owned)
@@ -186,7 +186,7 @@ pub(super) fn read_repository(
     Ok(Repository {
         root,
         branch,
-        upstream,
+        upstream: upstream.is_some(),
         files,
         branches: history.local_branches().map(str::to_owned).collect(),
         history,

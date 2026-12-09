@@ -19,7 +19,7 @@ use crate::{
     },
     editor::text::{clip_line, display_width},
     i18n::{Language, Message},
-    settings::{ExplorerSide, shortcuts::Shortcuts},
+    settings::{BorderColor, ExplorerSide, shortcuts::Shortcuts},
 };
 
 use super::{
@@ -34,6 +34,7 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
     if area.is_empty() {
         return;
     }
+    let border_color = app.settings.preferences.border_color;
     let language = app.language();
     let focused = app.focus == Focus::Git && matches!(app.overlay, Overlay::None);
     let border = palette.workbench_border(app.settings.preferences.border_color, focused);
@@ -80,7 +81,14 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
         return;
     };
     if inner.height >= 3 {
-        draw_branch(frame, row(inner, inner.height - 1), repo, language, screen);
+        draw_branch(
+            frame,
+            row(inner, inner.height - 1),
+            repo,
+            language,
+            border_color,
+            screen,
+        );
     }
     let commit = language.text("git-commit");
     let width = (display_width(&commit) as u16 + 2).min(line.width / 2);
@@ -133,7 +141,7 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
         let track = Rect::new(screen.git_list.right(), screen.git_list.y, 1, height);
         screen.git_scroll = pane_scrollbar(frame, track, Axis::Vertical, git.top, last);
     }
-    draw_entries(frame, repo, language, git, screen);
+    draw_entries(frame, repo, language, git, border_color, screen);
 }
 
 /// Shows commit metadata beside the pointer without changing the row's click target.
@@ -339,33 +347,40 @@ fn draw_branch(
     area: Rect,
     repo: &Repository,
     language: Language,
+    border_color: BorderColor,
     screen: &mut Screen,
 ) {
     let palette = frame.palette;
     let actions = if repo.upstream {
         [
-            Some((GitAction::Push, language.text("git-push-short"))),
-            Some((GitAction::Sync, language.text("git-sync-short"))),
+            repo.history
+                .has_pending_push()
+                .then(|| (GitAction::Push, language.text("git-push-short"), true)),
+            Some((GitAction::Sync, language.text("git-sync-short"), false)),
         ]
     } else {
         [
-            Some((GitAction::Publish, language.text("git-publish-short"))),
+            Some((
+                GitAction::Publish,
+                language.text("git-publish-short"),
+                false,
+            )),
             None,
         ]
     };
     let mut right = area.right();
-    for (action, title) in actions.into_iter().flatten() {
+    for (action, title, pending_push) in actions.into_iter().flatten() {
         let width = display_width(&title) as u16 + 2;
         if width + 1 + 7 > right.saturating_sub(area.x) {
             continue;
         }
         let button = Rect::new(right - width, area.y, width, 1);
-        label(
-            frame,
-            button,
-            &format!(" {title} "),
-            style(palette.text, palette.bar),
-        );
+        let button_style = if pending_push {
+            palette.border_button(palette.border(border_color))
+        } else {
+            style(palette.text, palette.bar)
+        };
+        label(frame, button, &format!(" {title} "), button_style);
         screen.git_buttons.push((action, button));
         right = button.x.saturating_sub(1);
     }
@@ -388,6 +403,7 @@ fn draw_entries(
     repo: &Repository,
     language: Language,
     git: &SourceControl,
+    border_color: BorderColor,
     screen: &mut Screen,
 ) {
     let palette = frame.palette;
@@ -505,9 +521,20 @@ fn draw_entries(
                     }
                     continue;
                 }
-                let title_area = draw_graph(frame, text_area, row, graph_width);
+                let pending_color = row
+                    .commit
+                    .as_ref()
+                    .filter(|commit| commit.pending_push)
+                    .map(|_| palette.border(border_color));
+                let title_area = draw_graph(frame, text_area, row, graph_width, pending_color);
                 if let Some(commit) = &row.commit {
-                    draw_commit_summary(frame, title_area, &commit.summary, &commit.author);
+                    draw_commit_summary(
+                        frame,
+                        title_area,
+                        &commit.summary,
+                        &commit.author,
+                        pending_color,
+                    );
                     screen
                         .git_buttons
                         .push((GitAction::ShowCommit(history_index), area));
@@ -542,7 +569,13 @@ fn draw_commit_file(frame: &mut UiFrame<'_, '_>, area: Rect, file: &crate::app::
 }
 
 /// Renders Git's ASCII graph in a bounded gutter and returns the space for text.
-fn draw_graph(frame: &mut UiFrame<'_, '_>, area: Rect, row: &HistoryRow, width: u16) -> Rect {
+fn draw_graph(
+    frame: &mut UiFrame<'_, '_>,
+    area: Rect,
+    row: &HistoryRow,
+    width: u16,
+    pending_color: Option<Color>,
+) -> Rect {
     let palette = frame.palette;
     let base = palette.canvas();
     let width = width.min(area.width.saturating_sub(2));
@@ -572,9 +605,13 @@ fn draw_graph(frame: &mut UiFrame<'_, '_>, area: Rect, row: &HistoryRow, width: 
                 graph_lane(column, line),
             ),
         };
+        let is_commit_node = line == b'*' || (column + 1 == visible && hidden_node);
+        let color = pending_color
+            .filter(|_| is_commit_node)
+            .unwrap_or_else(|| palette.branch(row.lane_colors[lane]));
         frame.buffer_mut()[(area.x + column as u16, area.y)]
             .set_symbol(symbol)
-            .set_style(base.fg(palette.branch(row.lane_colors[lane])));
+            .set_style(base.fg(color));
     }
     let offset = width + u16::from(width != 0);
     Rect::new(area.x + offset, area.y, area.width - offset, area.height)
@@ -617,11 +654,22 @@ fn graph_symbol(graph: &[u8], column: usize, line: u8, visible: usize) -> &'stat
 }
 
 /// Gives the subject priority and adds muted author text only in spare cells.
-fn draw_commit_summary(frame: &mut UiFrame<'_, '_>, area: Rect, summary: &str, author: &str) {
+fn draw_commit_summary(
+    frame: &mut UiFrame<'_, '_>,
+    area: Rect,
+    summary: &str,
+    author: &str,
+    pending_color: Option<Color>,
+) {
     let palette = frame.palette;
     let base = palette.canvas();
     let title = truncate_end(summary, area.width);
-    label(frame, area, &title, base);
+    label(
+        frame,
+        area,
+        &title,
+        pending_color.map_or(base, |color| base.fg(color)),
+    );
     let offset = display_width(summary) + 1;
     if author.is_empty() || offset + 4 > usize::from(area.width) {
         return;

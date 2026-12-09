@@ -1,6 +1,7 @@
-//! Loads the repository's reachable commit graph and prepares it for scrolling.
+//! Loads the reachable commit graph, marks commits missing from the upstream,
+//! and prepares the history for scrolling.
 
-use std::{path::Path, sync::Arc};
+use std::{collections::HashSet, path::Path, sync::Arc};
 
 use super::{git_text, run_git};
 
@@ -15,6 +16,8 @@ pub(crate) struct Commit {
     /// The author's recorded time, including its original UTC offset.
     pub(crate) author_date: String,
     pub(crate) merge: bool,
+    /// Whether this commit is reachable from the local branch but not its upstream.
+    pub(crate) pending_push: bool,
 }
 
 /// A commit or a standalone connector in Git's topological graph.
@@ -29,17 +32,22 @@ pub(crate) struct HistoryRow {
     pub(crate) lane_colors: [usize; VISIBLE_LANES],
 }
 
-/// Shares the prepared graph across status refreshes with unchanged revisions.
+/// Shares prepared graph data while refs, `HEAD`, and its upstream are unchanged.
 #[derive(Default)]
 pub(crate) struct History {
     pub(crate) rows: Vec<HistoryRow>,
     pub(crate) graph_width: u16,
     refs: String,
     head: Option<String>,
+    upstream: Option<String>,
 }
 
 impl History {
-    pub(super) fn read(root: &Path, previous: Option<&Arc<Self>>) -> Result<Arc<Self>, String> {
+    pub(super) fn read(
+        root: &Path,
+        previous: Option<&Arc<Self>>,
+        upstream: Option<&str>,
+    ) -> Result<Arc<Self>, String> {
         let refs = git_text(
             root,
             [
@@ -63,11 +71,13 @@ impl History {
             ],
         )
         .ok();
+        let upstream = upstream.map(str::to_owned);
         // Deepening a shallow clone can change its graph without changing a ref.
         if let Some(previous) = previous
             && head.as_deref().and_then(|output| output.lines().next()) == Some("false")
             && previous.head == head
             && previous.refs == refs
+            && previous.upstream == upstream
         {
             return Ok(Arc::clone(previous));
         }
@@ -88,13 +98,35 @@ impl History {
         .chain(["--"]);
         let log = run_git(root, args)?;
         let mut rows = parse_graph(&String::from_utf8_lossy(&log));
+        let pending_push = if let Some(upstream) = upstream.as_deref() {
+            let range = format!("{upstream}..HEAD");
+            git_text(root, ["rev-list", range.as_str()])?
+                .lines()
+                .map(str::to_owned)
+                .collect::<HashSet<_>>()
+        } else {
+            HashSet::new()
+        };
+        for commit in rows.iter_mut().filter_map(|row| row.commit.as_mut()) {
+            commit.pending_push = pending_push.contains(&commit.hash);
+        }
         let graph_width = prepare_lanes(&mut rows);
         Ok(Arc::new(Self {
             rows,
             graph_width,
             refs,
             head,
+            upstream,
         }))
+    }
+
+    /// Reports whether the current branch has commits that are absent upstream.
+    pub(crate) fn has_pending_push(&self) -> bool {
+        self.rows.iter().any(|row| {
+            row.commit
+                .as_ref()
+                .is_some_and(|commit| commit.pending_push)
+        })
     }
 
     pub(super) fn local_branches(&self) -> impl Iterator<Item = &str> {
@@ -121,6 +153,7 @@ fn parse_graph(log: &str) -> Vec<HistoryRow> {
                     author: fields.next()?.to_owned(),
                     author_date: fields.next()?.to_owned(),
                     summary: fields.next()?.to_owned(),
+                    pending_push: false,
                 })
             })();
             HistoryRow {

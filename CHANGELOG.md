@@ -9,7 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
-- Add a dedicated Push button beside the branch name when an upstream is configured.
+- Highlight commits that are missing from their upstream and show the
+  configured-color Push button only while commits are pending.
 - Mark changed locations on the scrollbars of historical Git comparisons.
 - Document the Windows performance budget and provide a repeatable benchmark
   for release size, startup, memory, idle CPU, and typing latency.

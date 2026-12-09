@@ -242,6 +242,68 @@ fn loads_all_reachable_commits_and_reuses_unchanged_history()
 }
 
 #[test]
+fn marks_commits_missing_from_the_upstream_until_they_are_pushed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let directory = tempdir()?;
+    let root = directory.path();
+    let remote = directory.path().join("origin.git");
+    let remote = remote.to_string_lossy().into_owned();
+    git_text(root, ["init", "--initial-branch=main"])?;
+    git_text(root, ["config", "user.name", "Flower Test"])?;
+    git_text(
+        root,
+        ["config", "user.email", "flower-test@example.invalid"],
+    )?;
+    git_text(root, ["config", "commit.gpgsign", "false"])?;
+    git_text(root, ["commit", "--allow-empty", "-m", "Published"])?;
+    git_text(root, ["init", "--bare", remote.as_str()])?;
+    git_text(root, ["remote", "add", "origin", remote.as_str()])?;
+    git_text(root, ["push", "--set-upstream", "origin", "main"])?;
+
+    let synchronized = inspect(root)?.expect("repository exists");
+    assert!(synchronized.upstream);
+    assert!(!synchronized.history.has_pending_push());
+    assert!(
+        !synchronized.history.rows[0]
+            .commit
+            .as_ref()
+            .expect("published commit")
+            .pending_push
+    );
+
+    git_text(root, ["commit", "--allow-empty", "-m", "Not published"])?;
+    let ahead = inspect(root)?.expect("repository exists");
+    assert!(ahead.history.has_pending_push());
+    assert!(
+        ahead.history.rows[0]
+            .commit
+            .as_ref()
+            .expect("local commit")
+            .pending_push
+    );
+    assert!(
+        !ahead.history.rows[1]
+            .commit
+            .as_ref()
+            .expect("published commit")
+            .pending_push
+    );
+
+    execute(root, Operation::Push)?;
+    let pushed = inspect(root)?.expect("repository exists");
+    assert!(!pushed.history.has_pending_push());
+    assert!(
+        pushed
+            .history
+            .rows
+            .iter()
+            .filter_map(|row| row.commit.as_ref())
+            .all(|commit| !commit.pending_push)
+    );
+    Ok(())
+}
+
+#[test]
 fn reads_full_commit_messages_and_first_parent_statistics() -> Result<(), Box<dyn std::error::Error>>
 {
     let directory = tempdir()?;
