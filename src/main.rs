@@ -5,6 +5,8 @@
 //! owns the input and rendering session.
 
 mod app;
+#[cfg(windows)]
+mod discord;
 mod editor;
 mod i18n;
 mod lsp;

@@ -124,16 +124,20 @@ pub(crate) enum GeneralField {
     Theme,
     HideExplorer,
     AutoHideMenu,
+    #[cfg(windows)]
+    DiscordPresence,
 }
 
 impl GeneralField {
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: &[Self] = &[
         Self::Language,
         Self::BorderColor,
         Self::ExplorerSide,
         Self::Theme,
         Self::HideExplorer,
         Self::AutoHideMenu,
+        #[cfg(windows)]
+        Self::DiscordPresence,
     ];
 }
 
@@ -152,7 +156,7 @@ impl General {
     }
 
     pub(super) fn switch_field(&mut self, forward: bool) {
-        self.field = cycle(&GeneralField::ALL, self.field, forward);
+        self.field = cycle(GeneralField::ALL, self.field, forward);
     }
 
     /// Selects the next or previous choice and wraps at either end.
@@ -175,6 +179,8 @@ impl General {
             }
             GeneralField::HideExplorer => self.preferences.hide_explorer ^= true,
             GeneralField::AutoHideMenu => self.preferences.auto_hide_menu ^= true,
+            #[cfg(windows)]
+            GeneralField::DiscordPresence => self.preferences.discord_presence ^= true,
         }
     }
 }

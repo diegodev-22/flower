@@ -7,6 +7,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+### Added
+
+- Opt in to Discord Rich Presence in General settings on Windows. It shows
+  Flower and the time spent using it without sharing projects, files, or paths.
+
 ## [1.4.0] - 2026-12-08
 
 ### Added
