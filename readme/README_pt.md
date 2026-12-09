@@ -1,6 +1,6 @@
 <div align="center">
 
-<h1><img src="../docs/assets/flower-wordmark.png" width="560" alt="Flower"></h1>
+<p><img src="../docs/assets/flower-wordmark.png" width="420" alt="Flower"></p>
 
 <p>Uma IDE de terminal desenvolvida em Rust para o Windows Terminal.</p>
 

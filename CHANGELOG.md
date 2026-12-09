@@ -153,7 +153,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   Spanish, Japanese, Portuguese, French, German, and Chinese translations
   with pipe-separated language links.
 - Show Flower running in Windows Terminal below the language links in every README.
-- Use a pixel-art Flower logo as the title in every README.
+- Use a centered, smaller pixel-art Flower logo without a heading divider in
+  every README.
 - Rename the editor and repository to Flower. New installations use the
   `flower` command, and existing profiles and project run files remain usable.
 - Use a uniform reversed-row highlight for selected Explorer entries in the

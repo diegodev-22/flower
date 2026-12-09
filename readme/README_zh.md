@@ -1,6 +1,6 @@
 <div align="center">
 
-<h1><img src="../docs/assets/flower-wordmark.png" width="560" alt="Flower"></h1>
+<p><img src="../docs/assets/flower-wordmark.png" width="420" alt="Flower"></p>
 
 <p>使用 Rust 构建、面向 Windows Terminal 的终端 IDE。</p>
 
