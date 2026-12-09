@@ -77,6 +77,12 @@ pub(super) fn draw(
                 toggle_label(general.preferences.discord_presence),
                 None,
             ),
+            #[cfg(windows)]
+            GeneralField::DiscordFileName => (
+                "settings-discord-file-name",
+                toggle_label(general.preferences.discord_file_name),
+                None,
+            ),
         };
         let focused = general.field == field;
         let heading_style = if focused {

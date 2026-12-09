@@ -8,7 +8,10 @@ use windows_sys::Win32::{
     System::Pipes::{CreateNamedPipeW, PIPE_REJECT_REMOTE_CLIENTS},
 };
 
-use super::{Connection, FRAME, File, Language, OpenOptions, activity, io, json, ptr};
+use super::{
+    Activity, Connection, FILE_UPDATE_INTERVAL, FRAME, File, Instant, Language, MAX_DETAILS_BYTES,
+    OpenOptions, OsStr, Presence, io, json, mpsc, ptr, thread,
+};
 
 #[test]
 fn shares_a_localized_button_to_the_public_flower_repository() {
@@ -16,8 +19,12 @@ fn shares_a_localized_button_to_the_public_flower_repository() {
         (Language::English, "View on GitHub"),
         (Language::Spanish, "Ver en GitHub"),
     ] {
+        let activity = Activity {
+            language,
+            file_name: None,
+        };
         assert_eq!(
-            activity(language, 123)["buttons"],
+            activity.payload(123)["buttons"],
             json!([{ "label": label, "url": "https://github.com/diegodev-22/flower" }])
         );
     }
@@ -25,13 +32,64 @@ fn shares_a_localized_button_to_the_public_flower_repository() {
 
 #[test]
 fn shares_the_discord_hosted_flower_icon_as_a_url_for_media_proxying() {
+    let activity = Activity {
+        language: Language::English,
+        file_name: None,
+    };
     assert_eq!(
-        activity(Language::English, 123)["assets"],
+        activity.payload(123)["assets"],
         json!({
             "large_image": "https://cdn.discordapp.com/app-assets/1580299982831886440/1580304601813352568.png",
             "large_text": "Flower",
         })
     );
+}
+
+#[test]
+fn describes_the_active_file_in_the_selected_language_and_bounds_long_names() {
+    let mut activity = Activity {
+        language: Language::Spanish,
+        file_name: None,
+    };
+    assert_eq!(activity.details(), "Usando Flower");
+    activity.file_name = Some("capítulo.md".into());
+    assert_eq!(activity.details(), "Editando capítulo.md");
+    activity.file_name = Some(format!("{}.rs", "é".repeat(200)).into());
+    let details = activity.details();
+    assert!(details.starts_with("Editando é"));
+    assert!(details.ends_with('…'));
+    assert!(details.len() <= MAX_DETAILS_BYTES);
+}
+
+#[test]
+fn coalesces_tab_changes_and_removes_shared_file_names_without_waiting() {
+    let now = Instant::now();
+    let language = Some(Language::Spanish);
+    let (sender, updates) = mpsc::channel();
+    let mut presence = Presence::default();
+    presence.worker = Some((sender, thread::spawn(|| {})));
+
+    presence.update(language, Some(OsStr::new("first.rs")), now);
+    assert_eq!(
+        updates.try_recv().unwrap().unwrap().details(),
+        "Editando first.rs"
+    );
+    presence.update(language, Some(OsStr::new("second.rs")), now);
+    assert!(updates.try_recv().is_err());
+    let later = now + FILE_UPDATE_INTERVAL;
+    presence.update(language, Some(OsStr::new("third.rs")), later);
+    assert_eq!(
+        updates.try_recv().unwrap().unwrap().details(),
+        "Editando third.rs"
+    );
+
+    presence.update(language, None, later);
+    assert_eq!(
+        updates.try_recv().unwrap().unwrap().details(),
+        "Usando Flower"
+    );
+    presence.update(None, None, later);
+    assert!(updates.try_recv().unwrap().is_none());
 }
 
 #[test]

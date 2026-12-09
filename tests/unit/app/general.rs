@@ -390,6 +390,40 @@ fn opts_in_to_discord_presence_only_after_applying_general_settings() -> io::Res
     Ok(())
 }
 
+#[cfg(windows)]
+#[test]
+fn shares_only_the_active_file_name_when_both_discord_settings_are_enabled() -> io::Result<()> {
+    use std::ffi::OsStr;
+
+    let folder = tempfile::tempdir()?;
+    let root = folder.path();
+    let first = root.join("first.rs");
+    let second = root.join("second.rs");
+    fs::write(&first, "fn first() {}\n")?;
+    fs::write(&second, "fn second() {}\n")?;
+    let settings = || Settings::at(root.join("config"), root.join("state"));
+    let mut app = App::start(root.to_path_buf(), settings(), Some(&first));
+    let mut terminal = Terminal::new(TestBackend::new(100, 24)).expect("test backend initializes");
+
+    assert!(app.discord_file_name().is_none());
+    for field in [GeneralField::DiscordPresence, GeneralField::DiscordFileName] {
+        open_general(&mut app);
+        let screen = render(&mut terminal, &mut app);
+        click(&mut app, &screen, general_next(&screen, field));
+        assert!(app.discord_file_name().is_none());
+        click(&mut app, &screen, screen.accept);
+    }
+    assert!(settings().preferences.discord_file_name);
+    assert_eq!(app.discord_file_name(), Some(OsStr::new("first.rs")));
+
+    app.open_file(second)?;
+    assert_eq!(app.discord_file_name(), Some(OsStr::new("second.rs")));
+    app.close_tab(1);
+    app.close_tab(0);
+    assert!(app.discord_file_name().is_none());
+    Ok(())
+}
+
 #[test]
 fn previews_and_persists_the_theme_and_recolors_an_open_document() -> io::Result<()> {
     let folder = tempfile::tempdir()?;

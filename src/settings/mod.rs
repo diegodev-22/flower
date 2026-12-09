@@ -59,6 +59,7 @@ pub(crate) struct Preferences {
     pub(crate) hide_explorer: bool,
     pub(crate) auto_hide_menu: bool,
     pub(crate) discord_presence: bool,
+    pub(crate) discord_file_name: bool,
     pub(crate) editing: EditingPreferences,
 }
 
@@ -105,6 +106,8 @@ impl Preferences {
         let hide_explorer = read_toggle(folder, "hide-explorer", previous.hide_explorer);
         let auto_hide_menu = read_toggle(folder, "auto-hide-menu", previous.auto_hide_menu);
         let discord_presence = read_toggle(folder, "discord-presence", previous.discord_presence);
+        let discord_file_name =
+            read_toggle(folder, "discord-file-name", previous.discord_file_name);
         let mut editing = EditingPreferences::default();
         for option in EditingOption::ALL {
             let enabled = read_choice(
@@ -124,6 +127,7 @@ impl Preferences {
             hide_explorer,
             auto_hide_menu,
             discord_presence,
+            discord_file_name,
             editing,
         }
     }
@@ -151,6 +155,9 @@ impl Preferences {
         }
         if self.discord_presence != baseline.discord_presence {
             updated.discord_presence = self.discord_presence;
+        }
+        if self.discord_file_name != baseline.discord_file_name {
+            updated.discord_file_name = self.discord_file_name;
         }
         for option in EditingOption::ALL {
             let enabled = self.editing.enabled(option);
@@ -334,13 +341,24 @@ impl Settings {
             } else {
                 Ok(())
             };
+        let discord_file_name =
+            if preferences.discord_file_name != self.saved_preferences.discord_file_name {
+                self.write_preference(
+                    "discord-file-name",
+                    &preferences.discord_file_name.to_string(),
+                )
+                .map(|()| self.saved_preferences.discord_file_name = preferences.discord_file_name)
+            } else {
+                Ok(())
+            };
         let mut result = language
             .and(border)
             .and(explorer_side)
             .and(theme)
             .and(explorer_visibility)
             .and(menu_visibility)
-            .and(discord_presence);
+            .and(discord_presence)
+            .and(discord_file_name);
         for option in EditingOption::ALL {
             let enabled = preferences.editing.enabled(option);
             if self.saved_preferences.editing.enabled(option) != enabled {

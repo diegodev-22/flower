@@ -121,9 +121,12 @@ instances use the saved settings. Unconfirmed choices stay in their dialog.
 
 On Windows, open **Settings > General**, enable **Discord Rich Presence**,
 and select **Apply**. Keep the Discord desktop app running with activity
-sharing enabled. Flower shares a generic activity and elapsed time without
-sharing project or file names, paths, or contents. Disable the setting to stop
-sharing.
+sharing enabled. By default, Flower shows a generic activity and elapsed time.
+Enable **Show file name on Discord** separately to display **Editing** followed
+by the name of the active text file. Other people can see this name, but Flower
+does not share project names, file paths, or contents. Without an active text
+file, the status returns to **Using Flower**. Disable **Discord Rich Presence**
+to stop sharing.
 
 Other people viewing your activity can choose **View on GitHub** to open
 Flower's repository. Discord hides activity buttons on your own profile.
