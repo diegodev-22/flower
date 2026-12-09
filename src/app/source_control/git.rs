@@ -6,6 +6,7 @@
 //! The application chooses when to run operations and how to display their
 //! results; this module translates between commands and repository data.
 
+mod branches;
 mod history;
 mod line_baseline;
 mod revisions;
@@ -18,6 +19,7 @@ use std::{
     sync::Arc,
 };
 
+pub(crate) use branches::BranchTarget;
 pub(super) use history::History;
 pub(crate) use history::{HISTORY_GRAPH_COLUMNS, HistoryRow};
 pub(in crate::app) use line_baseline::{LineBaseline, read_line_baseline};
@@ -29,6 +31,7 @@ use revisions::{compare_commit, compare_worktree, read_commit_files};
 pub(crate) struct Repository {
     pub(crate) root: PathBuf,
     pub(crate) branch: Option<String>,
+    pub(super) branch_target: Option<BranchTarget>,
     pub(crate) upstream: bool,
     pub(crate) files: Vec<Change>,
     pub(crate) history: Arc<History>,
@@ -68,6 +71,11 @@ pub(super) enum Operation {
     Commit(String),
     CreateBranch(String),
     SwitchBranch(String),
+    RenameBranch {
+        target: BranchTarget,
+        name: String,
+    },
+    DeleteBranch(BranchTarget),
     Fetch,
     Pull,
     Push,
@@ -177,6 +185,9 @@ pub(super) fn read_repository(
     previous: Option<&Arc<History>>,
 ) -> Result<Repository, String> {
     let branch = current_branch(&root).ok();
+    let branch_target = branch
+        .as_deref()
+        .and_then(|name| branches::target(&root, name).ok());
     let upstream = git_text(&root, ["rev-parse", "--verify", "--quiet", "@{upstream}"]).ok();
     let history = History::read(&root, previous, upstream.as_deref())?;
     let remotes = git_text(&root, ["remote"])?
@@ -186,6 +197,7 @@ pub(super) fn read_repository(
     Ok(Repository {
         root,
         branch,
+        branch_target,
         upstream: upstream.is_some(),
         files,
         branches: history.local_branches().map(str::to_owned).collect(),
@@ -209,6 +221,8 @@ pub(super) fn execute(
         Operation::SwitchBranch(branch) => {
             git_text(directory, ["switch", "--no-guess", "--", &branch])
         }
+        Operation::RenameBranch { target, name } => branches::rename(directory, &target, &name),
+        Operation::DeleteBranch(target) => branches::delete(directory, &target),
         Operation::Fetch => git_text(directory, ["fetch", "--all"]),
         Operation::Pull => git_text(directory, ["pull", "--ff-only", "--no-rebase"]),
         Operation::Push => push(directory),
@@ -290,22 +304,12 @@ fn current_branch(directory: &Path) -> Result<String, String> {
 
 /// Sends only the checked-out branch to its configured upstream.
 fn push(directory: &Path) -> Result<String, String> {
-    let reference = format!("refs/heads/{}", current_branch(directory)?);
-    let tracking = git_text(
-        directory,
-        [
-            "for-each-ref",
-            "--format=%(upstream:remotename)%00%(upstream:remoteref)",
-            &reference,
-        ],
-    )?;
-    let (remote, destination) = tracking
-        .split_once('\0')
-        .filter(|(remote, destination)| {
-            !remote.is_empty() && *remote != "." && !destination.is_empty()
-        })
+    let branch = branches::target(directory, &current_branch(directory)?)?;
+    let reference = format!("refs/heads/{}", branch.name);
+    let upstream = branch
+        .remote
         .ok_or_else(|| String::from("The current branch has no upstream. Publish it first."))?;
-    let refspec = format!("{reference}:{destination}");
+    let refspec = format!("{reference}:{}", upstream.reference);
     git_text(
         directory,
         [
@@ -313,7 +317,7 @@ fn push(directory: &Path) -> Result<String, String> {
             "push.followTags=false",
             "push",
             "--",
-            remote,
+            &upstream.name,
             &refspec,
         ],
     )

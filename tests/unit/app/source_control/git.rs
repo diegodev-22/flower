@@ -30,6 +30,113 @@ fn comparison_output(root: &Path, operation: Operation) -> Result<GitComparison,
 }
 
 #[test]
+fn renames_a_local_branch_and_deletes_its_configured_remote_ref()
+-> Result<(), Box<dyn std::error::Error>> {
+    let directory = tempdir()?;
+    let root = directory.path().join("project");
+    let remote = directory.path().join("remote.git");
+    std::fs::create_dir(&root)?;
+    git_text(&root, ["init", "--initial-branch=main"])?;
+    git_text(
+        &root,
+        [
+            "-c",
+            "user.name=Flower Test",
+            "-c",
+            "user.email=flower-test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "Initial commit",
+        ],
+    )?;
+    git_text(
+        &root,
+        [OsStr::new("init"), OsStr::new("--bare"), remote.as_os_str()],
+    )?;
+    git_text(
+        &root,
+        [
+            OsStr::new("remote"),
+            OsStr::new("add"),
+            OsStr::new("origin"),
+            remote.as_os_str(),
+        ],
+    )?;
+    git_text(&root, ["push", "origin", "main"])?;
+    git_text(&root, ["switch", "-c", "review"])?;
+    git_text(
+        &root,
+        [
+            "push",
+            "--set-upstream",
+            "origin",
+            "review:review-on-server",
+        ],
+    )?;
+
+    let before = branches::target(&root, "review")?;
+    execute(
+        &root,
+        Operation::RenameBranch {
+            target: before,
+            name: "renamed".into(),
+        },
+    )?;
+    assert_eq!(current_branch(&root)?, "renamed");
+    let target = branches::target(&root, "renamed")?;
+    assert_eq!(
+        target
+            .remote
+            .as_ref()
+            .expect("the upstream is preserved")
+            .reference,
+        "refs/heads/review-on-server"
+    );
+
+    // The local branch must survive if server policy rejects the deletion.
+    git_text(&remote, ["config", "receive.denyDeletes", "true"])?;
+    assert!(execute(&root, Operation::DeleteBranch(target.clone())).is_err());
+    assert!(git_text(&root, ["show-ref", "--verify", "refs/heads/renamed"]).is_ok());
+    assert!(!git_text(&remote, ["branch", "--list", "review-on-server"])?.is_empty());
+
+    git_text(&remote, ["config", "receive.denyDeletes", "false"])?;
+    git_text(&root, ["switch", "renamed"])?;
+    execute(&root, Operation::DeleteBranch(target))?;
+    assert_eq!(current_branch(&root)?, "main");
+    assert!(git_text(&root, ["branch", "--list", "renamed"])?.is_empty());
+    assert!(git_text(&remote, ["branch", "--list", "review-on-server"])?.is_empty());
+    assert!(git_text(&remote, ["show-ref", "--verify", "refs/heads/main"]).is_ok());
+    Ok(())
+}
+
+#[test]
+fn keeps_a_branch_whose_commits_would_be_lost() -> Result<(), Box<dyn std::error::Error>> {
+    let directory = tempdir()?;
+    let root = directory.path();
+    git_text(root, ["init", "--initial-branch=main"])?;
+    git_text(root, ["config", "user.name", "Flower Test"])?;
+    git_text(
+        root,
+        ["config", "user.email", "flower-test@example.invalid"],
+    )?;
+    git_text(root, ["config", "commit.gpgsign", "false"])?;
+    git_text(root, ["commit", "--allow-empty", "-m", "Initial commit"])?;
+    git_text(root, ["switch", "-c", "local-work"])?;
+    git_text(root, ["commit", "--allow-empty", "-m", "Unmerged work"])?;
+    let branch = branches::target(root, "local-work")?;
+    assert!(execute(root, Operation::DeleteBranch(branch)).is_err());
+    assert_eq!(current_branch(root)?, "local-work");
+    assert_eq!(
+        git_text(root, ["log", "-1", "--format=%s"])?,
+        "Unmerged work"
+    );
+    Ok(())
+}
+
+#[test]
 fn stages_literal_paths_and_commits_only_the_index() -> Result<(), Box<dyn std::error::Error>> {
     let directory = tempdir()?;
     let root = directory.path();

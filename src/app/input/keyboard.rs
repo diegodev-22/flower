@@ -8,8 +8,8 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 use crate::{
     app::{
-        App, Command, ConsoleAction, EditorSide, ExplorerAction, FindAction, Focus, GitAction,
-        GitDialog, GithubSetupAction, Menu, Overlay, SearchAction, SearchMode,
+        App, BRANCH_MENU_ACTIONS, Command, ConsoleAction, EditorSide, ExplorerAction, FindAction,
+        Focus, GitAction, GitDialog, GithubSetupAction, Menu, Overlay, SearchAction, SearchMode,
         clipboard::ClipboardAction,
     },
     editor::text::{Indentation, Movement, TextBuffer},
@@ -154,6 +154,7 @@ impl App {
             Overlay::ExplorerMenu { .. } => KeyContext::Choices,
             Overlay::Git(dialog) => match dialog.as_ref() {
                 GitDialog::Branch { .. } => KeyContext::DialogInput,
+                GitDialog::ConfirmDeleteBranch(_) => KeyContext::Discard,
                 GitDialog::GithubSetup { .. } => KeyContext::GithubSetup,
                 _ => KeyContext::Choices,
             },
@@ -296,14 +297,35 @@ impl App {
                     }
                 }
             }
+            Overlay::Git(dialog)
+                if matches!(dialog.as_ref(), GitDialog::ConfirmDeleteBranch(_)) =>
+            {
+                if is_text_input(key.modifiers) {
+                    match key.code {
+                        KeyCode::Char('y' | 'Y') if !screen.accept.is_empty() => {
+                            self.submit_git_dialog()
+                        }
+                        KeyCode::Char('n' | 'N') | KeyCode::Enter => self.cancel_overlay(),
+                        _ => {}
+                    }
+                }
+            }
             Overlay::Git(dialog) => {
                 if key.code == KeyCode::Enter && key.modifiers.is_empty() {
                     self.submit_git_dialog();
                     return;
                 }
                 match dialog.as_mut() {
-                    GitDialog::GithubSetup { .. } => {}
+                    GitDialog::GithubSetup { .. } | GitDialog::ConfirmDeleteBranch(_) => {}
                     GitDialog::Branch { input, .. } => edit_text(input, key, None),
+                    GitDialog::BranchMenu { selected, .. } => match key.code {
+                        KeyCode::Up => {
+                            *selected = (*selected + BRANCH_MENU_ACTIONS.len() - 1)
+                                % BRANCH_MENU_ACTIONS.len()
+                        }
+                        KeyCode::Down => *selected = (*selected + 1) % BRANCH_MENU_ACTIONS.len(),
+                        _ => {}
+                    },
                     GitDialog::Choices {
                         selected, items, ..
                     } => {

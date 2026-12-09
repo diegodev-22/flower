@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Right-click the current branch in the Git panel to rename it or confirm
+  deletion of the local branch and its configured remote branch.
 - Add a Windows release packaging command that produces a portable ZIP and
   SHA-256 checksum without embedding local build paths in the executable.
 - Highlight commits that are missing from their upstream and show the

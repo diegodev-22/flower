@@ -54,18 +54,26 @@ impl App {
                     .position(|(_, area)| area.contains(point)),
             )
         };
+        let (targets, selected) = match &mut self.overlay {
+            Overlay::ExplorerMenu { selected, .. } => {
+                (&screen.explorer_actions[..], Some(selected))
+            }
+            Overlay::Git(dialog) => match dialog.as_mut() {
+                GitDialog::BranchMenu { selected, .. } => (&screen.git_choices[..], Some(selected)),
+                _ => (&[][..], None),
+            },
+            _ => (&[][..], None),
+        };
         let context_at = |point| {
-            screen
-                .explorer_actions
+            targets
                 .iter()
-                .position(|(_, area)| area.contains(point))
+                .find(|(_, area)| area.contains(point))
+                .map(|(index, _)| *index)
         };
         let previous_context = self.pointer.and_then(context_at);
         let context = context_at(point);
-        if let Overlay::ExplorerMenu { selected, .. } = &mut self.overlay
-            && let Some(index) = context
-        {
-            *selected = screen.explorer_actions[index].0;
+        if let (Some(selected), Some(index)) = (selected, context) {
+            *selected = index;
         }
         let previous = self.pointer.map(hover_target);
         let previous_commit = self.hovered_git_commit(screen);
@@ -246,7 +254,9 @@ impl App {
     }
 
     fn right_click(&mut self, point: Position, screen: &Screen) {
-        if matches!(self.overlay, Overlay::ExplorerMenu { .. }) {
+        if matches!(self.overlay, Overlay::ExplorerMenu { .. })
+            || matches!(&self.overlay, Overlay::Git(dialog) if matches!(dialog.as_ref(), GitDialog::BranchMenu { .. }))
+        {
             self.cancel_overlay();
         } else if !matches!(self.overlay, Overlay::None) {
             return;
@@ -257,7 +267,14 @@ impl App {
         {
             return;
         }
-        if let Some(index) = screen.git_commit_at(point) {
+        if self.git_panel_available()
+            && screen
+                .git_buttons
+                .iter()
+                .any(|(action, area)| *action == GitAction::SwitchBranch && area.contains(point))
+        {
+            self.git_branch_menu(point);
+        } else if let Some(index) = screen.git_commit_at(point) {
             self.git_action(GitAction::CommitDetails(index));
         }
     }
@@ -518,6 +535,19 @@ impl App {
                 return;
             }
             Overlay::Git(dialog) => {
+                if let GitDialog::BranchMenu { selected, .. } = dialog.as_mut() {
+                    if let Some(&(index, _)) = screen
+                        .git_choices
+                        .iter()
+                        .find(|(_, area)| area.contains(point))
+                    {
+                        *selected = index;
+                        self.submit_git_dialog();
+                    } else {
+                        self.cancel_overlay();
+                    }
+                    return;
+                }
                 if matches!(dialog.as_ref(), GitDialog::GithubSetup { .. }) {
                     if let Some(&(action, _)) = screen
                         .github_setup_buttons
@@ -538,7 +568,7 @@ impl App {
                 {
                     *selected = index;
                     self.submit_git_dialog();
-                } else if let GitDialog::Branch { input, left } = dialog.as_mut()
+                } else if let GitDialog::Branch { input, left, .. } = dialog.as_mut()
                     && screen.git_input.contains(point)
                 {
                     input.move_to(0, *left + usize::from(point.x - screen.git_input.x), extend);

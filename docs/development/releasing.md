@@ -8,8 +8,8 @@ needed.
 ## Prepare the release
 
 1. Confirm the version in `Cargo.toml`, `Cargo.lock`, and `flower --version`.
-   Keep version numbers increasing for existing builds. The first GitHub
-   release starts from the existing `1.3.1` development version.
+   Keep version numbers increasing for existing builds. Use a minor increment
+   for backward-compatible features and a patch increment for fixes.
 2. Run the [local checks](../../CONTRIBUTING.md#local-checks) and review changes
    and assets for credentials, private data, and machine-specific paths.
 3. When the release date is set, move the `Unreleased` entries into the
