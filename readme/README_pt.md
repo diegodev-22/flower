@@ -100,7 +100,7 @@ Ao instalar o Flower, um assistente de IA deve:
 
 Use o mouse para abrir arquivos, posicionar o cursor, selecionar texto, redimensionar
 painéis e rolar. Consulte o [guia do editor](../docs/user/editor.md) e os
-[atalhos de teclado](../docs/user/workbench.md#keyboard-shortcuts).
+[atalhos de teclado](../docs/user/workbench.md#default-keyboard-shortcuts).
 
 ### Conflitos de teclas no Windows Terminal
 

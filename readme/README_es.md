@@ -103,7 +103,7 @@ Al instalar Flower, un asistente de IA debe:
 
 Usa el ratón para abrir archivos, colocar el cursor, seleccionar texto, cambiar
 el tamaño de los paneles y desplazarte. Consulta la [guía del editor](../docs/user/editor.md)
-y los [atajos de teclado](../docs/user/workbench.md#keyboard-shortcuts).
+y los [atajos de teclado](../docs/user/workbench.md#default-keyboard-shortcuts).
 
 ### Conflictos de teclas en Windows Terminal
 

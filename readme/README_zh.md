@@ -92,7 +92,7 @@ AI 助手安装 Flower 时应当：
 | `Ctrl+Q` | 退出 Flower。 |
 
 可以使用鼠标打开文件、放置光标、选择文本、调整面板大小和滚动。请参阅
-[编辑器指南](../docs/user/editor.md)和[键盘快捷键](../docs/user/workbench.md#keyboard-shortcuts)。
+[编辑器指南](../docs/user/editor.md)和[键盘快捷键](../docs/user/workbench.md#default-keyboard-shortcuts)。
 
 ### Windows Terminal 快捷键冲突
 

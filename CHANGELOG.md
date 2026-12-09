@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Add a Windows release packaging command that produces a portable ZIP and
+  SHA-256 checksum without embedding local build paths in the executable.
 - Highlight commits that are missing from their upstream and show the
   configured-color Push button only while commits are pending.
 - Mark changed locations on the scrollbars of historical Git comparisons.
@@ -149,12 +151,16 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Changed
 
+- Pin the Rust toolchain for consistent builds and check Rust documentation in
+  Windows CI.
 - Center the README title, summary, and technology badges, and link to
   Spanish, Japanese, Portuguese, French, German, and Chinese translations
   with pipe-separated language links.
 - Show Flower running in Windows Terminal below the language links in every README.
 - Use a centered, smaller pixel-art Flower logo without a heading divider in
   every README.
+- Correct the shortcuts links in every README and explain the Git panel
+  controls for unpublished commits.
 - Rename the editor and repository to Flower. New installations use the
   `flower` command, and existing profiles and project run files remain usable.
 - Use a uniform reversed-row highlight for selected Explorer entries in the
@@ -224,6 +230,9 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Use the selected border color for the Git panel's Publish button on branches
+  without an upstream.
+- Reject extra command-line arguments when requesting help or version output.
 - Automatically clear Git and GitHub operation notices after five seconds.
 - Keep the Pink border preset visibly pink in the Terminal theme instead of
   relying on the terminal's violet-looking ANSI magenta.
@@ -255,5 +264,12 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   without adding spaces to the document.
 - The Git / GitHub panel title appears on its top border, like the Terminal
   panel title.
+
+### Security
+
+- Keep legacy Cargo credential files out of Git in nested projects as well as
+  at the repository root.
+- Update JSON parsing to fix crashes and validation errors when reading
+  malformed input.
 
 [Unreleased]: https://github.com/diegodev-22/flower/compare/main...develop

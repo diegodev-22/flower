@@ -24,15 +24,21 @@ const BRAND: &str = "Flower";
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
     let path = args.next();
-    if path
-        .as_deref()
-        .is_some_and(|arg| arg == "--version" || arg == "-V")
+    let extra_argument = args.next().is_some();
+    if !extra_argument
+        && path
+            .as_deref()
+            .is_some_and(|arg| arg == "--version" || arg == "-V")
     {
         println!("{BRAND} {}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
     let settings = settings::Settings::load();
     let language = settings.preferences.language;
+    if extra_argument {
+        eprintln!("{}", language.text("cli-usage"));
+        return ExitCode::FAILURE;
+    }
     if path
         .as_deref()
         .is_some_and(|arg| arg == "--help" || arg == "-h")
@@ -44,11 +50,6 @@ fn main() -> ExitCode {
         );
         return ExitCode::SUCCESS;
     }
-    if args.next().is_some() {
-        eprintln!("{}", language.text("cli-usage"));
-        return ExitCode::FAILURE;
-    }
-
     match run(path.map(PathBuf::from), settings) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

@@ -21,6 +21,8 @@ quick start.
   application flow, and testing conventions.
 - [Performance budget](development/performance.md): Windows release size,
   resource limits, and how to repeat the benchmark.
+- [Releasing Flower](development/releasing.md): versioning, packaging, and
+  verification for the Windows release.
 - [Contributing](../CONTRIBUTING.md): Git workflow, code conventions, and
   required local checks.
 

@@ -33,6 +33,10 @@ Use a local credential store or environment variables for secrets. Tracked
 configuration examples, such as `.env.example`, must use placeholders only.
 
 Review the staged changes with `git diff --cached` before committing.
+Use a public `noreply` address for commits if the author's email should
+remain private. Git stores author and committer addresses in commit metadata
+even when the files themselves contain no private data.
+
 `.gitignore` matches paths; it cannot detect secrets inside tracked files or
 remove them from Git history. Revoke or rotate any credential that has been
 committed.

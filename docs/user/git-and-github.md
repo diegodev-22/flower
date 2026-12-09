@@ -15,6 +15,10 @@ checkout, local branches, fetched remote branches, and tags. Use **Fetch** to
 update remote-tracking branches. A shallow clone can only show the commits it
 has downloaded.
 
+When the current branch has an upstream, Flower highlights its unpushed
+commits and displays a **Push** button beside **Sync**. A branch without an
+upstream shows **Publish** instead.
+
 Hover over a commit to see its author and timestamp (with time zone), short
 hash, full message, and counts for changed files, insertions, and deletions.
 Long messages wrap; if a tooltip shows `↕`, scroll with the wheel over the

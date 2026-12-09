@@ -103,7 +103,7 @@ Lors de l’installation de Flower, un assistant IA doit :
 La souris permet d’ouvrir des fichiers, placer le curseur, sélectionner du texte,
 redimensionner les panneaux et faire défiler. Consultez le
 [guide de l’éditeur](../docs/user/editor.md) et les
-[raccourcis clavier](../docs/user/workbench.md#keyboard-shortcuts).
+[raccourcis clavier](../docs/user/workbench.md#default-keyboard-shortcuts).
 
 ### Conflits de touches dans Windows Terminal
 

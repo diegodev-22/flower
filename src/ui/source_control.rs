@@ -355,27 +355,23 @@ fn draw_branch(
         [
             repo.history
                 .has_pending_push()
-                .then(|| (GitAction::Push, language.text("git-push-short"), true)),
-            Some((GitAction::Sync, language.text("git-sync-short"), false)),
+                .then(|| (GitAction::Push, language.text("git-push-short"))),
+            Some((GitAction::Sync, language.text("git-sync-short"))),
         ]
     } else {
         [
-            Some((
-                GitAction::Publish,
-                language.text("git-publish-short"),
-                false,
-            )),
+            Some((GitAction::Publish, language.text("git-publish-short"))),
             None,
         ]
     };
     let mut right = area.right();
-    for (action, title, pending_push) in actions.into_iter().flatten() {
+    for (action, title) in actions.into_iter().flatten() {
         let width = display_width(&title) as u16 + 2;
         if width + 1 + 7 > right.saturating_sub(area.x) {
             continue;
         }
         let button = Rect::new(right - width, area.y, width, 1);
-        let button_style = if pending_push {
+        let button_style = if matches!(action, GitAction::Push | GitAction::Publish) {
             palette.border_button(palette.border(border_color))
         } else {
             style(palette.text, palette.bar)

@@ -105,7 +105,7 @@ When asked to install Flower, an AI assistant should:
 
 Use the mouse to open files, place the cursor, select text, resize panes, and
 scroll. See the [editor guide](docs/user/editor.md) for editing details and
-[Keyboard Shortcuts](docs/user/workbench.md#keyboard-shortcuts) for more keys.
+[Keyboard Shortcuts](docs/user/workbench.md#default-keyboard-shortcuts) for more keys.
 
 ### Windows Terminal key conflicts
 

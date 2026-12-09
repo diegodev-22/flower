@@ -524,6 +524,47 @@ fn scrolls_each_terminal_history_with_its_own_scrollbar() -> std::io::Result<()>
 }
 
 #[test]
+fn colors_the_publish_button_for_a_branch_without_an_upstream() -> std::io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let root = folder.path();
+    let init = Command::new("git")
+        .current_dir(root)
+        .args(["init", "--initial-branch=main"])
+        .output()?;
+    assert!(
+        init.status.success(),
+        "{}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+
+    let settings = Settings::at(root.join("config"), root.join("state"));
+    let mut app = App::start(root.to_path_buf(), settings, Some(root));
+    app.settings.preferences.theme = Theme::Dark;
+    app.settings.preferences.border_color = BorderColor::Pink;
+    app.git_action(GitAction::Toggle);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.git.needs_poll() {
+        assert!(Instant::now() < deadline, "Git status did not finish");
+        if !app.poll_source_control() {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    let (_, publish) = screen
+        .git_buttons
+        .iter()
+        .find(|(action, _)| *action == GitAction::Publish)
+        .expect("the unpublished branch shows a Publish button");
+    assert_eq!(
+        terminal.backend().buffer()[(publish.x, publish.y)].bg,
+        Color::Rgb(244, 155, 204)
+    );
+    Ok(())
+}
+
+#[test]
 fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Result<()> {
     let folder = tempfile::tempdir()?;
     let root = &folder.path().join("repo");

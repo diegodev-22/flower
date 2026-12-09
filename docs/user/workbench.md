@@ -46,7 +46,7 @@ badges even when the Git / GitHub panel is hidden.
 Choose **Terminal > New Terminal** to open a shell in the project or active
 file's folder. Split Terminal opens another shell beside the selected one.
 Switch sessions from the terminal list; closing a session stops its processes.
-Hide the panel with **Show or Hide Terminal** or ``Ctrl+` ``; hiding it leaves
+Hide the panel with **Show or Hide Terminal** or `` Ctrl+` ``; hiding it leaves
 the running shells active. `Ctrl+Shift+V` pastes into the focused shell, while
 `Ctrl+C` is passed to the shell.
 
@@ -126,7 +126,7 @@ instances use the saved settings. Unconfirmed choices stay in their dialog.
 | `F5` | Refresh the Explorer and active file. |
 | `F6` | Cycle focus between the Explorer, editor, and open panels. |
 | `F7` / `F8` | Switch to the previous / next tab. |
-| `Ctrl+`` | Toggle the integrated terminal panel. |
+| `` Ctrl+` `` | Toggle the integrated terminal panel. |
 | `Ctrl+Shift+V` | Paste into the focused integrated terminal. |
 
 **Settings > Keyboard Shortcuts** shows the active navigation and editing
