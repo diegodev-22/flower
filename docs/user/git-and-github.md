@@ -19,6 +19,17 @@ When the current branch has an upstream, Flower highlights its unpushed
 commits and displays a **Push** button beside **Sync**. A branch without an
 upstream shows **Publish** instead.
 
+Right-click the current branch name at the bottom of the Git panel to open
+its branch menu. **Rename Branch** changes the local name and keeps any
+configured upstream. **Delete Branch** shows the local branch and, when
+configured, the remote branch that will be deleted. Click **Delete Branch** in
+the confirmation dialog to proceed, or press `Enter` to cancel.
+
+Before deleting, Flower switches to another local branch that contains the
+commits being kept. If there is no suitable branch, there are unsaved editor
+changes, or the remote refuses deletion, the local branch is kept. A branch
+without a remote upstream is deleted locally only.
+
 Hover over a commit to see its author and timestamp (with time zone), short
 hash, full message, and counts for changed files, insertions, and deletions.
 Long messages wrap; if a tooltip shows `↕`, scroll with the wheel over the
