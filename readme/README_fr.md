@@ -1,6 +1,6 @@
 <div align="center">
 
-<h1>Flower</h1>
+<h1><img src="../docs/assets/flower-wordmark.png" width="560" alt="Flower"></h1>
 
 <p>Un environnement de développement intégré dans le terminal, développé en Rust pour Windows Terminal.</p>
 

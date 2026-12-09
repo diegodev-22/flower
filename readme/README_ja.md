@@ -1,6 +1,6 @@
 <div align="center">
 
-<h1>Flower</h1>
+<h1><img src="../docs/assets/flower-wordmark.png" width="560" alt="Flower"></h1>
 
 <p>Rust で開発された、Windows Terminal 向けのターミナル IDE です。</p>
 
