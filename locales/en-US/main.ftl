@@ -30,6 +30,7 @@ git-sidebar-hidden = Show the sidebar in General settings to open the Git panel.
 settings-auto-hide-menu = Auto-hide menu bar
 settings-discord-presence = Discord Rich Presence
 discord-presence-detail = Using Flower
+discord-presence-repository = View on GitHub
 search-pane-title = Project search
 color-gray = Gray
 color-pink = Pink

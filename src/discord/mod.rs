@@ -1,8 +1,8 @@
 //! Publishes Flower's opt-in activity to Discord Desktop over local Windows IPC.
 //!
 //! The worker owns the connection so Discord cannot delay terminal input or
-//! rendering. Only the localized status text, icon key, and start time are
-//! published; the integration never receives editor or workspace data.
+//! rendering. The activity contains the localized status, branding, start
+//! time, and repository link. The integration never receives workspace data.
 
 use std::{
     fs::{File, OpenOptions},
@@ -138,6 +138,10 @@ fn activity(language: Language, started_at: u64) -> Value {
         "details": language.text("discord-presence-detail"),
         "assets": { "large_image": ART_ASSET, "large_text": crate::BRAND },
         "timestamps": { "start": started_at },
+        "buttons": [{
+            "label": language.text("discord-presence-repository"),
+            "url": env!("CARGO_PKG_REPOSITORY"),
+        }],
     })
 }
 

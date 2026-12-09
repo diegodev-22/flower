@@ -125,6 +125,9 @@ sharing enabled. Flower shares a generic activity and elapsed time without
 sharing project or file names, paths, or contents. Disable the setting to stop
 sharing.
 
+Other people viewing your activity can choose **View on GitHub** to open
+Flower's repository. Discord hides activity buttons on your own profile.
+
 ## Default keyboard shortcuts
 
 | Shortcut | Action |

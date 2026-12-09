@@ -1,4 +1,4 @@
-//! Exercises Discord frame handling with a local test pipe instead of an account.
+//! Checks Flower's activity payload and Discord frame handling without an account.
 
 use std::os::windows::io::FromRawHandle;
 
@@ -8,7 +8,20 @@ use windows_sys::Win32::{
     System::Pipes::{CreateNamedPipeW, PIPE_REJECT_REMOTE_CLIENTS},
 };
 
-use super::{Connection, FRAME, File, OpenOptions, io, json, ptr};
+use super::{Connection, FRAME, File, Language, OpenOptions, activity, io, json, ptr};
+
+#[test]
+fn shares_a_localized_button_to_the_public_flower_repository() {
+    for (language, label) in [
+        (Language::English, "View on GitHub"),
+        (Language::Spanish, "Ver en GitHub"),
+    ] {
+        assert_eq!(
+            activity(language, 123)["buttons"],
+            json!([{ "label": label, "url": "https://github.com/diegodev-22/flower" }])
+        );
+    }
+}
 
 #[test]
 fn distinguishes_an_idle_discord_pipe_from_a_disconnected_one() -> io::Result<()> {

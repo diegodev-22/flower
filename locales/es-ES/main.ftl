@@ -30,6 +30,7 @@ git-sidebar-hidden = Muestra la barra lateral en General para abrir el panel de 
 settings-auto-hide-menu = Ocultar barra de menús
 settings-discord-presence = Presencia en Discord
 discord-presence-detail = Usando Flower
+discord-presence-repository = Ver en GitHub
 search-pane-title = Búsqueda del proyecto
 color-gray = Gris
 color-pink = Rosa
