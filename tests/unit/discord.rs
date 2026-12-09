@@ -24,6 +24,17 @@ fn shares_a_localized_button_to_the_public_flower_repository() {
 }
 
 #[test]
+fn shares_the_discord_hosted_flower_icon_as_a_url_for_media_proxying() {
+    assert_eq!(
+        activity(Language::English, 123)["assets"],
+        json!({
+            "large_image": "https://cdn.discordapp.com/app-assets/1580299982831886440/1580304601813352568.png",
+            "large_text": "Flower",
+        })
+    );
+}
+
+#[test]
 fn distinguishes_an_idle_discord_pipe_from_a_disconnected_one() -> io::Result<()> {
     let name = format!(r"\\.\pipe\flower-discord-test-{}", std::process::id());
     let wide_name: Vec<_> = name.encode_utf16().chain([0]).collect();

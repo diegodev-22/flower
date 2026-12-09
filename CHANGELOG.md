@@ -9,8 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
-- Opt in to Discord Rich Presence in General settings on Windows. It shows
-  Flower, elapsed time, and a button to open its GitHub repository without
+- Opt in to Discord Rich Presence in General settings on Windows. It shows the
+  Flower icon, elapsed time, and a button to open its GitHub repository without
   sharing projects, files, or paths.
 
 ## [1.4.0] - 2026-12-08

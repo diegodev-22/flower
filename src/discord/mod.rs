@@ -19,9 +19,12 @@ use windows_sys::Win32::System::Pipes::{PIPE_NOWAIT, PeekNamedPipe, SetNamedPipe
 
 use crate::i18n::Language;
 
-// Public application identifier and art asset key from the Discord Developer Portal.
+// Public application identifier from the Discord Developer Portal.
 const APPLICATION_ID: &str = "1580299982831886440";
-const ART_ASSET: &str = "flower";
+// Use the uploaded flower's URL so Discord proxies it instead of sending an
+// asset ID that some profile views leave blank.
+const ART_ASSET_URL: &str =
+    "https://cdn.discordapp.com/app-assets/1580299982831886440/1580304601813352568.png";
 const HANDSHAKE: u32 = 0;
 const FRAME: u32 = 1;
 const CLOSE: u32 = 2;
@@ -136,7 +139,7 @@ fn activity(language: Language, started_at: u64) -> Value {
     json!({
         "type": 0,
         "details": language.text("discord-presence-detail"),
-        "assets": { "large_image": ART_ASSET, "large_text": crate::BRAND },
+        "assets": { "large_image": ART_ASSET_URL, "large_text": crate::BRAND },
         "timestamps": { "start": started_at },
         "buttons": [{
             "label": language.text("discord-presence-repository"),
