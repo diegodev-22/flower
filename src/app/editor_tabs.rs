@@ -187,6 +187,20 @@ impl App {
         self.active_tab()?.text()
     }
 
+    /// Returns only the active text file's name when Discord file sharing is enabled.
+    #[cfg(windows)]
+    pub(crate) fn discord_file_name(&self) -> Option<&std::ffi::OsStr> {
+        let preferences = self.settings.preferences;
+        if !preferences.discord_presence
+            || !preferences.discord_file_name
+            || self.git.comparison.is_some()
+            || self.editor_is_preview(self.editor_side)
+        {
+            return None;
+        }
+        self.active_text()?.document.path.file_name()
+    }
+
     pub(crate) fn active_text_mut(&mut self) -> Option<&mut TextTab> {
         let index = self.active_tab_index()?;
         self.tabs.get_mut(index)?.text_mut()

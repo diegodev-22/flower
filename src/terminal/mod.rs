@@ -121,6 +121,8 @@ fn drive(
                 .preferences
                 .discord_presence
                 .then(|| app.language()),
+            app.discord_file_name(),
+            now,
         );
         if selection_scroll.is_some_and(|deadline| now >= deadline) {
             redraw |= app.scroll_text_selection(&screen);

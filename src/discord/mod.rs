@@ -2,9 +2,11 @@
 //!
 //! The worker owns the connection so Discord cannot delay terminal input or
 //! rendering. The activity contains the localized status, branding, start
-//! time, and repository link. The integration never receives workspace data.
+//! time, and repository link. With separate consent, it also shows the base
+//! name of the active text file.
 
 use std::{
+    ffi::{OsStr, OsString},
     fs::{File, OpenOptions},
     io::{self, Read, Write},
     os::windows::io::AsRawHandle,
@@ -17,7 +19,7 @@ use std::{
 use serde_json::{Value, json};
 use windows_sys::Win32::System::Pipes::{PIPE_NOWAIT, PeekNamedPipe, SetNamedPipeHandleState};
 
-use crate::i18n::Language;
+use crate::i18n::{Language, Message};
 
 // Public application identifier from the Discord Developer Portal.
 const APPLICATION_ID: &str = "1580299982831886440";
@@ -31,28 +33,57 @@ const CLOSE: u32 = 2;
 const PING: u32 = 3;
 const PONG: u32 = 4;
 const MAX_FRAME_BYTES: usize = 64 * 1024;
+const MAX_DETAILS_BYTES: usize = 128;
 const REPLY_TIMEOUT: Duration = Duration::from_secs(1);
 const REPLY_POLL: Duration = Duration::from_millis(20);
 const CONNECTION_POLL: Duration = Duration::from_secs(1);
 const RECONNECT_DELAY: Duration = Duration::from_secs(5);
+const FILE_UPDATE_INTERVAL: Duration = Duration::from_secs(5);
+
+#[derive(Clone)]
+struct Activity {
+    language: Language,
+    file_name: Option<OsString>,
+}
 
 /// Ties the optional Discord worker to the lifetime of an interactive session.
 #[derive(Default)]
 pub(crate) struct Presence {
-    language: Option<Language>,
-    worker: Option<(Sender<Option<Language>>, JoinHandle<()>)>,
+    activity: Option<Activity>,
+    next_file_update: Option<Instant>,
+    worker: Option<(Sender<Option<Activity>>, JoinHandle<()>)>,
 }
 
 impl Presence {
-    /// Applies changes to the opted-in language without waiting on Discord.
+    /// Updates the opted-in activity without waiting on Discord.
     ///
-    /// `None` clears the activity. No worker is started before the user opts in.
-    pub(crate) fn update(&mut self, language: Option<Language>) {
-        if self.language == language {
+    /// The caller supplies only an opted-in base file name, or `None` for
+    /// generic activity. A missing language clears the activity altogether.
+    pub(crate) fn update(
+        &mut self,
+        language: Option<Language>,
+        file_name: Option<&OsStr>,
+        now: Instant,
+    ) {
+        let next = language.map(|language| (language, file_name));
+        let current = self
+            .activity
+            .as_ref()
+            .map(|activity| (activity.language, activity.file_name.as_deref()));
+        if next == current {
             return;
         }
-        self.language = language;
-        if self.worker.is_none() && language.is_some() {
+
+        // Tab switching should publish only the latest name once the interval
+        // expires. Removing a shared name or disabling presence never waits.
+        if next.is_some_and(|(_, name)| name.is_some()) {
+            if current.is_some() && self.next_file_update.is_some_and(|deadline| now < deadline) {
+                return;
+            }
+            self.next_file_update = Some(now + FILE_UPDATE_INTERVAL);
+        }
+
+        if self.worker.is_none() && next.is_some() {
             let (send, receive) = mpsc::channel();
             if let Ok(worker) = thread::Builder::new()
                 .name("flower-discord".into())
@@ -61,9 +92,14 @@ impl Presence {
                 self.worker = Some((send, worker));
             }
         }
+        let activity = next.map(|(language, name)| Activity {
+            language,
+            file_name: name.map(OsStr::to_os_string),
+        });
         if let Some((send, _)) = &self.worker {
-            let _ = send.send(language);
+            let _ = send.send(activity.clone());
         }
+        self.activity = activity;
     }
 }
 
@@ -76,12 +112,12 @@ impl Drop for Presence {
     }
 }
 
-fn publish_activity(updates: Receiver<Option<Language>>) {
+fn publish_activity(updates: Receiver<Option<Activity>>) {
     let mut connection: Option<Connection> = None;
-    let mut language = None;
+    let mut activity: Option<Activity> = None;
     let mut started_at = 0;
     loop {
-        let update = if language.is_none() {
+        let update = if activity.is_none() {
             updates.recv().map_err(|_| RecvTimeoutError::Disconnected)
         } else {
             updates.recv_timeout(if connection.is_some() {
@@ -98,21 +134,21 @@ fn publish_activity(updates: Receiver<Option<Language>>) {
                 if update.is_err() {
                     return;
                 }
-                language = None;
+                activity = None;
             }
             Ok(Some(next)) => {
-                if language.is_none() {
+                if activity.is_none() {
                     started_at = SystemTime::now()
                         .duration_since(UNIX_EPOCH)
                         .unwrap_or_default()
                         .as_secs();
                 }
-                language = Some(next);
                 if let Some(active) = &mut connection
-                    && active.set_activity(activity(next, started_at)).is_err()
+                    && active.set_activity(next.payload(started_at)).is_err()
                 {
                     connection = None;
                 }
+                activity = Some(next);
             }
             Err(RecvTimeoutError::Timeout) => {
                 if let Some(active) = &mut connection
@@ -122,12 +158,12 @@ fn publish_activity(updates: Receiver<Option<Language>>) {
                 }
             }
         }
-        if let Some(language) = language
+        if let Some(activity) = &activity
             && connection.is_none()
         {
             connection = Connection::open()
                 .and_then(|mut connection| {
-                    connection.set_activity(activity(language, started_at))?;
+                    connection.set_activity(activity.payload(started_at))?;
                     Ok(connection)
                 })
                 .ok();
@@ -135,17 +171,44 @@ fn publish_activity(updates: Receiver<Option<Language>>) {
     }
 }
 
-fn activity(language: Language, started_at: u64) -> Value {
-    json!({
-        "type": 0,
-        "details": language.text("discord-presence-detail"),
-        "assets": { "large_image": ART_ASSET_URL, "large_text": crate::BRAND },
-        "timestamps": { "start": started_at },
-        "buttons": [{
-            "label": language.text("discord-presence-repository"),
-            "url": env!("CARGO_PKG_REPOSITORY"),
-        }],
-    })
+impl Activity {
+    fn payload(&self, started_at: u64) -> Value {
+        json!({
+            "type": 0,
+            "details": self.details(),
+            "assets": { "large_image": ART_ASSET_URL, "large_text": crate::BRAND },
+            "timestamps": { "start": started_at },
+            "buttons": [{
+                "label": self.language.text("discord-presence-repository"),
+                "url": env!("CARGO_PKG_REPOSITORY"),
+            }],
+        })
+    }
+
+    /// Keeps the localized details within the RPC text limit in UTF-8 bytes.
+    fn details(&self) -> std::borrow::Cow<'static, str> {
+        let Some(file_name) = &self.file_name else {
+            return self.language.text("discord-presence-detail");
+        };
+        let file_name: String = file_name
+            .to_string_lossy()
+            .chars()
+            .filter(|character| !character.is_control())
+            .collect();
+        if file_name.is_empty() {
+            return self.language.text("discord-presence-detail");
+        }
+        let mut details = Message::new("discord-presence-editing")
+            .with("file", file_name)
+            .render(self.language)
+            .into_owned();
+        if details.len() > MAX_DETAILS_BYTES {
+            let suffix = '…';
+            details.truncate(details.floor_char_boundary(MAX_DETAILS_BYTES - suffix.len_utf8()));
+            details.push(suffix);
+        }
+        details.into()
+    }
 }
 
 /// A byte-mode connection with bounded waits for complete Discord frames.

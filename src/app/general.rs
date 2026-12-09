@@ -126,6 +126,8 @@ pub(crate) enum GeneralField {
     AutoHideMenu,
     #[cfg(windows)]
     DiscordPresence,
+    #[cfg(windows)]
+    DiscordFileName,
 }
 
 impl GeneralField {
@@ -138,6 +140,8 @@ impl GeneralField {
         Self::AutoHideMenu,
         #[cfg(windows)]
         Self::DiscordPresence,
+        #[cfg(windows)]
+        Self::DiscordFileName,
     ];
 }
 
@@ -181,6 +185,8 @@ impl General {
             GeneralField::AutoHideMenu => self.preferences.auto_hide_menu ^= true,
             #[cfg(windows)]
             GeneralField::DiscordPresence => self.preferences.discord_presence ^= true,
+            #[cfg(windows)]
+            GeneralField::DiscordFileName => self.preferences.discord_file_name ^= true,
         }
     }
 }
