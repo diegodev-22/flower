@@ -228,6 +228,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Use the selected border color for the Git panel's Publish button on branches
+  without an upstream.
 - Reject extra command-line arguments when requesting help or version output.
 - Automatically clear Git and GitHub operation notices after five seconds.
 - Keep the Pink border preset visibly pink in the Terminal theme instead of
