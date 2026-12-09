@@ -10,7 +10,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crossterm::event::{Event, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 use ratatui::{
     Terminal,
     backend::TestBackend,
@@ -520,6 +522,109 @@ fn scrolls_each_terminal_history_with_its_own_scrollbar() -> std::io::Result<()>
     );
     assert_eq!(app.consoles.sessions[0].console.screen().scrollback(), 0);
     assert_eq!(app.consoles.sessions[1].console.screen().scrollback(), 3);
+    Ok(())
+}
+
+#[test]
+fn current_branch_menu_fits_at_the_corner_and_confirms_deletion() -> std::io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let root = folder.path().join("project");
+    fs::create_dir(&root)?;
+    let git = |args: &[&str]| -> std::io::Result<()> {
+        let output = Command::new("git").current_dir(&root).args(args).output()?;
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
+    };
+    git(&["init", "--initial-branch=main"])?;
+    git(&[
+        "-c",
+        "user.name=Flower Test",
+        "-c",
+        "user.email=flower-test@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "Initial commit",
+    ])?;
+    git(&["switch", "-c", "review"])?;
+
+    let settings = Settings::at(folder.path().join("config"), folder.path().join("state"));
+    let mut app = App::start(root.clone(), settings, Some(&root));
+    app.settings.preferences.explorer_side = ExplorerSide::Right;
+    app.git_action(GitAction::Toggle);
+    let wait_for_git = |app: &mut App| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while app.git.needs_poll() {
+            assert!(Instant::now() < deadline, "Git status did not finish");
+            if !app.poll_source_control() {
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+    };
+    wait_for_git(&mut app);
+
+    let mut terminal = Terminal::new(TestBackend::new(100, 30)).expect("test backend initializes");
+    for confirm in [false, true] {
+        let screen = render(&mut terminal, &mut app);
+        let (_, branch) = screen
+            .git_buttons
+            .iter()
+            .find(|(action, _)| *action == GitAction::SwitchBranch)
+            .expect("current branch is visible");
+        let point = Position::new(branch.right() - 1, branch.y);
+        app.handle(
+            Event::Mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Right),
+                column: point.x,
+                row: point.y,
+                modifiers: KeyModifiers::NONE,
+            }),
+            &screen,
+        );
+        let menu = render(&mut terminal, &mut app);
+        assert_eq!(menu.git_choices.len(), 2);
+        assert!(screen_contains(&terminal, "Rename Branch"));
+        assert!(screen_contains(&terminal, "Delete Branch"));
+        for (_, area) in &menu.git_choices {
+            assert!(area.x < point.x && area.y < point.y);
+            assert!(area.right() <= 100 && area.bottom() <= 30);
+        }
+        click(&mut app, &menu, menu.git_choices[1].1);
+        let dialog = render(&mut terminal, &mut app);
+        assert!(screen_contains(&terminal, "Delete the local branch"));
+        assert!(screen_contains(&terminal, "no remote upstream"));
+        git(&["show-ref", "--verify", "refs/heads/review"])?;
+        if confirm {
+            click(&mut app, &dialog, dialog.accept);
+        } else {
+            app.handle(
+                Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+                &dialog,
+            );
+            assert!(matches!(app.overlay, crate::app::Overlay::None));
+            git(&["show-ref", "--verify", "refs/heads/review"])?;
+        }
+    }
+
+    wait_for_git(&mut app);
+    assert_eq!(
+        app.git
+            .repo
+            .as_ref()
+            .and_then(|repo| repo.branch.as_deref()),
+        Some("main")
+    );
+    let deleted = Command::new("git")
+        .current_dir(&root)
+        .args(["show-ref", "--verify", "--quiet", "refs/heads/review"])
+        .status()?;
+    assert_eq!(deleted.code(), Some(1));
     Ok(())
 }
 

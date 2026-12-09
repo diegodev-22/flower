@@ -13,8 +13,8 @@ use ratatui::{
 
 use crate::{
     app::{
-        App, Focus, GITHUB_CLI_INSTALL, GitAction, GitDialog, GithubSetupAction,
-        HISTORY_GRAPH_COLUMNS, HistoryRow, Overlay, Repository, SourceControl,
+        App, BRANCH_MENU_ACTIONS, BranchTarget, Focus, GITHUB_CLI_INSTALL, GitAction, GitDialog,
+        GithubSetupAction, HISTORY_GRAPH_COLUMNS, HistoryRow, Overlay, Repository, SourceControl,
         github_login_command,
     },
     editor::text::{clip_line, display_width},
@@ -23,8 +23,8 @@ use crate::{
 };
 
 use super::{
-    Axis, Screen, UiFrame, buttons, buttons_in_row, dialog, dialogs::field, label, pane,
-    pane_scrollbar, popup, popup_content, row, style, text::wrap_line,
+    Axis, Screen, UiFrame, buttons, buttons_in_row, dialog, dialogs::field, label,
+    menus::context_menu, pane, pane_scrollbar, popup, popup_content, row, style, text::wrap_line,
 };
 
 pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Screen) {
@@ -718,7 +718,36 @@ pub(super) fn draw_dialog(
             );
             return;
         }
-        GitDialog::Branch { .. } => (GitAction::CreateBranch.label(), 7),
+        GitDialog::BranchMenu {
+            target,
+            anchor,
+            selected,
+        } => {
+            let labels = BRANCH_MENU_ACTIONS.map(|action| language.text(action.label()));
+            context_menu(
+                frame,
+                &target.name,
+                &labels,
+                *anchor,
+                *selected,
+                border,
+                &mut screen.git_choices,
+            );
+            return;
+        }
+        GitDialog::ConfirmDeleteBranch(target) => {
+            draw_delete_branch(frame, target, language, border, shortcuts, screen);
+            return;
+        }
+        GitDialog::Branch { rename, .. } => (
+            if rename.is_some() {
+                GitAction::RenameBranch
+            } else {
+                GitAction::CreateBranch
+            }
+            .label(),
+            7,
+        ),
         GitDialog::Choices { action, items, .. } => {
             (action.label(), (items.len() + 4).min(18) as u16)
         }
@@ -731,8 +760,10 @@ pub(super) fn draw_dialog(
     };
     screen.git_list = body;
     match git {
-        GitDialog::GithubSetup { .. } => {}
-        GitDialog::Branch { input, left } => {
+        GitDialog::GithubSetup { .. }
+        | GitDialog::BranchMenu { .. }
+        | GitDialog::ConfirmDeleteBranch(_) => {}
+        GitDialog::Branch { input, left, .. } => {
             label(
                 frame,
                 row(body, 0),
@@ -790,14 +821,87 @@ pub(super) fn draw_dialog(
             }
         }
     }
+    let accept = if matches!(
+        git,
+        GitDialog::Branch {
+            rename: Some(_),
+            ..
+        }
+    ) {
+        "git-rename-branch"
+    } else {
+        "button-apply"
+    };
     buttons(
         frame,
         row(inner, inner.height.saturating_sub(1)),
-        &language.text("button-apply"),
+        &language.text(accept),
         &language.text("button-cancel"),
         border,
         screen,
     );
+}
+
+/// Fits the confirmation text above the buttons without hiding a deletion target.
+fn draw_delete_branch(
+    frame: &mut UiFrame<'_, '_>,
+    target: &BranchTarget,
+    language: Language,
+    border: Color,
+    shortcuts: &Shortcuts,
+    screen: &mut Screen,
+) {
+    let width = frame.area().width.min(84);
+    let columns = usize::from(width.saturating_sub(2)).max(1);
+    let question = Message::new("git-delete-branch-question").with("branch", target.name.clone());
+    let scope = match &target.remote {
+        Some(remote) => Message::new("git-delete-branch-remote")
+            .with("remote", remote.name.clone())
+            .with(
+                "branch",
+                remote
+                    .reference
+                    .trim_start_matches("refs/heads/")
+                    .to_owned(),
+            ),
+        None => Message::new("git-delete-branch-local"),
+    };
+    let mut text = Vec::new();
+    for message in [question, scope] {
+        wrap_line(
+            &Line::from(message.render(language).into_owned()),
+            columns,
+            &mut text,
+        );
+    }
+    let required = text.len();
+    let hint = Message::new("git-delete-branch-hint")
+        .with("key", shortcuts.discard_key(language))
+        .render(language);
+    wrap_line(&Line::from(hint.into_owned()), columns, &mut text);
+    let height = text
+        .len()
+        .saturating_add(4)
+        .min(usize::from(frame.area().height)) as u16;
+    let title = language.text(GitAction::DeleteBranch.label());
+    let inner = dialog(frame, (width, height), &title, border);
+    let body = Rect {
+        height: inner.height.saturating_sub(1),
+        ..inner
+    };
+    let palette = frame.palette;
+    frame.render_widget(
+        Paragraph::new(text).style(style(palette.warning, palette.pane)),
+        body,
+    );
+    let controls = row(inner, inner.height.saturating_sub(1));
+    let cancel = language.text("button-cancel");
+    if usize::from(body.height) >= required {
+        buttons(frame, controls, &title, &cancel, border, screen);
+    } else {
+        screen.cancel = controls;
+        label(frame, controls, &cancel, style(palette.text, palette.bar));
+    }
 }
 
 /// Shows the ordered installation and sign-in steps with individual copy targets.

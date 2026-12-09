@@ -19,14 +19,16 @@ use std::{
     time::{Duration, Instant},
 };
 
+use ratatui::layout::Position;
+
 use crate::{editor::text::TextBuffer, i18n::Message, ui::Screen};
 
 use super::{App, Focus, Overlay, STATUS_DURATION};
-use git::{CommandError, Operation, OperationOutput};
 pub(crate) use git::{
-    CommitFile, ComparisonSource, DiffLine, GitComparison, HISTORY_GRAPH_COLUMNS, HistoryRow,
-    Repository,
+    BranchTarget, CommitFile, ComparisonSource, DiffLine, GitComparison, HISTORY_GRAPH_COLUMNS,
+    HistoryRow, Repository,
 };
+use git::{CommandError, Operation, OperationOutput};
 pub(super) use git::{LineBaseline, read_line_baseline};
 
 /// A Git change shown in the explorer, ordered by priority in mixed folders.
@@ -84,6 +86,8 @@ pub(crate) enum GitAction {
     Commit,
     CreateBranch,
     SwitchBranch,
+    RenameBranch,
+    DeleteBranch,
     Fetch,
     Pull,
     Push,
@@ -117,6 +121,8 @@ impl GitAction {
             Self::Commit => "git-commit",
             Self::CreateBranch => "git-create-branch",
             Self::SwitchBranch => "git-switch-branch",
+            Self::RenameBranch => "git-rename-branch",
+            Self::DeleteBranch => "git-delete-branch",
             Self::Fetch => "git-fetch",
             Self::Pull => "git-pull",
             Self::Push => "git-push",
@@ -137,15 +143,26 @@ impl GitAction {
     }
 }
 
-/// The active GitHub setup, repository chooser, branch input, or output dialog.
+/// The actions shown in the current branch's context menu.
+pub(crate) const BRANCH_MENU_ACTIONS: [GitAction; 2] =
+    [GitAction::RenameBranch, GitAction::DeleteBranch];
+
+/// The active GitHub setup, repository chooser, branch dialog, or command output.
 pub(crate) enum GitDialog {
     GithubSetup {
         feedback: Option<Message>,
     },
     Branch {
+        rename: Option<Box<BranchTarget>>,
         input: TextBuffer,
         left: usize,
     },
+    BranchMenu {
+        target: BranchTarget,
+        anchor: Position,
+        selected: usize,
+    },
+    ConfirmDeleteBranch(BranchTarget),
     Choices {
         action: GitAction,
         items: Vec<String>,
@@ -730,6 +747,7 @@ impl App {
                     }
                     GitAction::CreateBranch => {
                         self.overlay = Overlay::Git(Box::new(GitDialog::Branch {
+                            rename: None,
                             input: TextBuffer::new(String::new()),
                             left: 0,
                         }));
@@ -850,6 +868,29 @@ impl App {
         self.git.start(Some((action, operation)));
     }
 
+    /// Opens the context menu for the branch displayed under the pointer.
+    pub(super) fn git_branch_menu(&mut self, anchor: Position) {
+        if self.git.busy() || self.git.context.as_deref() != Some(self.workspace_directory()) {
+            return;
+        }
+        let Some(target) = self
+            .git
+            .repo
+            .as_ref()
+            .and_then(|repo| repo.branch_target.clone())
+        else {
+            return;
+        };
+        self.dismiss_completion();
+        self.focus = Focus::Git;
+        self.git.editing_message = false;
+        self.overlay = Overlay::Git(Box::new(GitDialog::BranchMenu {
+            target,
+            anchor,
+            selected: 0,
+        }));
+    }
+
     /// Copies only the requested setup step and keeps the guide visible.
     pub(super) fn github_setup_action(&mut self, action: GithubSetupAction) {
         let Overlay::Git(dialog) = &mut self.overlay else {
@@ -888,15 +929,47 @@ impl App {
         };
         let (action, operation) = match dialog.as_ref() {
             GitDialog::GithubSetup { .. } => return,
-            GitDialog::Branch { input, .. } => {
+            GitDialog::BranchMenu {
+                target, selected, ..
+            } => {
+                let target = target.clone();
+                self.overlay = Overlay::Git(Box::new(match BRANCH_MENU_ACTIONS[*selected] {
+                    GitAction::RenameBranch => {
+                        let mut input = TextBuffer::new(target.name.clone());
+                        input.select_all();
+                        GitDialog::Branch {
+                            rename: Some(Box::new(target)),
+                            input,
+                            left: 0,
+                        }
+                    }
+                    _ => GitDialog::ConfirmDeleteBranch(target),
+                }));
+                return;
+            }
+            GitDialog::ConfirmDeleteBranch(target) => (
+                GitAction::DeleteBranch,
+                Operation::DeleteBranch(target.clone()),
+            ),
+            GitDialog::Branch { rename, input, .. } => {
                 let branch = input.as_str().trim();
                 if branch.is_empty() || branch.starts_with('-') {
                     return;
                 }
-                (
-                    GitAction::CreateBranch,
-                    Operation::CreateBranch(branch.to_owned()),
-                )
+                if let Some(target) = rename {
+                    (
+                        GitAction::RenameBranch,
+                        Operation::RenameBranch {
+                            target: target.as_ref().clone(),
+                            name: branch.to_owned(),
+                        },
+                    )
+                } else {
+                    (
+                        GitAction::CreateBranch,
+                        Operation::CreateBranch(branch.to_owned()),
+                    )
+                }
             }
             GitDialog::Choices {
                 action: GitAction::SwitchBranch,
@@ -928,7 +1001,9 @@ impl App {
                 return;
             }
         };
-        if action == GitAction::SwitchBranch && self.git_has_dirty_documents() {
+        if matches!(action, GitAction::SwitchBranch | GitAction::DeleteBranch)
+            && self.git_has_dirty_documents()
+        {
             self.overlay = Overlay::None;
             return;
         }
