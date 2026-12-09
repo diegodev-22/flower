@@ -12,12 +12,12 @@
 </p>
 
 <p>
-  <a href="README.md">English</a> ·
-  <a href="readme/README_es.md">Español</a> ·
-  <a href="readme/README_ja.md">日本語</a> ·
-  <a href="readme/README_pt.md">Português</a> ·
-  <a href="readme/README_fr.md">Français</a> ·
-  <a href="readme/README_de.md">Deutsch</a> ·
+  <a href="README.md">English</a> |
+  <a href="readme/README_es.md">Español</a> |
+  <a href="readme/README_ja.md">日本語</a> |
+  <a href="readme/README_pt.md">Português</a> |
+  <a href="readme/README_fr.md">Français</a> |
+  <a href="readme/README_de.md">Deutsch</a> |
   <a href="readme/README_zh.md">简体中文</a>
 </p>
 

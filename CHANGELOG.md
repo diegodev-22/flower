@@ -149,7 +149,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 ### Changed
 
 - Center the README title, summary, and technology badges, and link to
-  translations in Spanish, Japanese, Portuguese, French, German, and Chinese.
+  Spanish, Japanese, Portuguese, French, German, and Chinese translations
+  with pipe-separated language links.
 - Rename the editor and repository to Flower. New installations use the
   `flower` command, and existing profiles and project run files remain usable.
 - Use a uniform reversed-row highlight for selected Explorer entries in the
