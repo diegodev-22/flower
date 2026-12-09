@@ -9,6 +9,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Add a Windows release packaging command that produces a portable ZIP and
+  SHA-256 checksum without embedding local build paths in the executable.
 - Highlight commits that are missing from their upstream and show the
   configured-color Push button only while commits are pending.
 - Mark changed locations on the scrollbars of historical Git comparisons.
