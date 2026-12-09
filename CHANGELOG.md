@@ -7,6 +7,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-08
+
 ### Added
 
 - Right-click the current branch in the Git panel to rename it or confirm
@@ -274,4 +276,5 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Update JSON parsing to fix crashes and validation errors when reading
   malformed input.
 
-[Unreleased]: https://github.com/diegodev-22/flower/compare/main...develop
+[Unreleased]: https://github.com/diegodev-22/flower/compare/v1.4.0...develop
+[1.4.0]: https://github.com/diegodev-22/flower/releases/tag/v1.4.0
