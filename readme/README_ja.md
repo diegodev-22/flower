@@ -21,6 +21,10 @@
   <a href="README_zh.md">简体中文</a>
 </p>
 
+<p>
+  <img src="../docs/assets/flower-workbench.png" width="92%" alt="Windows Terminal で動作する Flower。プロジェクトエクスプローラー、Rust エディター、Markdown プレビュー、Git パネル、統合ターミナルで実行中の Claude Code が表示されています">
+</p>
+
 </div>
 
 Flower は、プロジェクトエクスプローラー、タブ式エディター、統合ターミナル、

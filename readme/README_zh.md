@@ -21,6 +21,10 @@
   <a href="README_zh.md">简体中文</a>
 </p>
 
+<p>
+  <img src="../docs/assets/flower-workbench.png" width="92%" alt="Windows Terminal 中的 Flower，展示项目资源管理器、Rust 编辑器、Markdown 预览、Git 面板，以及在集成终端中运行的 Claude Code">
+</p>
+
 </div>
 
 Flower 将项目资源管理器、标签式编辑器、集成终端和 Git 版本控制整合到一个

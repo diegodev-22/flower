@@ -21,6 +21,10 @@
   <a href="README_zh.md">简体中文</a>
 </p>
 
+<p>
+  <img src="../docs/assets/flower-workbench.png" width="92%" alt="Flower in Windows Terminal mit Projektexplorer, Rust-Editor, Markdown-Vorschau, Git-Panel und Claude Code im integrierten Terminal">
+</p>
+
 </div>
 
 Flower vereint einen Projektexplorer, einen Editor mit Tabs, integrierte Terminals
