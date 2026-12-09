@@ -280,6 +280,7 @@ git-sync = Sincronizar cambios
 git-publish = Publicar rama
 git-sync-short = Sincronizar
 git-publish-short = Publicar
+git-push-short = Subir
 git-output = Última salida de Git
 git-diff = Diferencias del archivo
 git-commit-details = Detalles del commit

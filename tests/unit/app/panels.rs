@@ -64,6 +64,28 @@ fn expands_git_over_the_explorer_and_restores_both_panels() -> std::io::Result<(
 }
 
 #[test]
+fn git_panel_notices_expire_after_five_seconds() -> std::io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let mut app = App::new(folder.path().to_path_buf());
+
+    let started = Instant::now();
+    app.git
+        .set_notice(Some(crate::i18n::Message::new("git-done")));
+    let deadline = app
+        .git
+        .notice_deadline()
+        .expect("Git panel notice has an expiration");
+    assert!(deadline >= started + Duration::from_secs(5));
+    assert!(app.git.notice.is_some());
+    assert!(!app.git.expire_notice(deadline - Duration::from_millis(1)));
+
+    assert!(app.git.expire_notice(deadline));
+    assert!(app.git.notice.is_none());
+    assert!(!app.git.expire_notice(deadline));
+    Ok(())
+}
+
+#[test]
 fn shows_panel_resize_arrows_only_while_hovering_the_top_border() -> std::io::Result<()> {
     let root = tempfile::tempdir()?;
     let settings = Settings::at(root.path().join("config"), root.path().join("state"));
@@ -555,6 +577,11 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
             thread::sleep(Duration::from_millis(10));
         }
     }
+    app.git
+        .repo
+        .as_mut()
+        .expect("Git repository is loaded")
+        .upstream = true;
     let mut terminal = Terminal::new(TestBackend::new(100, 36)).expect("test backend initializes");
     let screen = render(&mut terminal, &mut app);
     let button = |action| {
@@ -568,6 +595,8 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     let close = button(GitAction::Toggle);
     let expand = button(GitAction::Expand);
     let refresh = button(GitAction::Refresh);
+    let push = button(GitAction::Push);
+    let sync = button(GitAction::Sync);
     assert_eq!(close.right(), screen.git_panel.right() - 1);
     assert_eq!(refresh.right(), expand.x);
     assert_eq!(expand.right(), close.x);
@@ -579,6 +608,9 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
             .map(|x| buffer[(x, area.y)].symbol())
             .collect::<String>()
     };
+    assert!(row_text(push).contains("Push"));
+    assert!(row_text(sync).contains("Sync"));
+    assert!(sync.x < push.x);
     let list = screen.git_list;
     let list_heading = |offset| row_text(Rect::new(list.x, list.y + offset, list.width, 1));
     assert_eq!(list_heading(0).trim(), "Changes");

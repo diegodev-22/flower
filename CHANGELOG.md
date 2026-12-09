@@ -9,6 +9,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Add a dedicated Push button beside the branch name when an upstream is configured.
 - Mark changed locations on the scrollbars of historical Git comparisons.
 - Document the Windows performance budget and provide a repeatable benchmark
   for release size, startup, memory, idle CPU, and typing latency.
@@ -218,6 +219,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Automatically clear Git and GitHub operation notices after five seconds.
 - Keep the Pink border preset visibly pink in the Terminal theme instead of
   relying on the terminal's violet-looking ANSI magenta.
 - Remove the underline beneath the text cursor while keeping the native caret.

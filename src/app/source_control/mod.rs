@@ -21,7 +21,7 @@ use std::{
 
 use crate::{editor::text::TextBuffer, i18n::Message, ui::Screen};
 
-use super::{App, Focus, Overlay};
+use super::{App, Focus, Overlay, STATUS_DURATION};
 use git::{CommandError, Operation, OperationOutput};
 pub(crate) use git::{
     CommitFile, ComparisonSource, DiffLine, GitComparison, HISTORY_GRAPH_COLUMNS, HistoryRow,
@@ -170,6 +170,7 @@ pub(crate) struct SourceControl {
     pub(crate) message_left: usize,
     pub(crate) repo: Option<Repository>,
     pub(crate) notice: Option<Message>,
+    notice_deadline: Option<Instant>,
     pub(crate) comparison: Option<Box<GitComparison>>,
     pub(crate) hover: hover::CommitHover,
     expanded_commits: HashMap<String, ExpandedCommit>,
@@ -213,6 +214,7 @@ impl Default for SourceControl {
             message_left: 0,
             repo: None,
             notice: None,
+            notice_deadline: None,
             comparison: None,
             hover: hover::CommitHover::default(),
             expanded_commits: HashMap::new(),
@@ -295,6 +297,26 @@ impl Snapshot {
 }
 
 impl SourceControl {
+    /// Replaces the Git panel notice and starts its five-second display period.
+    pub(crate) fn set_notice(&mut self, notice: Option<Message>) {
+        self.notice_deadline = notice.as_ref().map(|_| Instant::now() + STATUS_DURATION);
+        self.notice = notice;
+    }
+
+    /// Clears an expired Git panel notice and reports whether to redraw.
+    pub(crate) fn expire_notice(&mut self, now: Instant) -> bool {
+        if self.notice_deadline.is_some_and(|deadline| now >= deadline) {
+            self.set_notice(None);
+            return true;
+        }
+        false
+    }
+
+    /// Returns the time at which the current notice should disappear.
+    pub(crate) fn notice_deadline(&self) -> Option<Instant> {
+        self.notice_deadline
+    }
+
     /// Looks up the decoration for an explorer entry by its absolute path.
     pub(crate) fn decoration(&self, path: &Path) -> Option<GitDecoration> {
         self.decorations.get(path).copied()
@@ -335,7 +357,7 @@ impl SourceControl {
                 self.repo = None;
                 self.expanded_commits.clear();
                 self.hover = hover::CommitHover::default();
-                self.notice = Some(Message::error("git-error", error));
+                self.set_notice(Some(Message::error("git-error", error)));
             }
         }
     }
@@ -361,7 +383,7 @@ impl SourceControl {
             self.expanded_commits.clear();
             self.hover = hover::CommitHover::default();
             self.close_comparison();
-            self.notice = None;
+            self.set_notice(None);
             self.decorations.clear();
             self.top = 0;
             self.message = TextBuffer::new(String::new());
@@ -421,7 +443,7 @@ impl SourceControl {
                     completion,
                 })
             }
-            Err(error) => self.notice = Some(Message::error("git-error", error)),
+            Err(error) => self.set_notice(Some(Message::error("git-error", error))),
         }
     }
 
@@ -532,7 +554,7 @@ impl App {
             return true;
         }
         let Ok(result) = result else {
-            self.git.notice = Some(Message::new("git-worker-closed"));
+            self.git.set_notice(Some(Message::new("git-worker-closed")));
             self.git.queued = None;
             if matches!(action, Some(GitAction::CompareCommitFile(..))) {
                 self.git.comparison_requested = false;
@@ -595,7 +617,7 @@ impl App {
                     self.show_git_output(action.label(), text);
                 }
                 Ok(OperationOutput::Text(text)) => {
-                    self.git.notice = Some(Message::new("git-done"));
+                    self.git.set_notice(Some(Message::new("git-done")));
                     if !text.is_empty() {
                         self.git.last_output = Some(LastOutput::Command(action.label(), text));
                     }
@@ -606,15 +628,18 @@ impl App {
                     self.refresh_active();
                 }
                 Err(CommandError::GithubCliMissing) => {
-                    self.git.notice = Some(Message::new("github-cli-missing"));
+                    self.git
+                        .set_notice(Some(Message::new("github-cli-missing")));
                     self.show_github_setup();
                 }
                 Err(CommandError::Git(error)) if requested => {
-                    self.git.notice = Some(Message::error("git-error", &error));
+                    self.git
+                        .set_notice(Some(Message::error("git-error", &error)));
                     self.show_git_output(action.label(), error);
                 }
                 Err(CommandError::Github(error)) => {
-                    self.git.notice = Some(Message::error("github-cli-error", &error));
+                    self.git
+                        .set_notice(Some(Message::error("github-cli-error", &error)));
                     self.show_git_output(action.label(), error);
                 }
                 Err(CommandError::Git(_)) => {}
@@ -652,7 +677,7 @@ impl App {
                 return;
             }
             GitAction::Refresh => {
-                self.git.notice = None;
+                self.git.set_notice(None);
                 self.git.hover = hover::CommitHover::default();
                 self.git.visible = true;
                 self.refresh_source_control(true);
@@ -673,7 +698,7 @@ impl App {
         }
         let context = self.workspace_directory().to_path_buf();
         self.git.set_context(&context);
-        self.git.notice = None;
+        self.git.set_notice(None);
         let operation = match action {
             GitAction::GithubAccount => Operation::GithubAccount,
             GitAction::GithubLogin => Operation::GithubLogin,
@@ -692,11 +717,12 @@ impl App {
                     GitAction::Commit => {
                         let message = self.git.message.as_str().trim();
                         if message.is_empty() || !repo.files.iter().any(git::Change::staged) {
-                            self.git.notice = Some(Message::new(if message.is_empty() {
-                                "git-message-required"
-                            } else {
-                                "git-stage-required"
-                            }));
+                            self.git
+                                .set_notice(Some(Message::new(if message.is_empty() {
+                                    "git-message-required"
+                                } else {
+                                    "git-stage-required"
+                                })));
                             return;
                         }
                         self.git.editing_message = false;
@@ -721,7 +747,7 @@ impl App {
                         };
                         if items.is_empty() || action == GitAction::Publish && repo.branch.is_none()
                         {
-                            self.git.notice = Some(Message::new("git-no-choices"));
+                            self.git.set_notice(Some(Message::new("git-no-choices")));
                         } else {
                             self.overlay = Overlay::Git(Box::new(GitDialog::Choices {
                                 action,
@@ -798,7 +824,8 @@ impl App {
                     GitAction::Fetch => Operation::Fetch,
                     GitAction::Pull | GitAction::Sync => {
                         if !repo.upstream {
-                            self.git.notice = Some(Message::new("git-upstream-required"));
+                            self.git
+                                .set_notice(Some(Message::new("git-upstream-required")));
                             return;
                         }
                         if self.git_has_dirty_documents() {
@@ -812,7 +839,8 @@ impl App {
                     }
                     GitAction::Push if repo.upstream => Operation::Push,
                     GitAction::Push => {
-                        self.git.notice = Some(Message::new("git-upstream-required"));
+                        self.git
+                            .set_notice(Some(Message::new("git-upstream-required")));
                         return;
                     }
                     _ => return,
@@ -913,7 +941,7 @@ impl App {
     fn git_has_dirty_documents(&mut self) -> bool {
         let dirty = self.tabs.iter().any(|tab| tab.is_dirty());
         if dirty {
-            self.git.notice = Some(Message::new("git-save-first"));
+            self.git.set_notice(Some(Message::new("git-save-first")));
         }
         dirty
     }

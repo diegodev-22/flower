@@ -342,16 +342,24 @@ fn draw_branch(
     screen: &mut Screen,
 ) {
     let palette = frame.palette;
-    let (action, title) = if repo.upstream {
-        (GitAction::Sync, language.text("git-sync-short"))
+    let actions = if repo.upstream {
+        [
+            Some((GitAction::Push, language.text("git-push-short"))),
+            Some((GitAction::Sync, language.text("git-sync-short"))),
+        ]
     } else {
-        (GitAction::Publish, language.text("git-publish-short"))
+        [
+            Some((GitAction::Publish, language.text("git-publish-short"))),
+            None,
+        ]
     };
-    let width = display_width(&title) as u16 + 2;
-    let mut branch_area = area;
-    if width + 8 <= area.width {
-        branch_area.width -= width + 1;
-        let button = Rect::new(area.right() - width, area.y, width, 1);
+    let mut right = area.right();
+    for (action, title) in actions.into_iter().flatten() {
+        let width = display_width(&title) as u16 + 2;
+        if width + 1 + 7 > right.saturating_sub(area.x) {
+            continue;
+        }
+        let button = Rect::new(right - width, area.y, width, 1);
         label(
             frame,
             button,
@@ -359,7 +367,9 @@ fn draw_branch(
             style(palette.text, palette.bar),
         );
         screen.git_buttons.push((action, button));
+        right = button.x.saturating_sub(1);
     }
+    let branch_area = Rect::new(area.x, area.y, right.saturating_sub(area.x), area.height);
     let detached = language.text("git-detached");
     let branch = repo.branch.as_deref().unwrap_or(detached.as_ref());
     label(
