@@ -32,7 +32,8 @@ pub(super) fn draw(
     let visible = usize::from(actions_row.saturating_sub(padding));
     let first = (general.field as usize + 1).saturating_sub(visible);
     for (index, field) in GeneralField::ALL
-        .into_iter()
+        .iter()
+        .copied()
         .skip(first)
         .take(visible)
         .enumerate()
@@ -68,6 +69,12 @@ pub(super) fn draw(
             GeneralField::AutoHideMenu => (
                 "settings-auto-hide-menu",
                 toggle_label(general.preferences.auto_hide_menu),
+                None,
+            ),
+            #[cfg(windows)]
+            GeneralField::DiscordPresence => (
+                "settings-discord-presence",
+                toggle_label(general.preferences.discord_presence),
                 None,
             ),
         };

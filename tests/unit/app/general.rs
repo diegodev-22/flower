@@ -116,7 +116,7 @@ fn chooses_border_colors_and_draws_an_explicit_dark_background() -> io::Result<(
     ] {
         assert!(!screen_contains(&terminal, hint));
     }
-    assert_eq!(screen.general_fields.len(), 6);
+    assert_eq!(screen.general_fields.len(), GeneralField::ALL.len());
     let focused = screen.general_fields[0].area.as_position();
     assert_eq!(
         terminal.backend().buffer()[focused].bg,
@@ -363,6 +363,33 @@ fn animates_the_menu_bar_on_pointer_activity_and_expires_while_the_pointer_stays
     Ok(())
 }
 
+#[cfg(windows)]
+#[test]
+fn opts_in_to_discord_presence_only_after_applying_general_settings() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let root = folder.path();
+    let settings = || Settings::at(root.join("config"), root.join("state"));
+    let mut app = App::start(root.to_path_buf(), settings(), None);
+    let mut terminal = Terminal::new(TestBackend::new(100, 24)).expect("test backend initializes");
+    assert!(!app.settings.preferences.discord_presence);
+    for apply in [false, true] {
+        open_general(&mut app);
+        let screen = render(&mut terminal, &mut app);
+        assert!(screen_contains(&terminal, "Discord Rich Presence"));
+        click(
+            &mut app,
+            &screen,
+            general_next(&screen, GeneralField::DiscordPresence),
+        );
+        assert!(!app.settings.preferences.discord_presence);
+        let button = if apply { screen.accept } else { screen.cancel };
+        click(&mut app, &screen, button);
+        assert_eq!(app.settings.preferences.discord_presence, apply);
+        assert_eq!(settings().preferences.discord_presence, apply);
+    }
+    Ok(())
+}
+
 #[test]
 fn previews_and_persists_the_theme_and_recolors_an_open_document() -> io::Result<()> {
     let folder = tempfile::tempdir()?;
@@ -404,9 +431,9 @@ fn previews_and_persists_the_theme_and_recolors_an_open_document() -> io::Result
     open_general(&mut app);
     let screen = render(&mut terminal, &mut app);
     for code in [
-        KeyCode::Up,
-        KeyCode::Up,
-        KeyCode::Up,
+        KeyCode::Down,
+        KeyCode::Down,
+        KeyCode::Down,
         KeyCode::Right,
         KeyCode::Enter,
     ] {
@@ -552,9 +579,9 @@ fn shares_applied_preferences_across_instances_and_preserves_open_drafts() -> io
     open_general(&mut first);
     for code in [
         KeyCode::Right,
-        KeyCode::Up,
-        KeyCode::Up,
-        KeyCode::Up,
+        KeyCode::Down,
+        KeyCode::Down,
+        KeyCode::Down,
         KeyCode::Right,
         KeyCode::Up,
         KeyCode::Right,

@@ -117,6 +117,17 @@ General, Editing, and Keyboard Shortcuts settings are shared across Flower
 instances. Applying a change updates open terminal tabs and windows, and new
 instances use the saved settings. Unconfirmed choices stay in their dialog.
 
+### Discord Rich Presence
+
+On Windows, open **Settings > General**, enable **Discord Rich Presence**,
+and select **Apply**. Keep the Discord desktop app running with activity
+sharing enabled. Flower shares a generic activity and elapsed time without
+sharing project or file names, paths, or contents. Disable the setting to stop
+sharing.
+
+Other people viewing your activity can choose **View on GitHub** to open
+Flower's repository. Discord hides activity buttons on your own profile.
+
 ## Default keyboard shortcuts
 
 | Shortcut | Action |

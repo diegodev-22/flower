@@ -59,7 +59,15 @@ pub(crate) fn run(app: &mut App) -> io::Result<()> {
         ..Session::default()
     };
     session.enter(&mut stdout)?;
-    let result = drive(app, stdout, &mut session);
+    #[cfg(windows)]
+    let mut presence = crate::discord::Presence::default();
+    let result = drive(
+        app,
+        stdout,
+        &mut session,
+        #[cfg(windows)]
+        &mut presence,
+    );
     result.and(session.restore())
 }
 
@@ -67,7 +75,12 @@ pub(crate) fn run(app: &mut App) -> io::Result<()> {
 ///
 /// Background deadlines allow refreshes and worker results to redraw the
 /// workbench even when the user is not typing.
-fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result<()> {
+fn drive(
+    app: &mut App,
+    mut stdout: Stdout,
+    session: &mut Session,
+    #[cfg(windows)] presence: &mut crate::discord::Presence,
+) -> io::Result<()> {
     // The backend flushes at frame boundaries; batch its small escape sequences.
     let output = BufWriter::new(stdout.lock());
     let mut terminal = Some(Terminal::new(CrosstermBackend::new(output))?);
@@ -102,6 +115,13 @@ fn drive(app: &mut App, mut stdout: Stdout, session: &mut Session) -> io::Result
             redraw |= app.sync_preferences(false);
             next_preferences_sync = now + PREFERENCES_POLL_INTERVAL;
         }
+        #[cfg(windows)]
+        presence.update(
+            app.settings
+                .preferences
+                .discord_presence
+                .then(|| app.language()),
+        );
         if selection_scroll.is_some_and(|deadline| now >= deadline) {
             redraw |= app.scroll_text_selection(&screen);
             selection_scroll = Some(now + SELECTION_SCROLL_INTERVAL);
