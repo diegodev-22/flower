@@ -143,6 +143,8 @@ pub(crate) struct GeneralTarget {
     pub(crate) area: Rect,
     pub(crate) previous: Rect,
     pub(crate) next: Rect,
+    #[cfg(windows)]
+    pub(crate) slider: Rect,
 }
 
 /// The label and three mouse targets for one Editing selector.

@@ -10,6 +10,8 @@ mod file_dialog;
 mod graphics;
 #[cfg(windows)]
 mod tab_title;
+#[cfg(windows)]
+mod transparency;
 
 use std::{
     io::{self, BufWriter, Stdout, Write},
@@ -27,7 +29,12 @@ use crossterm::{
         is_raw_mode_enabled,
     },
 };
+#[cfg(windows)]
+use ratatui::style::Color;
 use ratatui::{Terminal, backend::CrosstermBackend};
+
+#[cfg(windows)]
+use crate::{app::Overlay, i18n::Message};
 
 use crate::{
     app::{App, Command},
@@ -87,6 +94,8 @@ fn drive(
     let mut graphics = graphics::SixelImages::for_terminal();
     #[cfg(windows)]
     let mut tab_title = tab_title::TabTitle::new();
+    #[cfg(windows)]
+    let transparency = transparency::Transparency::detect();
     let mut terminal_height = terminal
         .as_mut()
         .expect("the terminal is active")
@@ -100,12 +109,13 @@ fn drive(
     let mut redraw = true;
     while !app.should_exit {
         let now = Instant::now();
+        let refresh_due = now >= next_refresh;
         redraw |= app.consoles.drain() | app.poll_source_control();
         redraw |= app.git.hover.poll(now);
         redraw |= app.poll_completion();
         redraw |= app.poll_project_search(now);
         redraw |= app.poll_document_find(now);
-        if now >= next_refresh {
+        if refresh_due {
             app.refresh();
             app.checkpoint_workspace();
             next_refresh = Instant::now() + REFRESH_INTERVAL;
@@ -144,6 +154,18 @@ fn drive(
                     .map(|explorer| explorer.root.as_path()),
             );
             let active_terminal = terminal.as_mut().expect("the terminal is active");
+            #[cfg(windows)]
+            let background = transparency
+                .dedicated_tab
+                .then(|| ui::canvas_background(app));
+            #[cfg(windows)]
+            if let Some(background) = background {
+                session.set_canvas_background(
+                    active_terminal.backend_mut(),
+                    background,
+                    refresh_due,
+                )?;
+            }
             active_terminal.draw(|frame| {
                 screen = ui::draw(
                     frame,
@@ -151,6 +173,10 @@ fn drive(
                     session.pointer_reset.is_none(),
                     graphics.enabled(),
                 );
+                #[cfg(windows)]
+                if let Some(background) = background {
+                    ui::blend_canvas(frame.buffer_mut(), background);
+                }
                 graphics.draw(frame.buffer_mut(), &screen.image_views, app.language());
             })?;
             app.update_commit_hover(&screen, Instant::now());
@@ -197,7 +223,32 @@ fn drive(
             if let event::Event::Resize(_, height) = event {
                 terminal_height = height;
             }
+            #[cfg(windows)]
+            let was_general = matches!(app.overlay, Overlay::General(_));
             redraw = app.handle(event, &screen);
+            #[cfg(windows)]
+            {
+                if !was_general
+                    && let Overlay::General(draft) = &mut app.overlay
+                    && let Some(percent) = transparency.current()
+                {
+                    draft.load_transparency(percent);
+                }
+                if let Some(percent) = app.terminal_transparency_request.take() {
+                    match transparency.apply(percent) {
+                        Ok(()) if percent > 0 && !transparency.dedicated_tab => {
+                            app.set_status(Some(Message::new(
+                                "status-terminal-transparency-profile",
+                            )));
+                        }
+                        Ok(()) => {}
+                        Err(error) => app.set_status(Some(Message::error(
+                            "status-terminal-transparency-error",
+                            error,
+                        ))),
+                    }
+                }
+            }
             if let Some((index, revision)) = previous
                 && app.active_tab_index() == Some(index)
                 && app
@@ -249,6 +300,8 @@ struct Session {
     focus: bool,
     pointer_reset: Option<&'static str>,
     resize_pointer: bool,
+    #[cfg(windows)]
+    canvas_background: Option<[u8; 3]>,
     #[cfg(not(windows))]
     paste: bool,
 }
@@ -296,10 +349,46 @@ impl Session {
         Ok(())
     }
 
+    /// Sets the host's default background to match the theme in a dedicated tab.
+    ///
+    /// Windows Terminal blends its default background while keeping explicitly
+    /// painted cells opaque. Its live settings reload can reset OSC 11, so
+    /// regular refreshes reassert a fixed theme's color. OSC 111 restores
+    /// the profile color on cleanup.
+    #[cfg(windows)]
+    fn set_canvas_background(
+        &mut self,
+        output: &mut impl Write,
+        color: Color,
+        refresh: bool,
+    ) -> io::Result<()> {
+        let next = match color {
+            Color::Rgb(red, green, blue) => Some([red, green, blue]),
+            _ => None,
+        };
+        if self.canvas_background == next && (!refresh || next.is_none()) {
+            return Ok(());
+        }
+        if let Some([red, green, blue]) = next {
+            // Record the change before writing so a partial write still triggers cleanup.
+            self.canvas_background = next;
+            write!(output, "\x1b]11;#{red:02x}{green:02x}{blue:02x}\x1b\\")?;
+        } else {
+            output.write_all(b"\x1b]111\x1b\\")?;
+        }
+        output.flush()?;
+        self.canvas_background = next;
+        Ok(())
+    }
+
     /// Attempts every cleanup step, returning the first error if any fail.
     fn restore(&mut self) -> io::Result<()> {
         let mut stdout = io::stdout();
         let mut result = self.set_resize_pointer(&mut stdout, false);
+        #[cfg(windows)]
+        {
+            result = result.and(self.set_canvas_background(&mut stdout, Color::Reset, false));
+        }
         #[cfg(not(windows))]
         if std::mem::take(&mut self.paste) {
             result = result.and(execute!(stdout, DisableBracketedPaste));

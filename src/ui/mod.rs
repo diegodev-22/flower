@@ -53,16 +53,39 @@ pub(crate) fn draw(
     show_divider_hint: bool,
     native_images: bool,
 ) -> Screen {
-    let theme = match &app.overlay {
-        Overlay::General(draft) => draft.preferences.theme,
-        _ => app.settings.preferences.theme,
-    };
     draw_workbench(
-        &mut UiFrame::new(frame, theme),
+        &mut UiFrame::new(frame, workbench_theme(app)),
         app,
         show_divider_hint,
         native_images,
     )
+}
+
+fn workbench_theme(app: &App) -> crate::settings::Theme {
+    match &app.overlay {
+        Overlay::General(draft) => draft.preferences.theme,
+        _ => app.settings.preferences.theme,
+    }
+}
+
+/// Returns the canvas color, including a theme preview in General.
+#[cfg(windows)]
+pub(crate) fn canvas_background(app: &App) -> Color {
+    workbench_theme(app).palette().background
+}
+
+/// Uses the host background for canvas cells so Windows Terminal can blend them.
+///
+/// Selection, dialog, and other explicit colors retain their contrast.
+#[cfg(windows)]
+pub(crate) fn blend_canvas(buffer: &mut ratatui::buffer::Buffer, background: Color) {
+    if background != Color::Reset {
+        for cell in &mut buffer.content {
+            if cell.bg == background {
+                cell.bg = Color::Reset;
+            }
+        }
+    }
 }
 
 fn draw_workbench(

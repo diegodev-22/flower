@@ -203,6 +203,8 @@ pub(crate) struct App {
     scroll_drag: Option<scroll::ScrollDrag>,
     console_mouse_capture: Option<usize>,
     selecting_text: bool,
+    #[cfg(windows)]
+    pub(crate) terminal_transparency_request: Option<u8>,
     pub(crate) should_exit: bool,
     // Keep the presence lock until the rest of the workbench has shut down.
     workspace_store: Option<WorkspaceStore>,
@@ -242,6 +244,8 @@ impl App {
             scroll_drag: None,
             console_mouse_capture: None,
             selecting_text: false,
+            #[cfg(windows)]
+            terminal_transparency_request: None,
             should_exit: false,
             workspace_store: None,
         }
@@ -299,7 +303,7 @@ impl App {
         }
     }
 
-    fn set_status(&mut self, message: Option<Message>) {
+    pub(crate) fn set_status(&mut self, message: Option<Message>) {
         self.status = message.map(|message| StatusNotice {
             message,
             deadline: Instant::now() + STATUS_DURATION,

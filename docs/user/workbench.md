@@ -117,6 +117,16 @@ General, Editing, and Keyboard Shortcuts settings are shared across Flower
 instances. Applying a change updates open terminal tabs and windows, and new
 instances use the saved settings. Unconfirmed choices stay in their dialog.
 
+### Windows Terminal transparency
+
+In Windows Terminal, open **Settings > General** and select **Flower tab
+transparency**. Click the horizontal slider or press `Left` / `Right` to adjust
+the percentage, then select **Apply**. At **0%** the background is opaque.
+Open **Flower** from the Windows Terminal tab dropdown to see the effect.
+Existing tabs opened with the Flower profile update together, and new Flower
+profile tabs use the saved percentage. Shell profiles keep their own appearance.
+Unblurred transparency requires Windows 11.
+
 ### Discord Rich Presence
 
 On Windows, open **Settings > General**, enable **Discord Rich Presence**,

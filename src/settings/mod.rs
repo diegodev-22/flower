@@ -438,7 +438,7 @@ fn read_choice<T>(
 ///
 /// Returns an error if the settings directory or temporary file cannot be
 /// created, the contents cannot be written and synced, or replacement fails.
-fn write_atomically(folder: &Path, name: &str, contents: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomically(folder: &Path, name: &str, contents: &[u8]) -> io::Result<()> {
     fs::create_dir_all(folder)?;
     let mut pending = tempfile::NamedTempFile::new_in(folder)?;
     pending.write_all(contents)?;

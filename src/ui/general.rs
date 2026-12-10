@@ -2,6 +2,8 @@
 //!
 //! Selectors display draft preferences in the shared settings layout.
 
+#[cfg(windows)]
+use ratatui::style::Style;
 use ratatui::{layout::Rect, style::Modifier};
 
 use crate::{
@@ -23,21 +25,17 @@ pub(super) fn draw(
 ) {
     let palette = frame.palette;
     let border = palette.border(general.preferences.border_color);
-    let inner = settings_dialog(frame, (72, 13), language, "settings-general", border);
+    let fields = general.fields();
+    let height = 13.max(fields.len() as u16 + 5);
+    let inner = settings_dialog(frame, (72, height), language, "settings-general", border);
     if inner.is_empty() {
         return;
     }
-    let padding = u16::from(usize::from(inner.height) >= GeneralField::ALL.len() + 3);
+    let padding = u16::from(usize::from(inner.height) >= fields.len() + 3);
     let actions_row = inner.height.saturating_sub(1);
     let visible = usize::from(actions_row.saturating_sub(padding));
     let first = (general.field as usize + 1).saturating_sub(visible);
-    for (index, field) in GeneralField::ALL
-        .iter()
-        .copied()
-        .skip(first)
-        .take(visible)
-        .enumerate()
-    {
+    for (index, field) in fields.iter().copied().skip(first).take(visible).enumerate() {
         let area = row(inner, padding + index as u16);
         let [heading, previous, value, next] = settings_selector(area);
         let (title, choice, swatch) = match field {
@@ -83,6 +81,8 @@ pub(super) fn draw(
                 toggle_label(general.preferences.discord_file_name),
                 None,
             ),
+            #[cfg(windows)]
+            GeneralField::TerminalTransparency => ("settings-terminal-transparency", "", None),
         };
         let focused = general.field == field;
         let heading_style = if focused {
@@ -108,12 +108,22 @@ pub(super) fn draw(
         } else {
             "  "
         };
-        label(
-            frame,
-            value,
-            &format!("{inset}{}", language.text(choice)),
-            value_style,
-        );
+        #[cfg(windows)]
+        let slider = if field == GeneralField::TerminalTransparency
+            && let Some(draft) = general.transparency
+        {
+            draw_slider(frame, value, draft.current, value_style)
+        } else {
+            Rect::ZERO
+        };
+        if !choice.is_empty() {
+            label(
+                frame,
+                value,
+                &format!("{inset}{}", language.text(choice)),
+                value_style,
+            );
+        }
         if let Some(color) = swatch
             && show_swatch
         {
@@ -126,6 +136,8 @@ pub(super) fn draw(
             area,
             previous,
             next,
+            #[cfg(windows)]
+            slider,
         });
     }
 
@@ -137,6 +149,22 @@ pub(super) fn draw(
         border,
         screen,
     );
+}
+
+/// Shows the percentage and returns the clickable part of the horizontal slider.
+#[cfg(windows)]
+fn draw_slider(frame: &mut UiFrame<'_, '_>, area: Rect, percent: u8, style: Style) -> Rect {
+    let track = Rect::new(area.x, area.y, area.width.saturating_sub(5), area.height);
+    if track.width >= 2 {
+        let end = u32::from(track.width - 1);
+        let thumb = ((u32::from(percent) * end + 50) / 100) as usize;
+        let remaining = end as usize - thumb;
+        let bar = format!("{}●{}", "━".repeat(thumb), "─".repeat(remaining));
+        label(frame, track, &bar, style);
+    }
+    let value = Rect::new(track.right(), area.y, area.width - track.width, area.height);
+    label(frame, value, &format!("{percent:>4}%"), style);
+    if track.width >= 2 { track } else { Rect::ZERO }
 }
 
 fn toggle_label(enabled: bool) -> &'static str {
