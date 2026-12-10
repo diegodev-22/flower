@@ -410,7 +410,8 @@ impl App {
             }
             Overlay::General(general) => {
                 if screen.accept.contains(point) {
-                    self.apply_general();
+                    let preferences = general.preferences;
+                    self.apply_preferences(preferences);
                 } else if screen.cancel.contains(point) {
                     self.overlay = Overlay::None;
                 } else if let Some(target) = screen
@@ -419,15 +420,6 @@ impl App {
                     .find(|target| target.area.contains(point))
                 {
                     general.field = target.field;
-                    #[cfg(windows)]
-                    if target.slider.contains(point)
-                        && let Some(crate::app::TransparencyDraft::Slider { current, .. }) =
-                            &mut general.transparency
-                    {
-                        let end = u32::from(target.slider.width.saturating_sub(1)).max(1);
-                        let column = u32::from(point.x - target.slider.x);
-                        *current = ((column * 100 + end / 2) / end) as u8;
-                    }
                     if target.previous.contains(point) {
                         general.step(false);
                     } else if target.next.contains(point) {

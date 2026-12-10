@@ -14,24 +14,6 @@ use crate::{
 use super::{App, Focus, Overlay, SearchAction, Tab};
 
 impl App {
-    /// Commits the General draft and passes any terminal profile change to the host.
-    pub(super) fn apply_general(&mut self) {
-        let Overlay::General(draft) = &self.overlay else {
-            return;
-        };
-        #[cfg(windows)]
-        {
-            self.terminal_transparency_request = match draft.transparency {
-                Some(TransparencyDraft::Prepare(true)) => Some(TransparencyUpdate::PrepareProfile),
-                Some(TransparencyDraft::Slider { initial, current }) if initial != current => {
-                    Some(TransparencyUpdate::SetPercent(current))
-                }
-                _ => None,
-            };
-        }
-        self.apply_preferences(draft.preferences);
-    }
-
     /// Adopts settings saved by another instance and rebases any open dialog.
     pub(crate) fn sync_preferences(&mut self, force: bool) -> bool {
         let previous = self.settings.preferences;
@@ -146,8 +128,6 @@ pub(crate) enum GeneralField {
     DiscordPresence,
     #[cfg(windows)]
     DiscordFileName,
-    #[cfg(windows)]
-    TerminalTransparency,
 }
 
 impl GeneralField {
@@ -162,34 +142,13 @@ impl GeneralField {
         Self::DiscordPresence,
         #[cfg(windows)]
         Self::DiscordFileName,
-        #[cfg(windows)]
-        Self::TerminalTransparency,
     ];
-}
-
-/// The control available for the current Windows Terminal tab.
-#[cfg(windows)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TransparencyDraft {
-    Prepare(bool),
-    ProfileReady,
-    Slider { initial: u8, current: u8 },
-}
-
-/// A confirmed change to Flower's Windows Terminal profile.
-#[cfg(windows)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TransparencyUpdate {
-    PrepareProfile,
-    SetPercent(u8),
 }
 
 /// A snapshot of the pending preferences and the field targeted by arrow keys.
 pub(crate) struct General {
     pub(crate) preferences: Preferences,
     pub(crate) field: GeneralField,
-    #[cfg(windows)]
-    pub(crate) transparency: Option<TransparencyDraft>,
 }
 
 impl General {
@@ -197,26 +156,11 @@ impl General {
         Self {
             preferences,
             field: GeneralField::Language,
-            #[cfg(windows)]
-            transparency: None,
         }
-    }
-
-    /// Includes the profile setup or slider only when it can be used in this tab.
-    pub(crate) fn fields(&self) -> &'static [GeneralField] {
-        let fields = GeneralField::ALL;
-        #[cfg(windows)]
-        if matches!(
-            self.transparency,
-            None | Some(TransparencyDraft::ProfileReady)
-        ) {
-            return &fields[..fields.len() - 1];
-        }
-        fields
     }
 
     pub(super) fn switch_field(&mut self, forward: bool) {
-        self.field = cycle(self.fields(), self.field, forward);
+        self.field = cycle(GeneralField::ALL, self.field, forward);
     }
 
     /// Selects the next or previous choice and wraps at either end.
@@ -243,18 +187,6 @@ impl General {
             GeneralField::DiscordPresence => self.preferences.discord_presence ^= true,
             #[cfg(windows)]
             GeneralField::DiscordFileName => self.preferences.discord_file_name ^= true,
-            #[cfg(windows)]
-            GeneralField::TerminalTransparency => match &mut self.transparency {
-                Some(TransparencyDraft::Prepare(prepare)) => *prepare = !*prepare,
-                Some(TransparencyDraft::Slider { current, .. }) => {
-                    *current = if forward {
-                        (*current + 1).min(100)
-                    } else {
-                        current.saturating_sub(1)
-                    };
-                }
-                _ => {}
-            },
         }
     }
 }

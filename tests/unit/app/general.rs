@@ -116,10 +116,7 @@ fn chooses_border_colors_and_draws_an_explicit_dark_background() -> io::Result<(
     ] {
         assert!(!screen_contains(&terminal, hint));
     }
-    let Overlay::General(draft) = &app.overlay else {
-        unreachable!("General dialog just opened");
-    };
-    assert_eq!(screen.general_fields.len(), draft.fields().len());
+    assert_eq!(screen.general_fields.len(), GeneralField::ALL.len());
     let focused = screen.general_fields[0].area.as_position();
     assert_eq!(
         terminal.backend().buffer()[focused].bg,
@@ -424,112 +421,6 @@ fn shares_only_the_active_file_name_when_both_discord_settings_are_enabled() -> 
     app.close_tab(1);
     app.close_tab(0);
     assert!(app.discord_file_name().is_none());
-    Ok(())
-}
-
-#[cfg(windows)]
-#[test]
-fn changes_the_transparency_slider_with_mouse_and_keyboard_only_on_apply() -> io::Result<()> {
-    use crate::app::{TransparencyDraft, TransparencyUpdate};
-
-    let folder = tempfile::tempdir()?;
-    let mut app = App::start(
-        folder.path().to_path_buf(),
-        Settings::at(folder.path().join("config"), folder.path().join("data")),
-        None,
-    );
-    let mut terminal = Terminal::new(TestBackend::new(100, 24)).expect("test backend initializes");
-
-    for apply in [false, true] {
-        open_general(&mut app);
-        render(&mut terminal, &mut app);
-        assert!(!screen_contains(&terminal, "Flower tab transparency"));
-        let Overlay::General(draft) = &mut app.overlay else {
-            unreachable!("General dialog just opened");
-        };
-        draft.transparency = Some(TransparencyDraft::Slider {
-            initial: 35,
-            current: 35,
-        });
-        let screen = render(&mut terminal, &mut app);
-        assert!(screen_contains(&terminal, "Flower tab transparency"));
-        assert!(screen_contains(&terminal, "35%"));
-        let track = screen
-            .general_fields
-            .iter()
-            .find(|target| target.field == GeneralField::TerminalTransparency)
-            .expect("transparency row")
-            .slider;
-        let right_edge = ratatui::layout::Rect::new(track.right() - 1, track.y, 1, 1);
-        click(&mut app, &screen, right_edge);
-        key(&mut app, &screen, KeyCode::Right, KeyModifiers::NONE);
-        key(&mut app, &screen, KeyCode::Left, KeyModifiers::NONE);
-        render(&mut terminal, &mut app);
-        assert!(screen_contains(&terminal, "99%"));
-        let command = if apply { KeyCode::Enter } else { KeyCode::Esc };
-        key(&mut app, &screen, command, KeyModifiers::NONE);
-        assert_eq!(
-            app.terminal_transparency_request.take(),
-            apply.then_some(TransparencyUpdate::SetPercent(99))
-        );
-    }
-    open_general(&mut app);
-    let Overlay::General(draft) = &mut app.overlay else {
-        unreachable!("General dialog just opened");
-    };
-    draft.transparency = Some(TransparencyDraft::Slider {
-        initial: 35,
-        current: 35,
-    });
-    let screen = render(&mut terminal, &mut app);
-    key(&mut app, &screen, KeyCode::Up, KeyModifiers::NONE);
-    key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
-    assert_eq!(app.terminal_transparency_request.take(), None);
-    Ok(())
-}
-
-#[cfg(windows)]
-#[test]
-fn shell_tabs_offer_profile_setup_instead_of_a_transparency_slider() -> io::Result<()> {
-    use crate::app::{TransparencyDraft, TransparencyUpdate};
-
-    let folder = tempfile::tempdir()?;
-    let mut app = App::start(
-        folder.path().to_path_buf(),
-        Settings::at(folder.path().join("config"), folder.path().join("data")),
-        None,
-    );
-    let mut terminal = Terminal::new(TestBackend::new(100, 24)).expect("test backend initializes");
-    for (state, expected) in [
-        (
-            TransparencyDraft::Prepare(false),
-            Some(TransparencyUpdate::PrepareProfile),
-        ),
-        (TransparencyDraft::ProfileReady, None),
-    ] {
-        open_general(&mut app);
-        let Overlay::General(draft) = &mut app.overlay else {
-            unreachable!("General dialog just opened");
-        };
-        draft.transparency = Some(state);
-        let screen = render(&mut terminal, &mut app);
-        assert!(!screen_contains(&terminal, "Flower tab transparency"));
-        if expected.is_some() {
-            assert!(screen_contains(
-                &terminal,
-                "Prepare the Flower terminal profile"
-            ));
-            key(&mut app, &screen, KeyCode::Up, KeyModifiers::NONE);
-            key(&mut app, &screen, KeyCode::Right, KeyModifiers::NONE);
-        } else {
-            assert!(screen_contains(
-                &terminal,
-                "Open the Flower profile to adjust transparency."
-            ));
-        }
-        key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
-        assert_eq!(app.terminal_transparency_request.take(), expected);
-    }
     Ok(())
 }
 

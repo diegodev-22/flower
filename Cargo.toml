@@ -38,5 +38,4 @@ url = "2"
 vt100 = "0.18.1"
 
 [target.'cfg(windows)'.dependencies]
-jsonc-parser = { version = "0.34.2", features = ["cst"] }
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Pipes"] }

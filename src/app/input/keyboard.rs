@@ -222,7 +222,10 @@ impl App {
                 KeyCode::Down | KeyCode::Tab => general.switch_field(true),
                 KeyCode::Left => general.step(false),
                 KeyCode::Right => general.step(true),
-                KeyCode::Enter => self.apply_general(),
+                KeyCode::Enter => {
+                    let preferences = general.preferences;
+                    self.apply_preferences(preferences);
+                }
                 _ => {}
             },
             Overlay::General(general)
