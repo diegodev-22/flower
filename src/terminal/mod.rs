@@ -47,6 +47,9 @@ const EDIT_IDLE: Duration = Duration::from_millis(45);
 const SYNTAX_POLL_INTERVAL: Duration = Duration::from_millis(12);
 const SELECTION_SCROLL_INTERVAL: Duration = Duration::from_millis(45);
 const PANEL_POLL_INTERVAL: Duration = Duration::from_millis(20);
+// Windows Terminal debounces settings reloads before it can resolve a new profile.
+#[cfg(windows)]
+const TERMINAL_PROFILE_RELOAD: Duration = Duration::from_millis(300);
 
 /// Runs the editor in a real terminal and restores the shell before returning.
 ///
@@ -96,6 +99,8 @@ fn drive(
     let mut tab_title = tab_title::TabTitle::new();
     #[cfg(windows)]
     let transparency = transparency::Transparency::detect();
+    #[cfg(windows)]
+    let mut open_flower_tab_at = None;
     let mut terminal_height = terminal
         .as_mut()
         .expect("the terminal is active")
@@ -109,6 +114,22 @@ fn drive(
     let mut redraw = true;
     while !app.should_exit {
         let now = Instant::now();
+        #[cfg(windows)]
+        if open_flower_tab_at.is_some_and(|deadline| now >= deadline) {
+            open_flower_tab_at = None;
+            let startup = app
+                .explorer
+                .as_ref()
+                .map(|explorer| explorer.root.as_path())
+                .or_else(|| app.active_tab().map(crate::app::Tab::path));
+            if let Err(error) = transparency.open_tab(app.path_picker_directory(), startup) {
+                app.set_status(Some(Message::error(
+                    "status-terminal-transparency-open-error",
+                    error,
+                )));
+                redraw = true;
+            }
+        }
         let refresh_due = now >= next_refresh;
         redraw |= app.consoles.drain() | app.poll_source_control();
         redraw |= app.git.hover.poll(now);
@@ -191,6 +212,8 @@ fn drive(
         let deadline = [
             Some(next_refresh),
             Some(next_preferences_sync),
+            #[cfg(windows)]
+            open_flower_tab_at,
             app.syntax_busy().then(|| now + SYNTAX_POLL_INTERVAL),
             (!edits_ready).then_some(edit_idle_until),
             selection_scroll,
@@ -235,13 +258,20 @@ fn drive(
                     draft.load_transparency(percent);
                 }
                 if let Some(percent) = app.terminal_transparency_request.take() {
+                    open_flower_tab_at = None;
                     match transparency.apply(percent) {
-                        Ok(()) if percent > 0 && !transparency.dedicated_tab => {
+                        Ok(written) if percent > 0 && !transparency.dedicated_tab => {
+                            let now = Instant::now();
+                            open_flower_tab_at = Some(if written {
+                                now + TERMINAL_PROFILE_RELOAD
+                            } else {
+                                now
+                            });
                             app.set_status(Some(Message::new(
-                                "status-terminal-transparency-profile",
+                                "status-terminal-transparency-opening",
                             )));
                         }
-                        Ok(()) => {}
+                        Ok(_) => {}
                         Err(error) => app.set_status(Some(Message::error(
                             "status-terminal-transparency-error",
                             error,

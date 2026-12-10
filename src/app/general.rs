@@ -23,7 +23,10 @@ impl App {
         {
             self.terminal_transparency_request = draft
                 .transparency
-                .filter(|value| value.current != value.initial)
+                .filter(|value| {
+                    value.current != value.initial
+                        || (value.current > 0 && draft.field == GeneralField::TerminalTransparency)
+                })
                 .map(|value| value.current);
         }
         self.apply_preferences(draft.preferences);

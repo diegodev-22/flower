@@ -122,9 +122,10 @@ instances use the saved settings. Unconfirmed choices stay in their dialog.
 In Windows Terminal, open **Settings > General** and select **Flower tab
 transparency**. Click the horizontal slider or press `Left` / `Right` to adjust
 the percentage, then select **Apply**. At **0%** the background is opaque.
-Open **Flower** from the Windows Terminal tab dropdown to see the effect.
-Existing tabs opened with the Flower profile update together, and new Flower
-profile tabs use the saved percentage. Shell profiles keep their own appearance.
+Existing tabs opened with the Flower profile update together. When you apply
+transparency from a shell tab, Flower opens a transparent tab in the same
+Windows Terminal window and keeps your original session open. You can also open
+**Flower** from the terminal's tab dropdown to use the saved percentage.
 Unblurred transparency requires Windows 11.
 
 ### Discord Rich Presence

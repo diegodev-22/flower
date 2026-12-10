@@ -468,6 +468,15 @@ fn changes_the_transparency_slider_with_mouse_and_keyboard_only_on_apply() -> io
             apply.then_some(99)
         );
     }
+    open_general(&mut app);
+    let Overlay::General(draft) = &mut app.overlay else {
+        unreachable!("General dialog just opened");
+    };
+    draft.load_transparency(35);
+    let screen = render(&mut terminal, &mut app);
+    key(&mut app, &screen, KeyCode::Up, KeyModifiers::NONE);
+    key(&mut app, &screen, KeyCode::Enter, KeyModifiers::NONE);
+    assert_eq!(app.terminal_transparency_request.take(), Some(35));
     Ok(())
 }
 

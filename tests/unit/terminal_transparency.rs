@@ -1,6 +1,6 @@
 //! Covers profile edits without touching the user's Windows Terminal settings.
 
-use super::{PROFILE_ID, Transparency, update_profile};
+use super::{PROFILE_ID, Transparency, terminal_argument, update_profile};
 use std::{fs, io, path::Path};
 
 #[test]
@@ -45,9 +45,10 @@ fn reads_the_shared_percentage_and_does_not_replace_invalid_settings() -> io::Re
     };
     fs::write(&path, r#"{"profiles": []}"#)?;
     assert_eq!(transparency.current(), Some(0));
-    transparency.apply(100)?;
+    assert!(transparency.apply(100)?);
     assert_eq!(transparency.current(), Some(100));
-    transparency.apply(0)?;
+    assert!(!transparency.apply(100)?);
+    assert!(transparency.apply(0)?);
     assert_eq!(transparency.current(), Some(0));
 
     let malformed = r#"{"profiles": {"list": 42}}"#;
@@ -55,4 +56,13 @@ fn reads_the_shared_percentage_and_does_not_replace_invalid_settings() -> io::Re
     assert!(transparency.apply(60).is_err());
     assert_eq!(fs::read_to_string(path)?, malformed);
     Ok(())
+}
+
+#[test]
+fn keeps_semicolons_inside_windows_terminal_path_arguments() {
+    let path = Path::new(r"C:\Work; flower\main;example.rs");
+    assert_eq!(
+        terminal_argument(path),
+        r"C:\Work\; flower\main\;example.rs"
+    );
 }

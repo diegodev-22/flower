@@ -2,11 +2,16 @@
 //!
 //! Windows Terminal reloads profile changes for existing tabs. Keeping the
 //! percentage in its settings gives all Flower profile tabs one shared value.
-//! A regular shell tab retains its own profile even while running the editor.
+//! Applying transparency in a shell tab opens Flower in the same window
+//! using the dedicated profile, leaving the original session open.
 
 use std::{
-    env, fs, io,
+    env,
+    ffi::OsString,
+    fs, io,
+    os::windows::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
+    process::{Command, Stdio},
 };
 
 use jsonc_parser::{
@@ -16,6 +21,8 @@ use jsonc_parser::{
 
 const PROFILE_ID: &str = "{6b7bed50-c825-4621-9d55-bbea8874d2f5}";
 const SETTINGS_FILE: &str = "settings.json";
+const STORE_PACKAGE: &str = "Microsoft.WindowsTerminal_8wekyb3d8bbwe";
+const PREVIEW_PACKAGE: &str = "Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe";
 
 pub(super) struct Transparency {
     settings: Option<PathBuf>,
@@ -57,7 +64,9 @@ impl Transparency {
     ///
     /// Returns an error if the settings file cannot be read or replaced, its
     /// profile list is invalid, or a concurrent terminal edit was detected.
-    pub(super) fn apply(&self, percent: u8) -> io::Result<()> {
+    ///
+    /// Returns `true` when Windows Terminal needs to reload the written settings.
+    pub(super) fn apply(&self, percent: u8) -> io::Result<bool> {
         let path = self
             .settings
             .as_deref()
@@ -75,15 +84,71 @@ impl Transparency {
         let executable = env::current_exe()?;
         let updated = update_profile(&previous, percent, &executable)?;
         if updated == previous {
-            return Ok(());
+            return Ok(false);
         }
         if fs::read_to_string(path)? != previous {
             return Err(io::Error::other(
                 "Windows Terminal settings changed during Apply",
             ));
         }
-        crate::settings::write_atomically(folder, SETTINGS_FILE, updated.as_bytes())
+        crate::settings::write_atomically(folder, SETTINGS_FILE, updated.as_bytes())?;
+        Ok(true)
     }
+
+    /// Starts a dedicated tab in the most recently active Windows Terminal window.
+    ///
+    /// The original tab stays open. An optional startup path reopens the project
+    /// or standalone file from disk.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the Terminal launcher or the current executable cannot be started.
+    pub(super) fn open_tab(&self, directory: &Path, startup: Option<&Path>) -> io::Result<()> {
+        let local =
+            env::var_os("LOCALAPPDATA").ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+        let mut launcher = PathBuf::from(local).join("Microsoft/WindowsApps");
+        // Use the same edition that reloaded the profile when both are installed.
+        if let Some(package) = self.settings.as_deref().and_then(|settings| {
+            settings
+                .ancestors()
+                .filter_map(Path::file_name)
+                .find(|name| *name == STORE_PACKAGE || *name == PREVIEW_PACKAGE)
+        }) {
+            launcher.push(package);
+        }
+        let executable = env::current_exe()?;
+        Command::new(launcher.join("wt.exe"))
+            .args([
+                "--window",
+                "0",
+                "new-tab",
+                "--profile",
+                PROFILE_ID,
+                "-d",
+                ".",
+                "--",
+            ])
+            .arg(terminal_argument(&executable))
+            .args(startup.map(terminal_argument))
+            .current_dir(directory)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        Ok(())
+    }
+}
+
+/// Protects literal semicolons from Windows Terminal's command separator parser.
+fn terminal_argument(path: &Path) -> OsString {
+    let mut argument = Vec::new();
+    for unit in path.as_os_str().encode_wide() {
+        if unit == u16::from(b';') {
+            argument.push(u16::from(b'\\'));
+        }
+        argument.push(unit);
+    }
+    OsString::from_wide(&argument)
 }
 
 fn settings_path(profile: Option<&str>) -> Option<PathBuf> {
@@ -93,12 +158,18 @@ fn settings_path(profile: Option<&str>) -> Option<PathBuf> {
     }
     let local = PathBuf::from(env::var_os("LOCALAPPDATA")?);
     let mut candidates = [
-        "Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState",
-        "Packages/Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe/LocalState",
-        "Microsoft/Windows Terminal",
+        local
+            .join("Packages")
+            .join(STORE_PACKAGE)
+            .join("LocalState"),
+        local
+            .join("Packages")
+            .join(PREVIEW_PACKAGE)
+            .join("LocalState"),
+        local.join("Microsoft/Windows Terminal"),
     ]
     .into_iter()
-    .map(|folder| local.join(folder).join(SETTINGS_FILE))
+    .map(|folder| folder.join(SETTINGS_FILE))
     .filter(|path| path.is_file())
     .collect::<Vec<_>>();
     if candidates.len() != 1 {

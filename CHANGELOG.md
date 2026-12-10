@@ -15,6 +15,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   the active text file's name without its path or contents.
 - Adjust background transparency with a slider in General settings on Windows
   Terminal. The percentage applies to tabs opened with the Flower profile.
+  Applying it from a shell tab opens a transparent Flower tab in the same window.
 
 ## [1.4.0] - 2026-12-08
 
