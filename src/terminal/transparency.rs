@@ -2,22 +2,20 @@
 //!
 //! Windows Terminal reloads profile changes for existing tabs. Keeping the
 //! percentage in its settings gives all Flower profile tabs one shared value.
-//! Applying transparency in a shell tab opens Flower in the same window
-//! using the dedicated profile, leaving the original session open.
+//! Shell tabs can register the dedicated profile. Only tabs already using it
+//! offer a slider, so changing transparency needs no tab switch.
 
 use std::{
-    env,
-    ffi::OsString,
-    fs, io,
-    os::windows::ffi::{OsStrExt, OsStringExt},
+    env, fs, io,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
 };
 
 use jsonc_parser::{
     ParseOptions,
     cst::{CstArray, CstInputValue, CstObject, CstRootNode},
 };
+
+use crate::app::{TransparencyDraft, TransparencyUpdate};
 
 const PROFILE_ID: &str = "{6b7bed50-c825-4621-9d55-bbea8874d2f5}";
 const SETTINGS_FILE: &str = "settings.json";
@@ -43,30 +41,39 @@ impl Transparency {
         }
     }
 
-    /// Reads the current transparency percentage, or hides the slider if the host is unknown.
-    pub(super) fn current(&self) -> Option<u8> {
+    /// Shows setup in shell tabs and the current percentage in Flower tabs.
+    pub(super) fn draft(&self) -> Option<TransparencyDraft> {
         let text = fs::read_to_string(self.settings.as_ref()?).ok()?;
         let (_, root) = parse(&text).ok()?;
         let profile = profile_list(&root, false)
             .ok()?
             .and_then(|list| find_profile(&list, PROFILE_ID));
+        if !self.dedicated_tab {
+            return Some(if profile.is_some() {
+                TransparencyDraft::ProfileReady
+            } else {
+                TransparencyDraft::Prepare(false)
+            });
+        }
         let opacity = profile
             .and_then(|profile| profile.get("opacity")?.value()?.as_number_lit())
             .and_then(|value| value.to_string().parse::<u8>().ok())
             .filter(|&value| value <= 100)
             .unwrap_or(100);
-        Some(100 - opacity)
+        let percent = 100 - opacity;
+        Some(TransparencyDraft::Slider {
+            initial: percent,
+            current: percent,
+        })
     }
 
-    /// Saves the slider value as opacity in the dedicated profile.
+    /// Prepares the dedicated profile or updates its opacity.
     ///
     /// # Errors
     ///
     /// Returns an error if the settings file cannot be read or replaced, its
     /// profile list is invalid, or a concurrent terminal edit was detected.
-    ///
-    /// Returns `true` when Windows Terminal needs to reload the written settings.
-    pub(super) fn apply(&self, percent: u8) -> io::Result<bool> {
+    pub(super) fn apply(&self, update: TransparencyUpdate) -> io::Result<()> {
         let path = self
             .settings
             .as_deref()
@@ -82,73 +89,17 @@ impl Transparency {
         lock.lock()?;
         let previous = fs::read_to_string(path)?;
         let executable = env::current_exe()?;
-        let updated = update_profile(&previous, percent, &executable)?;
+        let updated = update_profile(&previous, update, &executable)?;
         if updated == previous {
-            return Ok(false);
+            return Ok(());
         }
         if fs::read_to_string(path)? != previous {
             return Err(io::Error::other(
                 "Windows Terminal settings changed during Apply",
             ));
         }
-        crate::settings::write_atomically(folder, SETTINGS_FILE, updated.as_bytes())?;
-        Ok(true)
+        crate::settings::write_atomically(folder, SETTINGS_FILE, updated.as_bytes())
     }
-
-    /// Starts a dedicated tab in the most recently active Windows Terminal window.
-    ///
-    /// The original tab stays open. An optional startup path reopens the project
-    /// or standalone file from disk.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the Terminal launcher or the current executable cannot be started.
-    pub(super) fn open_tab(&self, directory: &Path, startup: Option<&Path>) -> io::Result<()> {
-        let local =
-            env::var_os("LOCALAPPDATA").ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
-        let mut launcher = PathBuf::from(local).join("Microsoft/WindowsApps");
-        // Use the same edition that reloaded the profile when both are installed.
-        if let Some(package) = self.settings.as_deref().and_then(|settings| {
-            settings
-                .ancestors()
-                .filter_map(Path::file_name)
-                .find(|name| *name == STORE_PACKAGE || *name == PREVIEW_PACKAGE)
-        }) {
-            launcher.push(package);
-        }
-        let executable = env::current_exe()?;
-        Command::new(launcher.join("wt.exe"))
-            .args([
-                "--window",
-                "0",
-                "new-tab",
-                "--profile",
-                PROFILE_ID,
-                "-d",
-                ".",
-                "--",
-            ])
-            .arg(terminal_argument(&executable))
-            .args(startup.map(terminal_argument))
-            .current_dir(directory)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?;
-        Ok(())
-    }
-}
-
-/// Protects literal semicolons from Windows Terminal's command separator parser.
-fn terminal_argument(path: &Path) -> OsString {
-    let mut argument = Vec::new();
-    for unit in path.as_os_str().encode_wide() {
-        if unit == u16::from(b';') {
-            argument.push(u16::from(b'\\'));
-        }
-        argument.push(unit);
-    }
-    OsString::from_wide(&argument)
 }
 
 fn settings_path(profile: Option<&str>) -> Option<PathBuf> {
@@ -239,20 +190,20 @@ fn find_profile(list: &CstArray, id: &str) -> Option<CstObject> {
 }
 
 /// Updates only the dedicated profile while preserving comments and other profiles.
-fn update_profile(text: &str, percent: u8, executable: &Path) -> io::Result<String> {
+fn update_profile(text: &str, update: TransparencyUpdate, executable: &Path) -> io::Result<String> {
     let bom = if text.starts_with('\u{feff}') {
         "\u{feff}"
     } else {
         ""
     };
     let (document, root) = parse(text)?;
-    let Some(list) = profile_list(&root, percent != 0)? else {
-        return Ok(text.to_owned());
-    };
+    let list = profile_list(&root, true)?
+        .ok_or_else(|| io::Error::other("Could not create the terminal profile list"))?;
     let profile = if let Some(profile) = find_profile(&list, PROFILE_ID) {
+        if update == TransparencyUpdate::PrepareProfile {
+            return Ok(text.to_owned());
+        }
         profile
-    } else if percent == 0 {
-        return Ok(text.to_owned());
     } else {
         let executable = executable.to_str().ok_or_else(|| {
             io::Error::new(
@@ -272,7 +223,10 @@ fn update_profile(text: &str, percent: u8, executable: &Path) -> io::Result<Stri
         .as_object()
         .ok_or_else(|| io::Error::other("Could not create the Flower profile"))?
     };
-    let opacity = 100 - percent.min(100);
+    let opacity = match update {
+        TransparencyUpdate::PrepareProfile => 100,
+        TransparencyUpdate::SetPercent(percent) => 100 - percent.min(100),
+    };
     let unfocused = profile
         .object_value_or_create("unfocusedAppearance")
         .ok_or_else(|| {

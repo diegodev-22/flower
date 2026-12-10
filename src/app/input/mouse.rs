@@ -421,11 +421,12 @@ impl App {
                     general.field = target.field;
                     #[cfg(windows)]
                     if target.slider.contains(point)
-                        && let Some(draft) = &mut general.transparency
+                        && let Some(crate::app::TransparencyDraft::Slider { current, .. }) =
+                            &mut general.transparency
                     {
                         let end = u32::from(target.slider.width.saturating_sub(1)).max(1);
                         let column = u32::from(point.x - target.slider.x);
-                        draft.current = ((column * 100 + end / 2) / end) as u8;
+                        *current = ((column * 100 + end / 2) / end) as u8;
                     }
                     if target.previous.contains(point) {
                         general.step(false);

@@ -49,6 +49,8 @@ pub(crate) use explorer::{
     Entry, EntryNameAction, ExplorerAction, ExplorerTarget, NewEntryKind, OPEN_FOLDER_ICON,
 };
 pub(crate) use general::{Editing, General, GeneralField};
+#[cfg(windows)]
+pub(crate) use general::{TransparencyDraft, TransparencyUpdate};
 pub(crate) use images::{ImageState, ImageTab};
 pub(crate) use menu::{Menu, MenuItem};
 pub(crate) use search::{ProjectSearch, SearchAction, SearchMode};
@@ -204,7 +206,7 @@ pub(crate) struct App {
     console_mouse_capture: Option<usize>,
     selecting_text: bool,
     #[cfg(windows)]
-    pub(crate) terminal_transparency_request: Option<u8>,
+    pub(crate) terminal_transparency_request: Option<TransparencyUpdate>,
     pub(crate) should_exit: bool,
     // Keep the presence lock until the rest of the workbench has shut down.
     workspace_store: Option<WorkspaceStore>,

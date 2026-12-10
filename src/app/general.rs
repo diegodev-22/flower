@@ -14,20 +14,20 @@ use crate::{
 use super::{App, Focus, Overlay, SearchAction, Tab};
 
 impl App {
-    /// Commits the General draft and passes a changed terminal opacity to the host.
+    /// Commits the General draft and passes any terminal profile change to the host.
     pub(super) fn apply_general(&mut self) {
         let Overlay::General(draft) = &self.overlay else {
             return;
         };
         #[cfg(windows)]
         {
-            self.terminal_transparency_request = draft
-                .transparency
-                .filter(|value| {
-                    value.current != value.initial
-                        || (value.current > 0 && draft.field == GeneralField::TerminalTransparency)
-                })
-                .map(|value| value.current);
+            self.terminal_transparency_request = match draft.transparency {
+                Some(TransparencyDraft::Prepare(true)) => Some(TransparencyUpdate::PrepareProfile),
+                Some(TransparencyDraft::Slider { initial, current }) if initial != current => {
+                    Some(TransparencyUpdate::SetPercent(current))
+                }
+                _ => None,
+            };
         }
         self.apply_preferences(draft.preferences);
     }
@@ -167,12 +167,21 @@ impl GeneralField {
     ];
 }
 
-/// The initial and edited percentages for the Windows Terminal profile.
+/// The control available for the current Windows Terminal tab.
 #[cfg(windows)]
-#[derive(Clone, Copy)]
-pub(crate) struct TransparencyDraft {
-    initial: u8,
-    pub(crate) current: u8,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TransparencyDraft {
+    Prepare(bool),
+    ProfileReady,
+    Slider { initial: u8, current: u8 },
+}
+
+/// A confirmed change to Flower's Windows Terminal profile.
+#[cfg(windows)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TransparencyUpdate {
+    PrepareProfile,
+    SetPercent(u8),
 }
 
 /// A snapshot of the pending preferences and the field targeted by arrow keys.
@@ -193,23 +202,17 @@ impl General {
         }
     }
 
-    /// Offers terminal transparency only in a recognized Windows Terminal session.
+    /// Includes the profile setup or slider only when it can be used in this tab.
     pub(crate) fn fields(&self) -> &'static [GeneralField] {
         let fields = GeneralField::ALL;
         #[cfg(windows)]
-        if self.transparency.is_none() {
+        if matches!(
+            self.transparency,
+            None | Some(TransparencyDraft::ProfileReady)
+        ) {
             return &fields[..fields.len() - 1];
         }
         fields
-    }
-
-    /// Loads the current profile value before the General dialog is drawn.
-    #[cfg(windows)]
-    pub(crate) fn load_transparency(&mut self, percent: u8) {
-        self.transparency = Some(TransparencyDraft {
-            initial: percent,
-            current: percent,
-        });
     }
 
     pub(super) fn switch_field(&mut self, forward: bool) {
@@ -241,15 +244,17 @@ impl General {
             #[cfg(windows)]
             GeneralField::DiscordFileName => self.preferences.discord_file_name ^= true,
             #[cfg(windows)]
-            GeneralField::TerminalTransparency => {
-                if let Some(draft) = &mut self.transparency {
-                    draft.current = if forward {
-                        (draft.current + 1).min(100)
+            GeneralField::TerminalTransparency => match &mut self.transparency {
+                Some(TransparencyDraft::Prepare(prepare)) => *prepare = !*prepare,
+                Some(TransparencyDraft::Slider { current, .. }) => {
+                    *current = if forward {
+                        (*current + 1).min(100)
                     } else {
-                        draft.current.saturating_sub(1)
+                        current.saturating_sub(1)
                     };
                 }
-            }
+                _ => {}
+            },
         }
     }
 }
