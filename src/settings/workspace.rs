@@ -7,10 +7,15 @@
 
 use std::{
     ffi::OsString,
-    fs::{self, File, TryLockError},
+    fs::{self, File},
     io::{self, Read},
     path::{Path, PathBuf},
 };
+
+#[cfg(windows)]
+use std::fs::TryLockError;
+#[cfg(unix)]
+use std::os::fd::AsRawFd;
 
 use serde::{Deserialize, Serialize};
 
@@ -92,17 +97,11 @@ impl WorkspaceStore {
         // Serialize the exclusive probe and conversion to a shared lock. All
         // instances keep the shared lock, even if the original editor exits.
         let startup = open_lock("session-startup.lock")?;
-        startup.lock()?;
+        lock_exclusive(&startup)?;
         let presence = open_lock("session-presence.lock")?;
-        let primary = match presence.try_lock() {
-            Ok(()) => {
-                presence.unlock()?;
-                true
-            }
-            Err(TryLockError::WouldBlock) => false,
-            Err(TryLockError::Error(error)) => return Err(error),
-        };
-        presence.lock_shared()?;
+        let primary = probe_exclusive(&presence)?;
+        lock_shared(&presence)?;
+        unlock(&startup)?;
         Ok(Self {
             folder: folder.to_path_buf(),
             _presence: presence,
@@ -177,6 +176,100 @@ impl WorkspaceStore {
         write_atomically(&self.folder, name, &bytes)?;
         self.saved = Some(session);
         Ok(())
+    }
+}
+
+impl Drop for WorkspaceStore {
+    fn drop(&mut self) {
+        // Release explicitly so inherited or duplicated descriptors cannot keep
+        // a stale shared lock after the owning editor exits.
+        let _ = unlock(&self._presence);
+    }
+}
+
+/// Serializes session ownership checks across processes and threads.
+fn lock_exclusive(file: &File) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        // SAFETY: `file` remains alive for the duration of this call and owns
+        // the descriptor passed to flock.
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+    #[cfg(windows)]
+    {
+        file.lock()
+    }
+}
+
+/// Reports whether this instance can claim the session before joining its readers.
+fn probe_exclusive(file: &File) -> io::Result<bool> {
+    #[cfg(unix)]
+    {
+        // flock locks are tied to the open file description, so separate handles
+        // in this process still detect each other as concurrent instances.
+        // SAFETY: `file` remains alive for the duration of this call and owns
+        // the descriptor passed to flock.
+        let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+        if result == 0 {
+            unlock(file)?;
+            return Ok(true);
+        }
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() == Some(libc::EWOULDBLOCK) {
+            return Ok(false);
+        }
+        Err(error)
+    }
+    #[cfg(windows)]
+    {
+        match file.try_lock() {
+            Ok(()) => {
+                file.unlock()?;
+                Ok(true)
+            }
+            Err(TryLockError::WouldBlock) => Ok(false),
+            Err(TryLockError::Error(error)) => Err(error),
+        }
+    }
+}
+
+/// Keeps this instance visible while allowing other instances to join it.
+fn lock_shared(file: &File) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        // SAFETY: `file` remains alive for the duration of this call and owns
+        // the descriptor passed to flock.
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_SH) } == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+    #[cfg(windows)]
+    {
+        file.lock_shared()
+    }
+}
+
+/// Releases the lock held by a session handle.
+fn unlock(file: &File) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        // SAFETY: `file` remains alive for the duration of this call and owns
+        // the descriptor passed to flock.
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_UN) } == 0 {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
+    }
+    #[cfg(windows)]
+    {
+        file.unlock()
     }
 }
 

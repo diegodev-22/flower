@@ -163,12 +163,16 @@ fn remembers_the_last_folder_and_prefers_an_explicit_startup_path() -> io::Resul
     );
     app.checkpoint_workspace();
     drop(app);
-    assert_eq!(root(&start(None)), Some(project.canonicalize()?.as_path()));
+    let app = start(None);
+    assert_eq!(root(&app), Some(project.canonicalize()?.as_path()));
+    drop(app);
 
     let app = start(Some(Path::new("other")));
     assert_eq!(root(&app), Some(other.canonicalize()?.as_path()));
     drop(app);
-    assert_eq!(root(&start(None)), Some(other.canonicalize()?.as_path()));
+    let app = start(None);
+    assert_eq!(root(&app), Some(other.canonicalize()?.as_path()));
+    drop(app);
     Ok(())
 }
 
