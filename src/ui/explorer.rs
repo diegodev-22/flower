@@ -239,12 +239,10 @@ fn draw_toolbar(
     let mut button = |symbol, compact, active| {
         header.width -= width;
         let area = Rect::new(header.right(), header.y, width, 1);
-        let colors = if area.contains(point) {
-            style(palette.ink, palette.muted)
-        } else if active {
+        let colors = if active && !area.contains(point) {
             palette.selected_text().add_modifier(Modifier::BOLD)
         } else {
-            style(palette.text, palette.bar)
+            palette.toolbar_button(area.contains(point))
         };
         label(
             frame,
@@ -254,8 +252,8 @@ fn draw_toolbar(
         );
         area
     };
-    screen.explorer_new_folder = button(" 🗀+", "🗀", false);
-    screen.explorer_new_file = button(" ▤+", "▤", false);
+    screen.explorer_new_folder = button(" +▸", "▸", false);
+    screen.explorer_new_file = button(" +▤", "▤", false);
     screen.explorer_search = button(" ⌕ ", "⌕", app.search.open);
     header
 }

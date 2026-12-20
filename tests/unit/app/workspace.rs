@@ -375,7 +375,7 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
     let screen = render(&mut terminal, &mut app);
     assert!(screen.git_panel.is_empty());
     let title_icon = &terminal.backend().buffer()[(screen.explorer.x + 2, screen.explorer.y + 1)];
-    assert_eq!(title_icon.symbol(), "🗁");
+    assert_eq!(title_icon.symbol(), "▾");
     assert_eq!(title_icon.fg, Color::Rgb(190, 149, 249));
     let decoration = |app: &App, screen: &Screen, terminal: &Terminal<TestBackend>, name: &str| {
         let explorer = app.explorer.as_ref().expect("workspace is open");
@@ -433,7 +433,7 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
     assert_eq!(tree_symbol(config_row, 0), " ");
     assert_eq!(tree_symbol(config_row, 1), "├");
     assert_eq!(tree_symbol(config_row, 2), "─");
-    assert_eq!(tree_symbol(config_row, 3), "🗁");
+    assert_eq!(tree_symbol(config_row, 3), "▾");
     assert_eq!(tree_symbol(config_row, 5), "c");
     let icon_y = screen.explorer_rows.y + (config_row - explorer.top) as u16;
     assert_eq!(
@@ -448,7 +448,7 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
     let deep_row = entry_row("deep");
     assert_eq!(tree_symbol(deep_row, 1), "│");
     assert_eq!(tree_symbol(deep_row, 3), "├");
-    assert_eq!(tree_symbol(deep_row, 5), "🗀");
+    assert_eq!(tree_symbol(deep_row, 5), "▸");
     assert_eq!(tree_symbol(deep_row, 7), "d");
 
     key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);

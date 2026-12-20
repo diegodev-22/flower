@@ -26,8 +26,8 @@ use crate::{
 
 use super::{App, Focus, Overlay, file_name};
 
-pub(crate) const OPEN_FOLDER_ICON: &str = "🗁 ";
-const CLOSED_FOLDER_ICON: &str = "🗀 ";
+pub(crate) const OPEN_FOLDER_ICON: &str = "▾ ";
+const CLOSED_FOLDER_ICON: &str = "▸ ";
 const TREE_INDENT: usize = 2;
 
 /// The kind of filesystem entry requested from the Explorer toolbar.

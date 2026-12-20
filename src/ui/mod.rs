@@ -22,7 +22,7 @@ mod text;
 
 use ratatui::{
     Frame,
-    layout::{Constraint, Layout, Rect},
+    layout::{Constraint, Layout, Position, Rect},
     style::{Color, Modifier, Style},
     widgets::{Block, Paragraph},
 };
@@ -311,6 +311,36 @@ fn buttons_in_row<A: Copy>(
         targets.push((action, button));
         x += width;
     }
+}
+
+/// Places single-cell icons right to left, prioritizing the first buttons in
+/// a narrow toolbar. Returns the space available for a label or hover hint.
+fn toolbar_icons<A: Copy>(
+    frame: &mut UiFrame<'_, '_>,
+    mut area: Rect,
+    pointer: Option<Position>,
+    actions: &[(A, &str)],
+    targets: &mut Vec<(A, Rect)>,
+) -> Rect {
+    let palette = frame.palette;
+    let count = actions.iter().filter(|(_, icon)| !icon.is_empty()).count();
+    let width = if usize::from(area.width) >= count * 3 {
+        3
+    } else {
+        1
+    };
+    for &(action, icon) in actions.iter().filter(|(_, icon)| !icon.is_empty()) {
+        if area.height == 0 || area.width < width {
+            break;
+        }
+        area.width -= width;
+        let button = Rect::new(area.right(), area.y, width, 1);
+        let text = format!("{icon:^width$}", width = usize::from(width));
+        let hovered = pointer.is_some_and(|point| button.contains(point));
+        label(frame, button, &text, palette.toolbar_button(hovered));
+        targets.push((action, button));
+    }
+    area
 }
 
 /// Constrains an explorer resize while leaving room for both panes.

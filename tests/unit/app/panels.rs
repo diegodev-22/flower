@@ -392,6 +392,28 @@ fn keeps_a_shell_row_and_more_editor_space_in_a_short_window() -> std::io::Resul
     assert_eq!(screen.terminal_panel.height, 4);
     assert!(screen.editor.height > screen.terminal_panel.height);
     assert_eq!(screen.console_grids[0].cells.height, 1);
+    let target = screen
+        .console_buttons
+        .iter()
+        .find(|(action, _)| *action == ConsoleAction::Split)
+        .expect("the split control is visible")
+        .1;
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Moved,
+        target.as_position(),
+    );
+    let hovered = render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "Split Terminal"));
+    mouse(
+        &mut app,
+        &hovered,
+        MouseEventKind::Moved,
+        screen.editor.as_position(),
+    );
+    render(&mut terminal, &mut app);
+    assert!(!screen_contains(&terminal, "Split Terminal"));
     Ok(())
 }
 

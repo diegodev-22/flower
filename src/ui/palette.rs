@@ -142,6 +142,15 @@ impl Palette {
         Style::new().fg(foreground).bg(background)
     }
 
+    /// Keeps toolbar controls legible on both fixed and inherited backgrounds.
+    pub(super) fn toolbar_button(&self, hovered: bool) -> Style {
+        if hovered {
+            self.selected_text().add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().fg(self.text).bg(self.bar)
+        }
+    }
+
     pub(super) fn workbench_border(&self, color: BorderColor, focused: bool) -> Style {
         let border = Style::new().fg(self.border(color));
         if focused {

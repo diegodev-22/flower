@@ -14,7 +14,7 @@ use crate::i18n::Language;
 
 use super::{
     Axis, ConsoleGridTarget, MIN_CONSOLE_GRID_WIDTH, Screen, UiFrame, label, pane, pane_scrollbar,
-    row, style,
+    row, style, toolbar_icons,
 };
 
 pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Screen) {
@@ -31,7 +31,31 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
     let inner = block.inner(area);
     frame.render_widget(block, area);
     let [header, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(inner);
-    draw_toolbar(frame, header, &mut screen.console_buttons);
+    let pointer = app.pointer.filter(|_| matches!(app.overlay, Overlay::None));
+    let hint = toolbar_icons(
+        frame,
+        header,
+        pointer,
+        &[
+            (ConsoleAction::Toggle, "−"),
+            (ConsoleAction::Split, "◫"),
+            (ConsoleAction::New, "+"),
+        ],
+        &mut screen.console_buttons,
+    );
+    if let Some(point) = pointer
+        && let Some((action, _)) = screen
+            .console_buttons
+            .iter()
+            .find(|(_, area)| area.contains(point))
+    {
+        label(
+            frame,
+            hint,
+            &language.text(action.label()),
+            palette.canvas().fg(palette.muted),
+        );
+    }
     if body.is_empty() {
         return;
     }
@@ -110,7 +134,12 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
         };
         label(frame, select, &format!(" {title} "), selection);
         if !close.is_empty() {
-            label(frame, close, "×", style(palette.muted, palette.bar));
+            label(
+                frame,
+                close,
+                "×",
+                palette.toolbar_button(pointer.is_some_and(|point| close.contains(point))),
+            );
         }
         screen.console_buttons.extend([
             (ConsoleAction::Select(index), select),
@@ -216,26 +245,6 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
         {
             frame.set_cursor_position((area.x + x, area.y + y));
         }
-    }
-}
-
-fn draw_toolbar(frame: &mut UiFrame<'_, '_>, area: Rect, targets: &mut Vec<(ConsoleAction, Rect)>) {
-    let palette = frame.palette;
-    let buttons = [
-        (ConsoleAction::New, " + "),
-        (ConsoleAction::Split, " ◫ "),
-        (ConsoleAction::Toggle, " − "),
-    ];
-    let mut right = area.right();
-    for (action, title) in buttons.into_iter().rev() {
-        let width = (display_width(title) as u16).min(right.saturating_sub(area.x));
-        if width == 0 || area.height == 0 {
-            break;
-        }
-        let button = Rect::new(right - width, area.y, width, 1);
-        label(frame, button, title, style(palette.text, palette.bar));
-        targets.push((action, button));
-        right = button.x;
     }
 }
 
