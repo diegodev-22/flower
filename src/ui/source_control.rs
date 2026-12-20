@@ -6,7 +6,7 @@
 
 use ratatui::{
     layout::{Constraint, Layout, Margin, Position, Rect},
-    style::{Color, Modifier},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Paragraph, Wrap},
 };
@@ -25,6 +25,7 @@ use crate::{
 use super::{
     Axis, Screen, UiFrame, buttons, buttons_in_row, dialog, dialogs::field, label,
     menus::context_menu, pane, pane_scrollbar, popup, popup_content, row, style, text::wrap_line,
+    toolbar_icons,
 };
 
 pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Screen) {
@@ -52,11 +53,53 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
     if inner.is_empty() {
         return;
     }
-    let expand_control =
-        (!app.settings.preferences.hide_explorer && !app.search.open).then_some(git.expanded);
-    draw_controls(frame, row(inner, 0), expand_control, screen);
+    let pointer = app.pointer.filter(|_| matches!(app.overlay, Overlay::None));
+    let expand_icon = if app.settings.preferences.hide_explorer || app.search.open {
+        ""
+    } else if git.expanded {
+        "↘"
+    } else {
+        "↗"
+    };
+    let hint = toolbar_icons(
+        frame,
+        row(inner, 0),
+        pointer,
+        &[
+            (GitAction::Toggle, "×"),
+            (GitAction::Expand, expand_icon),
+            (GitAction::Refresh, "↻"),
+        ],
+        &mut screen.git_buttons,
+    );
+    if inner.height >= 3
+        && let Some(repo) = &git.repo
+    {
+        draw_branch(
+            frame,
+            row(inner, inner.height - 1),
+            repo,
+            language,
+            border_color,
+            pointer,
+            screen,
+        );
+    }
+    let draw_hint = |frame: &mut UiFrame<'_, '_>, targets: &[(GitAction, Rect)]| {
+        if let Some(point) = pointer
+            && let Some((action, _)) = targets.iter().find(|(_, area)| area.contains(point))
+        {
+            label(
+                frame,
+                hint,
+                &language.text(action.label()),
+                base.fg(palette.muted),
+            );
+        }
+    };
     let line = row(inner, 1);
     if line.is_empty() {
+        draw_hint(frame, &screen.git_buttons);
         return;
     }
     let Some(repo) = git.repo.as_ref() else {
@@ -78,20 +121,20 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
                 &mut screen.git_buttons,
             );
         }
+        draw_hint(frame, &screen.git_buttons);
         return;
     };
-    if inner.height >= 3 {
-        draw_branch(
-            frame,
-            row(inner, inner.height - 1),
-            repo,
-            language,
-            border_color,
-            screen,
-        );
-    }
     let commit = language.text("git-commit");
-    let width = (display_width(&commit) as u16 + 2).min(line.width / 2);
+    let full_width = display_width(&commit) as u16 + 2;
+    let (width, commit) = if full_width <= line.width / 2 {
+        (full_width, format!(" {commit} "))
+    } else {
+        let width = (line.width / 2).min(3);
+        (
+            width,
+            format!("{:^width$}", "✓", width = usize::from(width)),
+        )
+    };
     let [input, _, button] = Layout::horizontal([
         Constraint::Min(0),
         Constraint::Length(u16::from(line.width >= 10)),
@@ -113,10 +156,15 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
     label(
         frame,
         button,
-        &format!(" {commit} "),
-        palette.border_button(palette.border(app.settings.preferences.border_color)),
+        &commit,
+        action_style(
+            palette.border_button(palette.border(border_color)),
+            button,
+            pointer,
+        ),
     );
     screen.git_buttons.push((GitAction::Commit, button));
+    draw_hint(frame, &screen.git_buttons);
     if inner.height < 4 {
         return;
     }
@@ -308,90 +356,103 @@ fn commit_tooltip_columns(
     (width >= 4).then_some((x, width))
 }
 
-fn draw_controls(
-    frame: &mut UiFrame<'_, '_>,
-    area: Rect,
-    expanded: Option<bool>,
-    screen: &mut Screen,
-) {
-    let palette = frame.palette;
-    let controls = [
-        (GitAction::Toggle, Some("×")),
-        (
-            GitAction::Expand,
-            expanded.map(|expanded| if expanded { "↘" } else { "↗" }),
-        ),
-        (GitAction::Refresh, Some("↻")),
-    ];
-    let button_width = if area.width >= 9 { 3 } else { 1 };
-    let mut x = area.right();
-    for (action, symbol) in controls {
-        let Some(symbol) = symbol else { continue };
-        if x - area.x < button_width {
-            break;
-        }
-        let button = Rect::new(x - button_width, area.y, button_width, 1);
-        let text = if button_width == 3 {
-            format!(" {symbol} ")
-        } else {
-            symbol.to_owned()
-        };
-        label(frame, button, &text, style(palette.text, palette.bar));
-        screen.git_buttons.push((action, button));
-        x = button.x;
-    }
-}
-
 fn draw_branch(
     frame: &mut UiFrame<'_, '_>,
     area: Rect,
     repo: &Repository,
     language: Language,
     border_color: BorderColor,
+    pointer: Option<Position>,
     screen: &mut Screen,
 ) {
     let palette = frame.palette;
+    let detached = language.text("git-detached");
+    let branch = repo.branch.as_deref().unwrap_or(detached.as_ref());
+    let branch_width = display_width(branch);
     let actions = if repo.upstream {
         [
             repo.history
                 .has_pending_push()
-                .then(|| (GitAction::Push, language.text("git-push-short"))),
-            Some((GitAction::Sync, language.text("git-sync-short"))),
+                .then(|| (GitAction::Push, language.text("git-push-short"), "↑")),
+            Some((GitAction::Sync, language.text("git-sync-short"), "↔")),
         ]
     } else {
         [
-            Some((GitAction::Publish, language.text("git-publish-short"))),
+            repo.branch
+                .as_ref()
+                .map(|_| (GitAction::Publish, language.text("git-publish-short"), "↑")),
             None,
         ]
     };
-    let mut right = area.right();
-    for (action, title) in actions.into_iter().flatten() {
-        let width = display_width(&title) as u16 + 2;
-        if width + 1 + 7 > right.saturating_sub(area.x) {
+    // Keep a meaningful part of the branch name before allocating space to
+    // action labels. Compact buttons keep the same click targets and semantics.
+    let count = actions.iter().flatten().count();
+    let available = usize::from(area.width);
+    let label_space = available.saturating_sub((branch_width + 5).clamp(8, 16));
+    let full_actions = actions
+        .iter()
+        .flatten()
+        .map(|(_, title, _)| display_width(title) + 3)
+        .sum::<usize>();
+    let icon_width = if available.saturating_sub(7) >= count * 4 {
+        3
+    } else {
+        1
+    };
+    let mut branch_area = area;
+    for (action, title, icon) in actions.into_iter().flatten() {
+        let (text, width) = if full_actions <= label_space {
+            (format!(" {title} "), display_width(&title) as u16 + 2)
+        } else {
+            (format!("{icon:^icon_width$}"), icon_width as u16)
+        };
+        if branch_area.width < width + 1 + 7 {
             continue;
         }
-        let button = Rect::new(right - width, area.y, width, 1);
+        branch_area.width -= width + 1;
+        let button = Rect::new(branch_area.right() + 1, area.y, width, 1);
         let button_style = if matches!(action, GitAction::Push | GitAction::Publish) {
-            palette.border_button(palette.border(border_color))
+            action_style(
+                palette.border_button(palette.border(border_color)),
+                button,
+                pointer,
+            )
         } else {
-            style(palette.text, palette.bar)
+            palette.toolbar_button(pointer.is_some_and(|point| button.contains(point)))
         };
-        label(frame, button, &format!(" {title} "), button_style);
+        label(frame, button, &text, button_style);
         screen.git_buttons.push((action, button));
-        right = button.x.saturating_sub(1);
     }
-    let branch_area = Rect::new(area.x, area.y, right.saturating_sub(area.x), area.height);
-    let detached = language.text("git-detached");
-    let branch = repo.branch.as_deref().unwrap_or(detached.as_ref());
+    let columns = usize::from(branch_area.width.saturating_sub(5));
+    let title = if columns == 0 {
+        format!("┬ {branch}")
+    } else if branch_width > columns {
+        // Preserve the distinguishing end of names such as feature/linux-support.
+        let tail = clip_line(branch, branch_width - columns + 1, columns - 1);
+        format!(" ┬ …{tail} ▾")
+    } else {
+        format!(" ┬ {branch} ▾")
+    };
     label(
         frame,
         branch_area,
-        &truncate_end(&format!(" ⎇ {branch}"), branch_area.width),
-        style(palette.text, palette.bar),
+        &title,
+        palette
+            .toolbar_button(pointer.is_some_and(|point| branch_area.contains(point)))
+            .add_modifier(Modifier::BOLD),
     );
     screen
         .git_buttons
         .push((GitAction::SwitchBranch, branch_area));
+}
+
+/// Highlights primary actions without replacing the chosen accent color.
+fn action_style(style: Style, area: Rect, pointer: Option<Position>) -> Style {
+    if pointer.is_some_and(|point| area.contains(point)) {
+        style.add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+    } else {
+        style
+    }
 }
 
 fn draw_entries(

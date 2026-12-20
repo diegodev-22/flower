@@ -324,7 +324,7 @@ fn toolbar_icons<A: Copy>(
 ) -> Rect {
     let palette = frame.palette;
     let count = actions.iter().filter(|(_, icon)| !icon.is_empty()).count();
-    let width = if usize::from(area.width) >= count * 3 {
+    let width = if usize::from(area.width) >= count * 3 + 12 {
         3
     } else {
         1

@@ -672,7 +672,7 @@ fn colors_the_publish_button_for_a_branch_without_an_upstream() -> std::io::Resu
     let root = folder.path();
     let init = Command::new("git")
         .current_dir(root)
-        .args(["init", "--initial-branch=main"])
+        .args(["init", "--initial-branch=feature/long-prefix/local-review"])
         .output()?;
     assert!(
         init.status.success(),
@@ -704,6 +704,33 @@ fn colors_the_publish_button_for_a_branch_without_an_upstream() -> std::io::Resu
         terminal.backend().buffer()[(publish.x, publish.y)].bg,
         Color::Rgb(244, 155, 204)
     );
+
+    app.explorer_width = Some(19);
+    let narrow = render(&mut terminal, &mut app);
+    let button = |action| {
+        narrow
+            .git_buttons
+            .iter()
+            .find(|(candidate, _)| *candidate == action)
+            .expect("Git button is visible")
+            .1
+    };
+    let publish = button(GitAction::Publish);
+    let branch = button(GitAction::SwitchBranch);
+    assert!(!branch.intersects(publish));
+    assert!(screen_contains(&terminal, "…-review ▾"));
+    assert_eq!(
+        terminal.backend().buffer()[(publish.x + 1, publish.y)].symbol(),
+        "↑"
+    );
+    mouse(
+        &mut app,
+        &narrow,
+        MouseEventKind::Moved,
+        publish.as_position(),
+    );
+    render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "Publish Branch"));
     Ok(())
 }
 
