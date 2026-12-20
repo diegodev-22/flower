@@ -252,7 +252,7 @@ fn draw_toolbar(
         );
         area
     };
-    screen.explorer_new_folder = button(" +▸", "▸", false);
+    screen.explorer_new_folder = button(" 🗀+", "🗀", false);
     screen.explorer_new_file = button(" +▤", "▤", false);
     screen.explorer_search = button(" ⌕ ", "⌕", app.search.open);
     header

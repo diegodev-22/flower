@@ -22,8 +22,8 @@ Use `F6` to cycle focus between the Explorer, editor, and open panels. `F7` and
 ## Linux desktop integration
 
 Install Flower from source using the [Linux instructions](../../README.md#linux).
-Use a UTF-8 locale and a terminal font with box-drawing symbols for the panel
-borders and icons. No special icon font is required.
+Use a UTF-8 locale and a terminal font or fallback font with Unicode
+box-drawing and folder symbols for the panels and Explorer icons.
 
 - Native copy and paste use Wayland data control where the compositor supports
   it, with X11 or XWayland available as a fallback. The terminal emulator's own

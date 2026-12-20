@@ -19,8 +19,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 - Open the integrated terminal at about one third of the workbench height by
   default, preserving manually resized panels.
-- Make editor, Explorer, and terminal controls easier to see on hover, and use
-  compact folder icons that do not require a specialized terminal font.
+- Make editor, Explorer, and terminal controls easier to see on hover.
 - Keep the end of the current Git branch name visible in narrow sidebars, with
   compact Push, Sync, and Publish buttons and hover labels.
 - Link to Linux installation from each README and document terminal and desktop
