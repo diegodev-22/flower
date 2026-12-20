@@ -35,12 +35,15 @@ source control together in one terminal-based development environment.
 
 ### Linux
 
-Install Git, Rust via [rustup](https://rustup.rs/), and a C compiler and linker.
-On Arch Linux and CachyOS, install the system build tools with:
+Install Git, Rust via [rustup](https://rustup.rs/), a C compiler and linker,
+`pkg-config`, and the Wayland client development files. On Arch Linux and
+CachyOS, install the system dependencies with:
 
 ```sh
-sudo pacman -S --needed base-devel pkgconf git
+sudo pacman -S --needed base-devel pkgconf git wayland
 ```
+
+On Debian or Ubuntu, use `sudo apt install build-essential pkg-config git libwayland-dev`.
 
 Then install Rust and Flower for your user:
 
@@ -112,7 +115,8 @@ When asked to install Flower, an AI assistant should:
   and `%USERPROFILE%\.cargo\bin\flower.exe`; on Linux, check `command -v flower`
   and `$HOME/.cargo/bin/flower`. Preserve existing Flower settings and workspace data.
 - Verify that Git and Rust are available. On Windows, also verify Visual Studio
-  C++ Build Tools and Windows Terminal. On Linux, verify the C compiler and linker.
+  C++ Build Tools and Windows Terminal. On Linux, verify the compiler, linker,
+  and Wayland build dependencies listed above.
   Ask before installing missing prerequisites or requesting administrator access.
 - Build only from `https://github.com/diegodev-22/flower`. Use an official
   release when one exists; otherwise use `develop` for the latest development
