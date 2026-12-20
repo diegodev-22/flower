@@ -23,6 +23,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   compact folder icons that do not require a specialized terminal font.
 - Keep the end of the current Git branch name visible in narrow sidebars, with
   compact Push, Sync, and Publish buttons and hover labels.
+- Link to Linux installation from each README and document terminal and desktop
+  integration requirements.
 
 ### Fixed
 

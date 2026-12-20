@@ -2,7 +2,7 @@
 
 <p><img src="../docs/assets/flower-wordmark.png" width="420" alt="Flower"></p>
 
-<p>Uma IDE de terminal desenvolvida em Rust para o Windows Terminal.</p>
+<p>Uma IDE de terminal desenvolvida em Rust para Windows e Linux.</p>
 
 <p>
   <a href="https://doc.rust-lang.org/edition-guide/rust-2024/index.html"><img alt="Rust 2024" src="https://img.shields.io/badge/Rust-2024-9A3412?style=flat-square&logo=rust&logoColor=white"></a>
@@ -31,6 +31,8 @@ O Flower reúne um explorador de projetos, editor com abas, terminais integrados
 e controle de versão com Git em um único ambiente de desenvolvimento no terminal.
 
 ## Instalação manual
+
+**[Linux](../README.md#linux)** · **Windows**
 
 O Flower foi desenvolvido para o Windows Terminal. Se a [página de versões](https://github.com/diegodev-22/flower/releases)
 não oferecer um instalador oficial ou binário para Windows, compile o código-fonte.

@@ -19,6 +19,22 @@ refreshes the Explorer and active file.
 Use `F6` to cycle focus between the Explorer, editor, and open panels. `F7` and
 `F8` switch tabs. Panels and tabs can also be selected with the mouse.
 
+## Linux desktop integration
+
+Install Flower from source using the [Linux instructions](../../README.md#linux).
+Use a UTF-8 locale and a terminal font with box-drawing symbols for the panel
+borders and icons. No special icon font is required.
+
+- Native copy and paste use Wayland data control where the compositor supports
+  it, with X11 or XWayland available as a fallback. The terminal emulator's own
+  paste command can also send bracketed paste to Flower.
+- The **Browse** file and folder buttons use the desktop's XDG FileChooser
+  portal. A session without a working portal can still open paths by typing
+  them or by passing them to `flower` on the command line.
+- Some emulators or terminal multiplexers intercept shortcuts or cannot
+  distinguish modified keys such as `Ctrl+Shift+O`. Use the menu or rebind the
+  action in **Settings > Keyboard Shortcuts** if a shortcut does not reach Flower.
+
 ## Explorer and panels
 
 In **Settings > General**, choose whether the Explorer and Git / GitHub appear

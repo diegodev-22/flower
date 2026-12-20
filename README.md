@@ -9,6 +9,7 @@
   <a href="https://ratatui.rs/"><img alt="Ratatui" src="https://img.shields.io/badge/Ratatui-7E22CE?style=flat-square"></a>
   <a href="https://docs.rs/crossterm/"><img alt="Crossterm" src="https://img.shields.io/badge/Crossterm-0F766E?style=flat-square"></a>
   <a href="https://learn.microsoft.com/windows/terminal/"><img alt="Windows Terminal" src="https://img.shields.io/badge/Windows%20Terminal-1D4ED8?style=flat-square"></a>
+  <a href="#linux"><img alt="Linux" src="https://img.shields.io/badge/Linux-166534?style=flat-square"></a>
 </p>
 
 <p>
@@ -45,7 +46,7 @@ Then install Rust and Flower for your user:
 
 ```sh
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-source "$HOME/.cargo/env"
+. "$HOME/.cargo/env"
 git clone https://github.com/diegodev-22/flower.git
 cd flower
 git switch develop
@@ -54,13 +55,17 @@ cargo install --locked --path . --bin flower
 flower --version
 ```
 
-Cargo installs `flower` in `$HOME/.cargo/bin`. If a new shell cannot find it,
-open a new terminal or add that directory to your shell's `PATH`. Flower runs
-inside a terminal emulator and opens a file or folder passed on the command line:
+Cargo installs `flower` in `$HOME/.cargo/bin` by default. If it is not on your
+`PATH`, reopen your terminal after setting up Rust or use
+`"$HOME/.cargo/bin/flower"` directly. Open a file or folder by passing its path:
 
 ```sh
 flower "$HOME/Projects/my-project"
 ```
+
+Flower runs in terminal emulators on X11 and Wayland. For clipboard, file
+picker, and keyboard details, see [Linux desktop integration](docs/user/workbench.md#linux-desktop-integration).
+Linux builds are currently installed from source.
 
 ### Windows
 
@@ -127,7 +132,7 @@ When asked to install Flower, an AI assistant should:
 | Shortcut | Action |
 | --- | --- |
 | `F10` | Open menus; use arrow keys and `Enter` to choose a command. |
-| `Ctrl+O` / `Ctrl+Shift+O` | Open a file / folder. |
+| `Ctrl+O` / `Ctrl+Shift+O` | Open a file / folder. If your terminal intercepts the shortcut, use the File menu. |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save the current file / all modified files. |
 | `F6` | Move focus between the explorer, editor, and open panels. |
 | `F7` / `F8` | Switch to the previous / next tab. |

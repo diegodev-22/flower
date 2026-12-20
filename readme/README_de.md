@@ -2,7 +2,7 @@
 
 <p><img src="../docs/assets/flower-wordmark.png" width="420" alt="Flower"></p>
 
-<p>Eine mit Rust entwickelte Terminal-IDE für Windows Terminal.</p>
+<p>Eine mit Rust entwickelte Terminal-IDE für Windows und Linux.</p>
 
 <p>
   <a href="https://doc.rust-lang.org/edition-guide/rust-2024/index.html"><img alt="Rust 2024" src="https://img.shields.io/badge/Rust-2024-9A3412?style=flat-square&logo=rust&logoColor=white"></a>
@@ -31,6 +31,8 @@ Flower vereint einen Projektexplorer, einen Editor mit Tabs, integrierte Termina
 und Git-Versionsverwaltung in einer terminalbasierten Entwicklungsumgebung.
 
 ## Manuelle Installation
+
+**[Linux](../README.md#linux)** · **Windows**
 
 Flower ist für Windows Terminal konzipiert. Falls die [Release-Seite](https://github.com/diegodev-22/flower/releases)
 keinen offiziellen Windows-Installer und keine fertige Binärdatei anbietet, muss
