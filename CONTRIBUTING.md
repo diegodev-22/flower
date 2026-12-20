@@ -83,7 +83,7 @@ sentence fragments. English is the fallback locale.
 ## Local checks
 
 Run these checks before opening a pull request. GitHub Actions runs them on
-Windows for pull requests and pushes to `main` and `develop`.
+Linux and Windows for pull requests and pushes to `main` and `develop`.
 
 ```powershell
 cargo fmt --all -- --check

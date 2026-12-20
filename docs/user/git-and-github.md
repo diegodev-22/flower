@@ -15,13 +15,20 @@ checkout, local branches, fetched remote branches, and tags. Use **Fetch** to
 update remote-tracking branches. A shallow clone can only show the commits it
 has downloaded.
 
+Follow the colored rails to see how commits connect. Filled dots represent
+ordinary commits and rings represent merges. Rails continue beside an expanded
+commit's file list. A narrow panel marks additional lanes with an ellipsis;
+drag the sidebar divider wider to see more of the graph.
+
 When the current branch has an upstream, Flower highlights its unpushed
 commits and displays a **Push** button beside **Sync**. A branch without an
-upstream shows **Publish** instead.
+upstream shows **Publish** instead. A narrow panel shows these actions as
+icons; hover over an icon to see its action in the toolbar.
 
-Right-click the current branch name at the bottom of the Git panel to open
-its branch menu. **Rename Branch** changes the local name and keeps any
-configured upstream. **Delete Branch** shows the local branch and, when
+Click the current branch name at the bottom of the Git panel to switch branches,
+or right-click it to open its branch menu. Long names keep their ending visible.
+**Rename Branch** changes the local name and keeps any configured upstream.
+**Delete Branch** shows the local branch and, when
 configured, the remote branch that will be deleted. Click **Delete Branch** in
 the confirmation dialog to proceed, or press `Enter` to cancel.
 

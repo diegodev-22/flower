@@ -1,8 +1,9 @@
 # Releasing Flower
 
-Flower's supported release platform is Windows Terminal on Windows. The
-Windows x64 package is a portable ZIP containing `flower.exe` and the MIT
-license. Git, GitHub CLI, and language servers are installed separately when
+Flower runs on Windows and Linux. The Windows x64 release package is a
+portable ZIP containing `flower.exe` and the MIT license. Linux users
+[build from source](../../README.md#linux), using the release tag for a stable
+version. Git, GitHub CLI, and language servers are installed separately when
 needed.
 
 ## Prepare the release

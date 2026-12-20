@@ -52,6 +52,14 @@ impl App {
                     .search_buttons
                     .iter()
                     .position(|(_, area)| area.contains(point)),
+                screen
+                    .console_buttons
+                    .iter()
+                    .position(|(_, area)| area.contains(point)),
+                screen
+                    .git_buttons
+                    .iter()
+                    .position(|(_, area)| area.contains(point)),
             )
         };
         let (targets, selected) = match &mut self.overlay {

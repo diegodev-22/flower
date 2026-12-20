@@ -9,10 +9,31 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Support building and installing Flower on Linux, with Linux checks in CI.
 - Opt in to Discord Rich Presence in General settings on Windows. It shows the
   Flower icon, elapsed time, and a button to open its GitHub repository without
   sharing workspace information by default. A separate setting lets you share
   the active text file's name without its path or contents.
+
+### Changed
+
+- Open the integrated terminal at about one third of the workbench height by
+  default, preserving manually resized panels.
+- Make editor, Explorer, and terminal controls easier to see on hover.
+- Keep the end of the current Git branch name visible in narrow sidebars, with
+  compact Push, Sync, and Publish buttons and hover labels.
+- Draw Git history with stable, color-coded rails and rounded branch turns.
+  Keep the rails visible when expanding a commit to see its changed files.
+- Link to Linux installation from each README and document terminal and desktop
+  integration requirements.
+
+### Fixed
+
+- Keep Explorer folder icons the same size when folders are collapsed or expanded.
+- Use the native clipboard on Linux Wayland compositors with data-control
+  support, while retaining the X11 fallback.
+- Keep concurrent Flower instances from replacing the saved workspace session
+  on Unix.
 
 ## [1.4.0] - 2026-12-08
 

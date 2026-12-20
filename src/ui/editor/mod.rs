@@ -191,11 +191,7 @@ fn editor_toolbar_button(
     let palette = frame.palette;
     tabs.width -= width;
     let target = Rect::new(tabs.right(), tabs.y, width, tabs.height);
-    let color = if pointer.is_some_and(|point| target.contains(point)) {
-        style(palette.ink, palette.muted)
-    } else {
-        style(palette.text, palette.bar)
-    };
+    let color = palette.toolbar_button(pointer.is_some_and(|point| target.contains(point)));
     label(frame, target, text, color);
     target
 }

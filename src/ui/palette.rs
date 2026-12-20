@@ -142,6 +142,15 @@ impl Palette {
         Style::new().fg(foreground).bg(background)
     }
 
+    /// Keeps toolbar controls legible on both fixed and inherited backgrounds.
+    pub(super) fn toolbar_button(&self, hovered: bool) -> Style {
+        if hovered {
+            self.selected_text().add_modifier(Modifier::BOLD)
+        } else {
+            Style::new().fg(self.text).bg(self.bar)
+        }
+    }
+
     pub(super) fn workbench_border(&self, color: BorderColor, focused: bool) -> Style {
         let border = Style::new().fg(self.border(color));
         if focused {
@@ -170,46 +179,43 @@ impl Palette {
     }
 
     /// Keeps Git graph lanes distinct using the theme's available colors.
-    pub(super) fn branch(&self, index: usize) -> Color {
-        match self.theme {
-            Theme::Terminal => {
-                const ANSI_BRANCHES: [Color; 6] = [
-                    Color::Indexed(3),
-                    Color::Indexed(4),
-                    Color::Indexed(5),
-                    Color::Indexed(6),
-                    Color::Indexed(2),
-                    Color::Indexed(1),
-                ];
-                ANSI_BRANCHES[index % ANSI_BRANCHES.len()]
-            }
-            Theme::Dark | Theme::Light => {
-                if index == 0 {
-                    return if self.theme == Theme::Dark {
-                        rgb(0xda995f)
-                    } else {
-                        rgb(0x91440e)
-                    };
-                }
-                let (low, high) = if self.theme == Theme::Dark {
-                    (48, 255)
-                } else {
-                    (20, 124)
-                };
-                let hue = (index * 137 % 360) as u16;
-                let rising = ((high - low) * (hue % 60) / 60) as u8;
-                let (low, high) = (low as u8, high as u8);
-                let falling = high - rising;
-                match hue / 60 {
-                    0 => Color::Rgb(high, low + rising, low),
-                    1 => Color::Rgb(falling, high, low),
-                    2 => Color::Rgb(low, high, low + rising),
-                    3 => Color::Rgb(low, falling, high),
-                    4 => Color::Rgb(low + rising, low, high),
-                    _ => Color::Rgb(high, low, falling),
-                }
-            }
-        }
+    pub(super) fn branch(&self, index: u8) -> Color {
+        const DARK: [Color; 8] = [
+            rgb(0x69b6ff),
+            rgb(0x87cb65),
+            rgb(0xff826d),
+            rgb(0xf2cb5e),
+            rgb(0x84d9dc),
+            rgb(0xb9a0ef),
+            rgb(0xe8ae70),
+            rgb(0xe49ec5),
+        ];
+        const LIGHT: [Color; 8] = [
+            rgb(0x075987),
+            rgb(0x407527),
+            rgb(0xb13f33),
+            rgb(0x8a6900),
+            rgb(0x16767c),
+            rgb(0x6d54a8),
+            rgb(0x945a2a),
+            rgb(0x9d4173),
+        ];
+        const TERMINAL: [Color; 8] = [
+            Color::Blue,
+            Color::Green,
+            Color::Red,
+            Color::Yellow,
+            Color::Cyan,
+            Color::Magenta,
+            Color::LightBlue,
+            Color::LightMagenta,
+        ];
+        let colors = match self.theme {
+            Theme::Dark => DARK,
+            Theme::Light => LIGHT,
+            Theme::Terminal => TERMINAL,
+        };
+        colors[usize::from(index) % colors.len()]
     }
 }
 

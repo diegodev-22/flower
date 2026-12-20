@@ -2,7 +2,7 @@
 
 <p><img src="../docs/assets/flower-wordmark.png" width="420" alt="Flower"></p>
 
-<p>Rust で開発された、Windows Terminal 向けのターミナル IDE です。</p>
+<p>Rust で開発された、Windows と Linux 向けのターミナル IDE です。</p>
 
 <p>
   <a href="https://doc.rust-lang.org/edition-guide/rust-2024/index.html"><img alt="Rust 2024" src="https://img.shields.io/badge/Rust-2024-9A3412?style=flat-square&logo=rust&logoColor=white"></a>
@@ -31,6 +31,8 @@ Flower は、プロジェクトエクスプローラー、タブ式エディタ�
 Git によるバージョン管理をひとつにまとめたターミナルベースの開発環境です。
 
 ## 手動インストール
+
+**[Linux](../README.md#linux)** · **Windows**
 
 Flower は Windows Terminal 向けです。[リリースページ](https://github.com/diegodev-22/flower/releases)
 に公式インストーラーまたは Windows 用バイナリがない場合は、ソースからビルドします。

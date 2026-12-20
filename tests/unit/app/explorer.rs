@@ -200,7 +200,7 @@ fn creation_previews_expand_the_destination_and_follow_the_sorted_row() -> io::R
     let prompt = render(&mut terminal, &mut app);
     app.handle(Event::Paste("later-folder".into()), &prompt);
     let prompt = render(&mut terminal, &mut app);
-    assert!(tree_row(&terminal, prompt.explorer_rows, "├─🗀 later-folder").is_some());
+    assert!(tree_row(&terminal, prompt.explorer_rows, "├─🗁 later-folder").is_some());
     assert!(!directory.join("later-folder").exists());
     key(&mut app, &prompt, KeyCode::Enter, KeyModifiers::NONE);
     assert!(directory.join("later-folder").is_dir());
@@ -219,6 +219,8 @@ fn branch_guides_stop_at_last_siblings_and_extend_to_a_pending_folder() -> io::R
     let mut terminal = Terminal::new(TestBackend::new(108, 18)).expect("test backend initializes");
 
     let screen = render(&mut terminal, &mut app);
+    assert!(tree_row(&terminal, screen.explorer_rows, " └─🗁 only").is_some());
+    assert!(tree_row(&terminal, screen.explorer_rows, "   └─🗁 last").is_none());
     key(&mut app, &screen, KeyCode::Right, KeyModifiers::NONE);
     key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
     key(&mut app, &screen, KeyCode::Right, KeyModifiers::NONE);
@@ -241,7 +243,7 @@ fn branch_guides_stop_at_last_siblings_and_extend_to_a_pending_folder() -> io::R
     let prompt = render(&mut terminal, &mut app);
     assert!(tree_row(&terminal, prompt.explorer_rows, "   ├─🗁 last").is_some());
     assert!(tree_row(&terminal, prompt.explorer_rows, "   │ └─nested.txt").is_some());
-    assert!(tree_row(&terminal, prompt.explorer_rows, "   └─🗀 new-last").is_some());
+    assert!(tree_row(&terminal, prompt.explorer_rows, "   └─🗁 new-last").is_some());
     key(&mut app, &prompt, KeyCode::Esc, KeyModifiers::NONE);
     let screen = render(&mut terminal, &mut app);
     assert!(tree_row(&terminal, screen.explorer_rows, "     └─nested.txt").is_some());

@@ -6,7 +6,7 @@
 
 use ratatui::{
     layout::{Constraint, Layout, Margin, Position, Rect},
-    style::{Color, Modifier},
+    style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{Paragraph, Wrap},
 };
@@ -25,6 +25,7 @@ use crate::{
 use super::{
     Axis, Screen, UiFrame, buttons, buttons_in_row, dialog, dialogs::field, label,
     menus::context_menu, pane, pane_scrollbar, popup, popup_content, row, style, text::wrap_line,
+    toolbar_icons,
 };
 
 pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Screen) {
@@ -52,11 +53,53 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
     if inner.is_empty() {
         return;
     }
-    let expand_control =
-        (!app.settings.preferences.hide_explorer && !app.search.open).then_some(git.expanded);
-    draw_controls(frame, row(inner, 0), expand_control, screen);
+    let pointer = app.pointer.filter(|_| matches!(app.overlay, Overlay::None));
+    let expand_icon = if app.settings.preferences.hide_explorer || app.search.open {
+        ""
+    } else if git.expanded {
+        "↘"
+    } else {
+        "↗"
+    };
+    let hint = toolbar_icons(
+        frame,
+        row(inner, 0),
+        pointer,
+        &[
+            (GitAction::Toggle, "×"),
+            (GitAction::Expand, expand_icon),
+            (GitAction::Refresh, "↻"),
+        ],
+        &mut screen.git_buttons,
+    );
+    if inner.height >= 3
+        && let Some(repo) = &git.repo
+    {
+        draw_branch(
+            frame,
+            row(inner, inner.height - 1),
+            repo,
+            language,
+            border_color,
+            pointer,
+            screen,
+        );
+    }
+    let draw_hint = |frame: &mut UiFrame<'_, '_>, targets: &[(GitAction, Rect)]| {
+        if let Some(point) = pointer
+            && let Some((action, _)) = targets.iter().find(|(_, area)| area.contains(point))
+        {
+            label(
+                frame,
+                hint,
+                &language.text(action.label()),
+                base.fg(palette.muted),
+            );
+        }
+    };
     let line = row(inner, 1);
     if line.is_empty() {
+        draw_hint(frame, &screen.git_buttons);
         return;
     }
     let Some(repo) = git.repo.as_ref() else {
@@ -78,20 +121,20 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
                 &mut screen.git_buttons,
             );
         }
+        draw_hint(frame, &screen.git_buttons);
         return;
     };
-    if inner.height >= 3 {
-        draw_branch(
-            frame,
-            row(inner, inner.height - 1),
-            repo,
-            language,
-            border_color,
-            screen,
-        );
-    }
     let commit = language.text("git-commit");
-    let width = (display_width(&commit) as u16 + 2).min(line.width / 2);
+    let full_width = display_width(&commit) as u16 + 2;
+    let (width, commit) = if full_width <= line.width / 2 {
+        (full_width, format!(" {commit} "))
+    } else {
+        let width = (line.width / 2).min(3);
+        (
+            width,
+            format!("{:^width$}", "✓", width = usize::from(width)),
+        )
+    };
     let [input, _, button] = Layout::horizontal([
         Constraint::Min(0),
         Constraint::Length(u16::from(line.width >= 10)),
@@ -113,10 +156,15 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
     label(
         frame,
         button,
-        &format!(" {commit} "),
-        palette.border_button(palette.border(app.settings.preferences.border_color)),
+        &commit,
+        action_style(
+            palette.border_button(palette.border(border_color)),
+            button,
+            pointer,
+        ),
     );
     screen.git_buttons.push((GitAction::Commit, button));
+    draw_hint(frame, &screen.git_buttons);
     if inner.height < 4 {
         return;
     }
@@ -160,7 +208,7 @@ pub(super) fn draw_commit_tooltip(
         .repo
         .as_ref()
         .and_then(|repo| repo.history.rows.get(index))
-        .and_then(|row| row.commit.as_ref())
+        .map(|row| &row.commit)
     else {
         return;
     };
@@ -308,90 +356,103 @@ fn commit_tooltip_columns(
     (width >= 4).then_some((x, width))
 }
 
-fn draw_controls(
-    frame: &mut UiFrame<'_, '_>,
-    area: Rect,
-    expanded: Option<bool>,
-    screen: &mut Screen,
-) {
-    let palette = frame.palette;
-    let controls = [
-        (GitAction::Toggle, Some("×")),
-        (
-            GitAction::Expand,
-            expanded.map(|expanded| if expanded { "↘" } else { "↗" }),
-        ),
-        (GitAction::Refresh, Some("↻")),
-    ];
-    let button_width = if area.width >= 9 { 3 } else { 1 };
-    let mut x = area.right();
-    for (action, symbol) in controls {
-        let Some(symbol) = symbol else { continue };
-        if x - area.x < button_width {
-            break;
-        }
-        let button = Rect::new(x - button_width, area.y, button_width, 1);
-        let text = if button_width == 3 {
-            format!(" {symbol} ")
-        } else {
-            symbol.to_owned()
-        };
-        label(frame, button, &text, style(palette.text, palette.bar));
-        screen.git_buttons.push((action, button));
-        x = button.x;
-    }
-}
-
 fn draw_branch(
     frame: &mut UiFrame<'_, '_>,
     area: Rect,
     repo: &Repository,
     language: Language,
     border_color: BorderColor,
+    pointer: Option<Position>,
     screen: &mut Screen,
 ) {
     let palette = frame.palette;
+    let detached = language.text("git-detached");
+    let branch = repo.branch.as_deref().unwrap_or(detached.as_ref());
+    let branch_width = display_width(branch);
     let actions = if repo.upstream {
         [
             repo.history
                 .has_pending_push()
-                .then(|| (GitAction::Push, language.text("git-push-short"))),
-            Some((GitAction::Sync, language.text("git-sync-short"))),
+                .then(|| (GitAction::Push, language.text("git-push-short"), "↑")),
+            Some((GitAction::Sync, language.text("git-sync-short"), "↔")),
         ]
     } else {
         [
-            Some((GitAction::Publish, language.text("git-publish-short"))),
+            repo.branch
+                .as_ref()
+                .map(|_| (GitAction::Publish, language.text("git-publish-short"), "↑")),
             None,
         ]
     };
-    let mut right = area.right();
-    for (action, title) in actions.into_iter().flatten() {
-        let width = display_width(&title) as u16 + 2;
-        if width + 1 + 7 > right.saturating_sub(area.x) {
+    // Keep a meaningful part of the branch name before allocating space to
+    // action labels. Compact buttons keep the same click targets and semantics.
+    let count = actions.iter().flatten().count();
+    let available = usize::from(area.width);
+    let label_space = available.saturating_sub((branch_width + 5).clamp(8, 16));
+    let full_actions = actions
+        .iter()
+        .flatten()
+        .map(|(_, title, _)| display_width(title) + 3)
+        .sum::<usize>();
+    let icon_width = if available.saturating_sub(7) >= count * 4 {
+        3
+    } else {
+        1
+    };
+    let mut branch_area = area;
+    for (action, title, icon) in actions.into_iter().flatten() {
+        let (text, width) = if full_actions <= label_space {
+            (format!(" {title} "), display_width(&title) as u16 + 2)
+        } else {
+            (format!("{icon:^icon_width$}"), icon_width as u16)
+        };
+        if branch_area.width < width + 1 + 7 {
             continue;
         }
-        let button = Rect::new(right - width, area.y, width, 1);
+        branch_area.width -= width + 1;
+        let button = Rect::new(branch_area.right() + 1, area.y, width, 1);
         let button_style = if matches!(action, GitAction::Push | GitAction::Publish) {
-            palette.border_button(palette.border(border_color))
+            action_style(
+                palette.border_button(palette.border(border_color)),
+                button,
+                pointer,
+            )
         } else {
-            style(palette.text, palette.bar)
+            palette.toolbar_button(pointer.is_some_and(|point| button.contains(point)))
         };
-        label(frame, button, &format!(" {title} "), button_style);
+        label(frame, button, &text, button_style);
         screen.git_buttons.push((action, button));
-        right = button.x.saturating_sub(1);
     }
-    let branch_area = Rect::new(area.x, area.y, right.saturating_sub(area.x), area.height);
-    let detached = language.text("git-detached");
-    let branch = repo.branch.as_deref().unwrap_or(detached.as_ref());
+    let columns = usize::from(branch_area.width.saturating_sub(5));
+    let title = if columns == 0 {
+        format!("┬ {branch}")
+    } else if branch_width > columns {
+        // Preserve the distinguishing end of names such as feature/linux-support.
+        let tail = clip_line(branch, branch_width - columns + 1, columns - 1);
+        format!(" ┬ …{tail} ▾")
+    } else {
+        format!(" ┬ {branch} ▾")
+    };
     label(
         frame,
         branch_area,
-        &truncate_end(&format!(" ⎇ {branch}"), branch_area.width),
-        style(palette.text, palette.bar),
+        &title,
+        palette
+            .toolbar_button(pointer.is_some_and(|point| branch_area.contains(point)))
+            .add_modifier(Modifier::BOLD),
     );
     screen
         .git_buttons
         .push((GitAction::SwitchBranch, branch_area));
+}
+
+/// Highlights primary actions without replacing the chosen accent color.
+fn action_style(style: Style, area: Rect, pointer: Option<Position>) -> Style {
+    if pointer.is_some_and(|point| area.contains(point)) {
+        style.add_modifier(Modifier::BOLD | Modifier::UNDERLINED)
+    } else {
+        style
+    }
 }
 
 fn draw_entries(
@@ -406,7 +467,7 @@ fn draw_entries(
     let base = palette.canvas();
     let list = screen.git_list;
     let history = repo.history_row();
-    let graph_limit = (list.width / 4).clamp(1, HISTORY_GRAPH_COLUMNS);
+    let graph_limit = (list.width / 3).clamp(1, HISTORY_GRAPH_COLUMNS);
     // The gutter ends on a lane column, leaving room for complete corners.
     let graph_limit = graph_limit - (graph_limit + 1) % 2;
     let graph_width = repo.history.graph_width.min(graph_limit);
@@ -419,10 +480,7 @@ fn draw_entries(
         .enumerate()
         .skip(start)
         .flat_map(|(index, row)| {
-            let children = row
-                .commit
-                .as_ref()
-                .and_then(|commit| git.commit_files(&commit.hash));
+            let children = git.commit_files(&row.commit.hash);
             std::iter::once((index, None)).chain(
                 (0..children.map_or(0, |files| files.len().max(1)))
                     .map(move |file| (index, Some(file))),
@@ -495,17 +553,12 @@ fn draw_entries(
                 let row = &repo.history.rows[history_index];
                 let text_area = area.inner(Margin::new(1, 0));
                 if let Some(file_index) = child {
-                    let Some(files) = row
-                        .commit
-                        .as_ref()
-                        .and_then(|commit| git.commit_files(&commit.hash))
-                    else {
+                    let Some(files) = git.commit_files(&row.commit.hash) else {
                         continue;
                     };
-                    let width = graph_width.min(text_area.width.saturating_sub(2));
-                    let inset = (width + u16::from(width != 0) + 2).min(text_area.width);
-                    let target =
-                        Rect::new(text_area.x + inset, text_area.y, text_area.width - inset, 1);
+                    let details = draw_graph(frame, text_area, row, graph_width, None, true);
+                    let inset = details.width.min(2);
+                    let target = Rect::new(details.x + inset, details.y, details.width - inset, 1);
                     if let Some(file) = files.get(file_index) {
                         draw_commit_file(frame, target, file);
                         screen.git_buttons.push((
@@ -517,24 +570,20 @@ fn draw_entries(
                     }
                     continue;
                 }
-                let pending_color = row
-                    .commit
-                    .as_ref()
-                    .filter(|commit| commit.pending_push)
-                    .map(|_| palette.border(border_color));
-                let title_area = draw_graph(frame, text_area, row, graph_width, pending_color);
-                if let Some(commit) = &row.commit {
-                    draw_commit_summary(
-                        frame,
-                        title_area,
-                        &commit.summary,
-                        &commit.author,
-                        pending_color,
-                    );
-                    screen
-                        .git_buttons
-                        .push((GitAction::ShowCommit(history_index), area));
-                }
+                let commit = &row.commit;
+                let pending_color = commit.pending_push.then(|| palette.border(border_color));
+                let title_area =
+                    draw_graph(frame, text_area, row, graph_width, pending_color, false);
+                draw_commit_summary(
+                    frame,
+                    title_area,
+                    &commit.summary,
+                    &commit.author,
+                    pending_color,
+                );
+                screen
+                    .git_buttons
+                    .push((GitAction::ShowCommit(history_index), area));
             } else if index == history + 1 {
                 draw_empty(frame, area, language, "git-no-commits");
             }
@@ -564,89 +613,52 @@ fn draw_commit_file(frame: &mut UiFrame<'_, '_>, area: Rect, file: &crate::app::
     label(frame, target, &name, base);
 }
 
-/// Renders Git's ASCII graph in a bounded gutter and returns the space for text.
+/// Draws the visible graph and keeps the outgoing rails across expanded files.
 fn draw_graph(
     frame: &mut UiFrame<'_, '_>,
     area: Rect,
     row: &HistoryRow,
     width: u16,
     pending_color: Option<Color>,
+    details: bool,
 ) -> Rect {
     let palette = frame.palette;
     let base = palette.canvas();
     let width = width.min(area.width.saturating_sub(2));
     let visible = usize::from(width);
-    let graph = row.graph.as_bytes();
-    let node = if row.commit.as_ref().is_some_and(|commit| commit.merge) {
-        "◉"
-    } else {
-        "●"
-    };
-    let join = row.join.filter(|&end| end < visible);
-    let fork = row.fork.filter(|&end| end < visible);
-    let hidden_node = graph
-        .get(visible..)
-        .is_some_and(|tail| tail.contains(&b'*'));
-    for column in 0..visible {
-        let line = graph.get(column).copied().unwrap_or(b' ');
-        let (symbol, lane) = match (join == Some(column), fork == Some(column)) {
-            (true, true) => ("┤", column / 2),
-            (true, false) => ("╯", column / 2),
-            (false, true) => ("╮", column / 2),
-            _ if join == Some(column + 1) || fork == Some(column + 1) => ("─", column.div_ceil(2)),
-            _ if line == b'*' => (node, column / 2),
-            _ if column + 1 == visible && hidden_node => (node, column / 2),
-            _ => (
-                graph_symbol(graph, column, line, visible),
-                graph_lane(column, line),
-            ),
+    for (column, cell) in row.graph.iter().take(visible).enumerate() {
+        let (symbol, color) = if details {
+            let Some(color) = cell.below else { continue };
+            ('│', palette.branch(color))
+        } else if column == row.node_column {
+            (
+                cell.symbol,
+                pending_color.unwrap_or_else(|| palette.branch(cell.color)),
+            )
+        } else {
+            (cell.symbol, palette.branch(cell.color))
         };
-        let is_commit_node = line == b'*' || (column + 1 == visible && hidden_node);
-        let color = pending_color
-            .filter(|_| is_commit_node)
-            .unwrap_or_else(|| palette.branch(row.lane_colors[lane]));
         frame.buffer_mut()[(area.x + column as u16, area.y)]
-            .set_symbol(symbol)
+            .set_char(symbol)
+            .set_style(base.fg(color));
+    }
+    if !details && width > 0 && (row.clipped || row.graph.len() > visible) {
+        let (symbol, color) = if row.node_column >= visible {
+            (
+                if row.commit.merge { '◉' } else { '●' },
+                pending_color.unwrap_or_else(|| palette.branch(row.node_color)),
+            )
+        } else {
+            ('…', palette.muted)
+        };
+        // The overflow indicator gets the separator cell, preserving the last
+        // visible rail even when the commit node itself is outside the gutter.
+        frame.buffer_mut()[(area.x + width, area.y)]
+            .set_char(symbol)
             .set_style(base.fg(color));
     }
     let offset = width + u16::from(width != 0);
     Rect::new(area.x + offset, area.y, area.width - offset, area.height)
-}
-
-/// Assigns a diagonal to the lane it continues toward on the next graph row.
-fn graph_lane(column: usize, line: u8) -> usize {
-    if line == b'\\' {
-        column.div_ceil(2)
-    } else {
-        column / 2
-    }
-}
-
-/// Connects an isolated Git diagonal to the neighboring lane with box drawing.
-///
-/// Dense crossings keep Git's diagonal strokes so unrelated lanes stay separate.
-fn graph_symbol(graph: &[u8], column: usize, line: u8, visible: usize) -> &'static str {
-    let turn_at = |middle: usize| {
-        middle > 0
-            && middle + 1 < visible
-            && graph.get(middle - 1) == Some(&b'|')
-            && matches!(graph.get(middle), Some(b'/' | b'\\'))
-            && matches!(graph.get(middle + 1), None | Some(b' '))
-    };
-    match line {
-        b'|' if turn_at(column + 1) => "├",
-        b'|' => "│",
-        b'/' | b'\\' if turn_at(column) => "─",
-        b' ' if column > 0 && turn_at(column - 1) => match graph[column - 1] {
-            b'/' => "╯",
-            _ => "╮",
-        },
-        b'/' => "╱",
-        b'\\' => "╲",
-        b'-' | b'_' => "─",
-        b'.' => "·",
-        _ => " ",
-    }
 }
 
 /// Gives the subject priority and adds muted author text only in spare cells.

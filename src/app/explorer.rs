@@ -26,8 +26,9 @@ use crate::{
 
 use super::{App, Focus, Overlay, file_name};
 
-pub(crate) const OPEN_FOLDER_ICON: &str = "🗁 ";
-const CLOSED_FOLDER_ICON: &str = "🗀 ";
+// Use the same glyph for every folder so the terminal font cannot draw
+// expanded and collapsed icons at different sizes.
+pub(crate) const FOLDER_ICON: &str = "🗁 ";
 const TREE_INDENT: usize = 2;
 
 /// The kind of filesystem entry requested from the Explorer toolbar.
@@ -129,16 +130,12 @@ impl Entry {
     }
 
     pub(crate) fn icon(&self) -> &'static str {
-        Self::icon_for(self.directory, self.expanded)
+        Self::icon_for(self.directory)
     }
 
-    /// The folder icon also shows whether its children are visible.
-    fn icon_for(directory: bool, expanded: bool) -> &'static str {
-        match (directory, expanded) {
-            (true, true) => OPEN_FOLDER_ICON,
-            (true, false) => CLOSED_FOLDER_ICON,
-            (false, _) => "",
-        }
+    /// Uses the shared folder icon without shifting filenames in file rows.
+    fn icon_for(directory: bool) -> &'static str {
+        if directory { FOLDER_ICON } else { "" }
     }
 
     fn width(&self) -> usize {
@@ -322,7 +319,7 @@ impl Explorer {
         let mut last_siblings = parents.to_vec();
         last_siblings.push(!has_next_sibling);
         let mut prefix = Entry::tree_prefix(&last_siblings, None);
-        prefix.push_str(Entry::icon_for(directory, false));
+        prefix.push_str(Entry::icon_for(directory));
         Some(CreationRow {
             index,
             prefix,

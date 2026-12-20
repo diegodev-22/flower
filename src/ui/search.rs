@@ -8,7 +8,7 @@ use ratatui::{
 };
 
 use crate::{
-    app::{App, Focus, OPEN_FOLDER_ICON, Overlay, SearchAction, SearchMode, file_name},
+    app::{App, FOLDER_ICON, Focus, Overlay, SearchAction, SearchMode, file_name},
     editor::text::{clip_line, display_width_from, visible_graphemes},
     i18n::Message,
 };
@@ -192,11 +192,7 @@ pub(super) fn draw(
                 Span::styled(context, base),
             ]
         } else {
-            let marker = if hit.directory {
-                OPEN_FOLDER_ICON
-            } else {
-                "▤ "
-            };
+            let marker = if hit.directory { FOLDER_ICON } else { "▤ " };
             let path = format!("{marker}{}", hit.path.display());
             vec![Span::styled(clip_line(&path, 0, width), base)]
         };

@@ -257,9 +257,9 @@ fn aligns_terminal_controls_and_resizes_compact_split_sessions() -> std::io::Res
 
     let mut terminal = Terminal::new(TestBackend::new(100, 40)).expect("test backend initializes");
     let screen = render(&mut terminal, &mut app);
-    assert!(
-        screen.terminal_panel.height > screen.editor.height,
-        "the initial terminal gives interactive apps more vertical space"
+    assert_eq!(
+        screen.terminal_panel.height,
+        (screen.editor.height + screen.terminal_panel.height) / 3
     );
     let button = |action| {
         screen
@@ -277,10 +277,13 @@ fn aligns_terminal_controls_and_resizes_compact_split_sessions() -> std::io::Res
         button(ConsoleAction::Toggle).right(),
         screen.terminal_panel.right() - 1
     );
-    assert_eq!(button(ConsoleAction::Select(0)).width, 14);
-    assert_eq!(button(ConsoleAction::Select(1)).width, 15);
+    // The shell's platform-specific label changes both the row and list widths.
+    let shell_width = if cfg!(windows) { 10 } else { 5 };
+    assert_eq!(button(ConsoleAction::Select(0)).width, shell_width + 4);
+    assert_eq!(button(ConsoleAction::Select(1)).width, shell_width + 5);
     assert_eq!(
-        screen.console_list.width, 17,
+        screen.console_list.width,
+        shell_width + 7,
         "the session column fits the widest label and its controls"
     );
     assert_eq!(screen.console_grids.len(), 2);
@@ -376,6 +379,41 @@ fn aligns_terminal_controls_and_resizes_compact_split_sessions() -> std::io::Res
         ),
         "the PTY tracks the resized cell area"
     );
+    Ok(())
+}
+
+#[test]
+fn keeps_a_shell_row_and_more_editor_space_in_a_short_window() -> std::io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut app = App::new(root.path().to_path_buf());
+    app.launch_console(false, None);
+    let mut terminal = Terminal::new(TestBackend::new(80, 13)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    assert_eq!(screen.terminal_panel.height, 4);
+    assert!(screen.editor.height > screen.terminal_panel.height);
+    assert_eq!(screen.console_grids[0].cells.height, 1);
+    let target = screen
+        .console_buttons
+        .iter()
+        .find(|(action, _)| *action == ConsoleAction::Split)
+        .expect("the split control is visible")
+        .1;
+    mouse(
+        &mut app,
+        &screen,
+        MouseEventKind::Moved,
+        target.as_position(),
+    );
+    let hovered = render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "Split Terminal"));
+    mouse(
+        &mut app,
+        &hovered,
+        MouseEventKind::Moved,
+        screen.editor.as_position(),
+    );
+    render(&mut terminal, &mut app);
+    assert!(!screen_contains(&terminal, "Split Terminal"));
     Ok(())
 }
 
@@ -634,7 +672,7 @@ fn colors_the_publish_button_for_a_branch_without_an_upstream() -> std::io::Resu
     let root = folder.path();
     let init = Command::new("git")
         .current_dir(root)
-        .args(["init", "--initial-branch=main"])
+        .args(["init", "--initial-branch=feature/long-prefix/local-review"])
         .output()?;
     assert!(
         init.status.success(),
@@ -666,6 +704,33 @@ fn colors_the_publish_button_for_a_branch_without_an_upstream() -> std::io::Resu
         terminal.backend().buffer()[(publish.x, publish.y)].bg,
         Color::Rgb(244, 155, 204)
     );
+
+    app.explorer_width = Some(19);
+    let narrow = render(&mut terminal, &mut app);
+    let button = |action| {
+        narrow
+            .git_buttons
+            .iter()
+            .find(|(candidate, _)| *candidate == action)
+            .expect("Git button is visible")
+            .1
+    };
+    let publish = button(GitAction::Publish);
+    let branch = button(GitAction::SwitchBranch);
+    assert!(!branch.intersects(publish));
+    assert!(screen_contains(&terminal, "…-review ▾"));
+    assert_eq!(
+        terminal.backend().buffer()[(publish.x + 1, publish.y)].symbol(),
+        "↑"
+    );
+    mouse(
+        &mut app,
+        &narrow,
+        MouseEventKind::Moved,
+        publish.as_position(),
+    );
+    render(&mut terminal, &mut app);
+    assert!(screen_contains(&terminal, "Publish Branch"));
     Ok(())
 }
 
@@ -812,8 +877,8 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     let initial = button(GitAction::ShowCommit(3));
     assert_eq!(review.y, commit.y + 1);
     assert_eq!(initial.y, review.y + 1);
-    assert!(row_text(review).starts_with(" │ ● Review Test User"));
-    assert!(row_text(initial).starts_with(" ●─╯ Initial commit"));
+    assert!(row_text(review).starts_with(" ├─● Review Test User"));
+    assert!(row_text(initial).starts_with(" ●   Initial commit"));
     let initial_subject = (initial.left()..initial.right())
         .find(|x| buffer[(*x, initial.y)].symbol() == "I")
         .expect("published commit subject is visible");
@@ -824,11 +889,15 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     );
     let main_lane = &buffer[(review.x + 1, review.y)];
     let review_lane = &buffer[(review.x + 3, review.y)];
-    assert_eq!(main_lane.symbol(), "│");
+    assert_eq!(main_lane.symbol(), "├");
     assert_eq!(review_lane.symbol(), "●");
     assert_ne!(
         main_lane.fg, review_lane.fg,
         "the main and review lanes need distinct colors"
+    );
+    assert_eq!(
+        buffer[(commit.x + 3, commit.y)].fg,
+        buffer[(review.x + 2, review.y)].fg
     );
     let author = &buffer[(review.x + 12, review.y)];
     assert_eq!(author.symbol(), "T");
@@ -923,6 +992,7 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     let unhovered = render(&mut terminal, &mut app);
     app.update_commit_hover(&unhovered, Instant::now());
     assert!(!screen_contains(&terminal, "Commit Details"));
+    let main_color = terminal.backend().buffer()[(review.x + 1, review.y)].fg;
 
     let collapsed_rows = app.git.list_len();
     click(&mut app, &unhovered, latest);
@@ -937,6 +1007,10 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
         }
     }
     assert_eq!(app.git.list_len(), collapsed_rows + 1);
+    render(&mut terminal, &mut app);
+    let continuation = &terminal.backend().buffer()[(latest.x + 1, latest.y + 1)];
+    assert_eq!(continuation.symbol(), "│");
+    assert_eq!(continuation.fg, main_color);
     app.git.height = Some(10);
     let compact = render(&mut terminal, &mut app);
     let bar = compact.git_scroll;

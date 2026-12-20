@@ -1,8 +1,8 @@
 # Flower Documentation
 
 This documentation is organized around common user tasks and contributor
-needs. Start with the short [project README](../README.md) for an overview and
-quick start.
+needs. See the project README for installation on [Linux](../README.md#linux)
+or [Windows](../README.md#windows).
 
 ## User guides
 

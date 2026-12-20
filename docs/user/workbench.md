@@ -19,6 +19,22 @@ refreshes the Explorer and active file.
 Use `F6` to cycle focus between the Explorer, editor, and open panels. `F7` and
 `F8` switch tabs. Panels and tabs can also be selected with the mouse.
 
+## Linux desktop integration
+
+Install Flower from source using the [Linux instructions](../../README.md#linux).
+Use a UTF-8 locale and a terminal font or fallback font with Unicode
+box-drawing and folder symbols for the panels and Explorer icons.
+
+- Native copy and paste use Wayland data control where the compositor supports
+  it, with X11 or XWayland available as a fallback. The terminal emulator's own
+  paste command can also send bracketed paste to Flower.
+- The **Browse** file and folder buttons use the desktop's XDG FileChooser
+  portal. A session without a working portal can still open paths by typing
+  them or by passing them to `flower` on the command line.
+- Some emulators or terminal multiplexers intercept shortcuts or cannot
+  distinguish modified keys such as `Ctrl+Shift+O`. Use the menu or rebind the
+  action in **Settings > Keyboard Shortcuts** if a shortcut does not reach Flower.
+
 ## Explorer and panels
 
 In **Settings > General**, choose whether the Explorer and Git / GitHub appear
@@ -44,7 +60,9 @@ badges even when the Git / GitHub panel is hidden.
 ## Integrated terminal
 
 Choose **Terminal > New Terminal** to open a shell in the project or active
-file's folder. Split Terminal opens another shell beside the selected one.
+file's folder. The panel starts at about one third of the workbench height.
+Drag its top divider if you want to give the shell more room. Split Terminal
+opens another shell beside the selected one.
 Switch sessions from the terminal list; closing a session stops its processes.
 Hide the panel with **Show or Hide Terminal** or `` Ctrl+` ``; hiding it leaves
 the running shells active. `Ctrl+Shift+V` pastes into the focused shell, while

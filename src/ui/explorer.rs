@@ -13,7 +13,7 @@ use ratatui::{
 
 use crate::{
     app::{
-        App, Entry, EntryNameAction, Focus, GitDecoration, NewEntryKind, OPEN_FOLDER_ICON, Overlay,
+        App, Entry, EntryNameAction, FOLDER_ICON, Focus, GitDecoration, NewEntryKind, Overlay,
         file_name, reveal,
     },
     editor::text::{clip_line, display_width_from, visible_graphemes},
@@ -72,7 +72,7 @@ pub(super) fn draw(frame: &mut UiFrame<'_, '_>, app: &mut App, screen: &mut Scre
         return;
     };
 
-    let title = format!(" {OPEN_FOLDER_ICON}{}", file_name(&explorer.root));
+    let title = format!(" {FOLDER_ICON}{}", file_name(&explorer.root));
     let folder_icon_color = palette.border(app.settings.preferences.border_color);
     label(frame, title_area, &title, base.add_modifier(Modifier::BOLD));
     if title_area.width >= 2 && title_area.height > 0 {
@@ -239,12 +239,10 @@ fn draw_toolbar(
     let mut button = |symbol, compact, active| {
         header.width -= width;
         let area = Rect::new(header.right(), header.y, width, 1);
-        let colors = if area.contains(point) {
-            style(palette.ink, palette.muted)
-        } else if active {
+        let colors = if active && !area.contains(point) {
             palette.selected_text().add_modifier(Modifier::BOLD)
         } else {
-            style(palette.text, palette.bar)
+            palette.toolbar_button(area.contains(point))
         };
         label(
             frame,
@@ -254,8 +252,10 @@ fn draw_toolbar(
         );
         area
     };
-    screen.explorer_new_folder = button(" 🗀+", "🗀", false);
-    screen.explorer_new_file = button(" ▤+", "▤", false);
+    let folder = FOLDER_ICON.trim_end();
+    let new_folder = format!(" {folder}+");
+    screen.explorer_new_folder = button(new_folder.as_str(), folder, false);
+    screen.explorer_new_file = button(" +▤", "▤", false);
     screen.explorer_search = button(" ⌕ ", "⌕", app.search.open);
     header
 }

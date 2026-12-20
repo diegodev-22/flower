@@ -163,12 +163,16 @@ fn remembers_the_last_folder_and_prefers_an_explicit_startup_path() -> io::Resul
     );
     app.checkpoint_workspace();
     drop(app);
-    assert_eq!(root(&start(None)), Some(project.canonicalize()?.as_path()));
+    let app = start(None);
+    assert_eq!(root(&app), Some(project.canonicalize()?.as_path()));
+    drop(app);
 
     let app = start(Some(Path::new("other")));
     assert_eq!(root(&app), Some(other.canonicalize()?.as_path()));
     drop(app);
-    assert_eq!(root(&start(None)), Some(other.canonicalize()?.as_path()));
+    let app = start(None);
+    assert_eq!(root(&app), Some(other.canonicalize()?.as_path()));
+    drop(app);
     Ok(())
 }
 
@@ -444,7 +448,7 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
     let deep_row = entry_row("deep");
     assert_eq!(tree_symbol(deep_row, 1), "│");
     assert_eq!(tree_symbol(deep_row, 3), "├");
-    assert_eq!(tree_symbol(deep_row, 5), "🗀");
+    assert_eq!(tree_symbol(deep_row, 5), "🗁");
     assert_eq!(tree_symbol(deep_row, 7), "d");
 
     key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);

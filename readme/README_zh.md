@@ -2,7 +2,7 @@
 
 <p><img src="../docs/assets/flower-wordmark.png" width="420" alt="Flower"></p>
 
-<p>使用 Rust 构建、面向 Windows Terminal 的终端 IDE。</p>
+<p>使用 Rust 构建、面向 Windows 和 Linux 的终端 IDE。</p>
 
 <p>
   <a href="https://doc.rust-lang.org/edition-guide/rust-2024/index.html"><img alt="Rust 2024" src="https://img.shields.io/badge/Rust-2024-9A3412?style=flat-square&logo=rust&logoColor=white"></a>
@@ -31,6 +31,8 @@ Flower 将项目资源管理器、标签式编辑器、集成终端和 Git 版�
 基于终端的开发环境中。
 
 ## 手动安装
+
+**[Linux](../README.md#linux)** · **Windows**
 
 Flower 专为 Windows Terminal 设计。如果[发布页面](https://github.com/diegodev-22/flower/releases)
 没有提供官方 Windows 安装程序或预编译二进制文件，请从源代码构建。请安装

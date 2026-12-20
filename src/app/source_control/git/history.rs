@@ -5,7 +5,8 @@ use std::{collections::HashSet, path::Path, sync::Arc};
 
 use super::{git_text, run_git};
 
-const VISIBLE_LANES: usize = 3;
+const VISIBLE_LANES: usize = 6;
+const LANE_COLORS: u8 = 8;
 pub(crate) const HISTORY_GRAPH_COLUMNS: u16 = (VISIBLE_LANES * 2 - 1) as u16;
 
 /// Lightweight commit metadata for the history list.
@@ -20,16 +21,21 @@ pub(crate) struct Commit {
     pub(crate) pending_push: bool,
 }
 
-/// A commit or a standalone connector in Git's topological graph.
-#[derive(Default)]
+/// A commit and the part of its graph that can fit in the workbench gutter.
 pub(crate) struct HistoryRow {
-    pub(crate) graph: String,
-    pub(crate) commit: Option<Commit>,
-    /// The graph column where the side lane bends back into this commit.
-    pub(crate) join: Option<usize>,
-    /// The graph column where a side lane bends away from this commit.
-    pub(crate) fork: Option<usize>,
-    pub(crate) lane_colors: [usize; VISIBLE_LANES],
+    pub(crate) graph: Vec<GraphCell>,
+    pub(crate) commit: Commit,
+    /// The node can be beyond the stored cells when many branches are active.
+    pub(crate) node_column: usize,
+    pub(crate) node_color: u8,
+    pub(crate) clipped: bool,
+}
+
+/// One terminal cell, with the color of any rail continuing into detail rows.
+pub(crate) struct GraphCell {
+    pub(crate) symbol: char,
+    pub(crate) color: u8,
+    pub(crate) below: Option<u8>,
 }
 
 /// Shares prepared graph data while refs, `HEAD`, and its upstream are unchanged.
@@ -83,12 +89,12 @@ impl History {
         }
         let args = [
             "log",
-            "--graph",
+            "--topo-order",
             "--no-color",
             "--no-decorate",
             "--no-show-signature",
             "--encoding=UTF-8",
-            "--format=tformat:%x09%H%x00%P%x00%an%x00%ai%x00%s",
+            "--format=tformat:%H%x00%P%x00%an%x00%ai%x00%s",
             "--branches",
             "--remotes",
             "--tags",
@@ -97,7 +103,6 @@ impl History {
         .chain(head.is_some().then_some("HEAD"))
         .chain(["--"]);
         let log = run_git(root, args)?;
-        let mut rows = parse_graph(&String::from_utf8_lossy(&log));
         let pending_push = if let Some(upstream) = upstream.as_deref() {
             let range = format!("{upstream}..HEAD");
             git_text(root, ["rev-list", range.as_str()])?
@@ -107,10 +112,17 @@ impl History {
         } else {
             HashSet::new()
         };
-        for commit in rows.iter_mut().filter_map(|row| row.commit.as_mut()) {
-            commit.pending_push = pending_push.contains(&commit.hash);
-        }
-        let graph_width = prepare_lanes(&mut rows);
+        let mut lanes = Lanes::default();
+        let log = String::from_utf8_lossy(&log);
+        let rows: Vec<_> = log
+            .lines()
+            .filter_map(|line| lanes.commit(line, &pending_push))
+            .collect();
+        let graph_width = rows
+            .iter()
+            .map(|row| row.graph.len() as u16)
+            .max()
+            .unwrap_or(0);
         Ok(Arc::new(Self {
             rows,
             graph_width,
@@ -122,11 +134,7 @@ impl History {
 
     /// Reports whether the current branch has commits that are absent upstream.
     pub(crate) fn has_pending_push(&self) -> bool {
-        self.rows.iter().any(|row| {
-            row.commit
-                .as_ref()
-                .is_some_and(|commit| commit.pending_push)
-        })
+        self.rows.iter().any(|row| row.commit.pending_push)
     }
 
     pub(super) fn local_branches(&self) -> impl Iterator<Item = &str> {
@@ -137,103 +145,212 @@ impl History {
     }
 }
 
-/// Folds simple lane turns into their adjacent commit rows.
-fn parse_graph(log: &str) -> Vec<HistoryRow> {
-    let mut rows = log
-        .lines()
-        .map(|line| {
-            let (graph, fields) = line.split_once('\t').unwrap_or((line, ""));
-            let commit = (|| {
-                let mut fields = fields.splitn(5, '\0');
-                let hash = fields.next()?;
-                let parents = fields.next()?;
-                Some(Commit {
-                    hash: hash.to_owned(),
-                    merge: parents.contains(' '),
-                    author: fields.next()?.to_owned(),
-                    author_date: fields.next()?.to_owned(),
-                    summary: fields.next()?.to_owned(),
-                    pending_push: false,
-                })
-            })();
-            HistoryRow {
-                graph: graph.trim_end().to_owned(),
-                commit,
-                ..HistoryRow::default()
-            }
-        })
-        .peekable();
-    let mut history = Vec::<HistoryRow>::new();
-    while let Some(row) = rows.next() {
-        let graph = row.graph.as_bytes();
-        // A single trailing turn can share a commit row when its left end is
-        // the commit node. Keep separate rows for crossings or lane shifts.
-        if let [vertical @ .., b'|', turn @ (b'/' | b'\\')] = graph
-            && vertical.iter().all(|line| matches!(line, b' ' | b'|'))
-        {
-            let node = vertical.len();
-            let target = if *turn == b'/' {
-                rows.peek_mut()
-            } else {
-                history.last_mut()
-            };
-            if let Some(target) = target
-                && target.graph.as_bytes().get(node) == Some(&b'*')
-                && target.graph.len() == node + 1
-            {
-                if *turn == b'/' {
-                    target.join = Some(node + 2);
-                } else {
-                    target.fork = Some(node + 2);
-                }
-                continue;
-            }
-        }
-        history.push(row);
-    }
-    history
+/// Tracks the next commit expected on each rail. Vacated rails can be reused
+/// without shifting their neighbors, so branches stay vertical between joins.
+#[derive(Default)]
+struct Lanes<'a> {
+    slots: Vec<Option<Lane<'a>>>,
+    next_color: u8,
 }
 
-/// Keeps each fork's color along its lane and measures the visible gutter once.
-fn prepare_lanes(history: &mut [HistoryRow]) -> u16 {
-    let mut active_lanes = vec![0];
-    let mut next_color = 1;
-    let mut width = 0;
-    for row in history {
-        let base = row.graph.len() + usize::from(row.graph.ends_with(['/', '\\']));
-        width = row
-            .join
-            .into_iter()
-            .chain(row.fork)
-            .fold(width.max(base), |width, column| width.max(column + 1));
-        for (cell, color) in row.lane_colors.iter_mut().zip(&active_lanes) {
-            *cell = *color;
-        }
-        let join = row.join.map(|column| column / 2);
-        let fork = row.fork.map(|column| {
-            let color = next_color;
-            next_color += 1;
-            (column / 2, color)
-        });
-        if let Some((lane, color)) = fork
-            && join != Some(lane)
-            && let Some(cell) = row.lane_colors.get_mut(lane)
-        {
-            *cell = color;
-        }
-        if let Some(lane) = join
-            && lane > 0
-            && lane < active_lanes.len()
-        {
-            active_lanes.remove(lane);
-        }
-        if let Some((mut lane, color)) = fork {
-            if join.is_some_and(|joined| joined < lane) {
-                lane -= 1;
+struct Lane<'a> {
+    target: &'a str,
+    color: u8,
+}
+
+struct Link {
+    column: usize,
+    color: u8,
+    kind: LinkKind,
+}
+
+enum LinkKind {
+    Open,
+    Join,
+    Close,
+}
+
+impl<'a> Lanes<'a> {
+    fn commit(&mut self, line: &'a str, pending: &HashSet<String>) -> Option<HistoryRow> {
+        let mut fields = line.splitn(5, '\0');
+        let hash = fields.next()?;
+        let parents = fields.next()?;
+        let commit = Commit {
+            hash: hash.to_owned(),
+            author: fields.next()?.to_owned(),
+            author_date: fields.next()?.to_owned(),
+            summary: fields.next()?.to_owned(),
+            merge: parents.contains(' '),
+            pending_push: pending.contains(hash),
+        };
+        let origin = self.find(hash).unwrap_or_else(|| self.vacant(None));
+        let color = self.slots[origin]
+            .take()
+            .map_or_else(|| self.color(None), |lane| lane.color);
+        let mut links = Vec::new();
+        let mut closing = None;
+        for (index, parent) in parents.split_ascii_whitespace().enumerate() {
+            if let Some(target) = self.find(parent) {
+                if index == 0 && target > origin {
+                    // When a side rail reaches a shared ancestor first, keep
+                    // the leftmost rail as the continuation of the trunk.
+                    self.slots[origin] = Some(Lane {
+                        target: parent,
+                        color,
+                    });
+                    closing = Some(target);
+                    links.push(Link {
+                        column: target * 2,
+                        color: self.rail(target).unwrap_or(color),
+                        kind: LinkKind::Close,
+                    });
+                } else if target != origin {
+                    links.push(Link {
+                        column: target * 2,
+                        color: if index == 0 {
+                            color
+                        } else {
+                            self.rail(target).unwrap_or(color)
+                        },
+                        kind: LinkKind::Join,
+                    });
+                }
+            } else if index == 0 {
+                // Follow the first parent straight down unless it already has a rail.
+                self.slots[origin] = Some(Lane {
+                    target: parent,
+                    color,
+                });
+            } else {
+                let target = self.vacant(Some(origin));
+                let branch_color = self.color(Some(color));
+                self.slots[target] = Some(Lane {
+                    target: parent,
+                    color: branch_color,
+                });
+                links.push(Link {
+                    column: target * 2,
+                    color: branch_color,
+                    kind: LinkKind::Open,
+                });
             }
-            active_lanes.resize(active_lanes.len().max(lane), 0);
-            active_lanes.insert(lane, color);
         }
+        if let Some(target) = closing {
+            self.slots[target] = None;
+        }
+        while self.slots.last().is_some_and(Option::is_none) {
+            self.slots.pop();
+        }
+        let lane_count = self
+            .slots
+            .len()
+            .max(origin + 1)
+            .max(closing.map_or(0, |lane| lane + 1));
+        let node_column = origin * 2;
+        let width = lane_count.min(VISIBLE_LANES) * 2 - 1;
+        let graph = (0..width)
+            .map(|column| {
+                let below = column
+                    .is_multiple_of(2)
+                    .then(|| self.rail(column / 2))
+                    .flatten();
+                let (symbol, color) = if column == node_column {
+                    (if commit.merge { '◉' } else { '●' }, color)
+                } else {
+                    connector(column, node_column, below, &links)
+                };
+                GraphCell {
+                    symbol,
+                    color,
+                    below,
+                }
+            })
+            .collect();
+        Some(HistoryRow {
+            graph,
+            commit,
+            node_column,
+            node_color: color,
+            clipped: lane_count > VISIBLE_LANES,
+        })
     }
-    width.min(usize::from(HISTORY_GRAPH_COLUMNS)) as u16
+
+    fn find(&self, hash: &str) -> Option<usize> {
+        self.slots
+            .iter()
+            .position(|slot| slot.as_ref().is_some_and(|lane| lane.target == hash))
+    }
+
+    fn vacant(&mut self, reserved: Option<usize>) -> usize {
+        if let Some(index) =
+            self.slots.iter().enumerate().find_map(|(index, slot)| {
+                (reserved != Some(index) && slot.is_none()).then_some(index)
+            })
+        {
+            return index;
+        }
+        self.slots.push(None);
+        self.slots.len() - 1
+    }
+
+    /// Rotates colors while avoiding those on rails the user can already see.
+    fn color(&mut self, reserved: Option<u8>) -> u8 {
+        let color = (0..LANE_COLORS)
+            .map(|offset| (self.next_color + offset) % LANE_COLORS)
+            .find(|&candidate| {
+                reserved != Some(candidate)
+                    && self
+                        .slots
+                        .iter()
+                        .take(VISIBLE_LANES)
+                        .flatten()
+                        .all(|lane| lane.color != candidate)
+            })
+            .unwrap_or(self.next_color);
+        self.next_color = (color + 1) % LANE_COLORS;
+        color
+    }
+
+    fn rail(&self, lane: usize) -> Option<u8> {
+        self.slots.get(lane)?.as_ref().map(|lane| lane.color)
+    }
+}
+
+/// Draws connections from a commit to the rails of its parents below it.
+///
+/// The nearest parent colors each horizontal segment. A crossing with an
+/// unrelated rail uses a different glyph from a parent junction.
+fn connector(column: usize, origin: usize, below: Option<u8>, links: &[Link]) -> (char, u8) {
+    let from_left = column > origin;
+    let mut paths = links.iter().filter(|link| {
+        if from_left {
+            link.column >= column
+        } else {
+            link.column <= column
+        }
+    });
+    let Some(nearest) = paths
+        .clone()
+        .min_by_key(|link| link.column.abs_diff(column))
+    else {
+        return below.map_or((' ', 0), |color| ('│', color));
+    };
+    if nearest.column == column {
+        let through = paths.any(|link| link.column != column);
+        let symbol = match (&nearest.kind, through, from_left) {
+            (LinkKind::Open, true, _) => '┬',
+            (LinkKind::Open, false, true) => '╮',
+            (LinkKind::Open, false, false) => '╭',
+            (LinkKind::Join, true, _) => '┼',
+            (LinkKind::Join, false, true) => '┤',
+            (LinkKind::Join, false, false) => '├',
+            (LinkKind::Close, true, _) => '┴',
+            (LinkKind::Close, false, _) => '╯',
+        };
+        (symbol, below.unwrap_or(nearest.color))
+    } else if let Some(color) = below {
+        ('╪', color)
+    } else {
+        ('─', nearest.color)
+    }
 }
