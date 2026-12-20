@@ -277,10 +277,13 @@ fn aligns_terminal_controls_and_resizes_compact_split_sessions() -> std::io::Res
         button(ConsoleAction::Toggle).right(),
         screen.terminal_panel.right() - 1
     );
-    assert_eq!(button(ConsoleAction::Select(0)).width, 14);
-    assert_eq!(button(ConsoleAction::Select(1)).width, 15);
+    // The shell's platform-specific label changes both the row and list widths.
+    let shell_width = if cfg!(windows) { 10 } else { 5 };
+    assert_eq!(button(ConsoleAction::Select(0)).width, shell_width + 4);
+    assert_eq!(button(ConsoleAction::Select(1)).width, shell_width + 5);
     assert_eq!(
-        screen.console_list.width, 17,
+        screen.console_list.width,
+        shell_width + 7,
         "the session column fits the widest label and its controls"
     );
     assert_eq!(screen.console_grids.len(), 2);

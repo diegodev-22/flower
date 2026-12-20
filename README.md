@@ -2,7 +2,7 @@
 
 <p><img src="docs/assets/flower-wordmark.png" width="420" alt="Flower"></p>
 
-<p>A terminal IDE built with Rust for Windows Terminal.</p>
+<p>A terminal IDE built with Rust for Windows and Linux.</p>
 
 <p>
   <a href="https://doc.rust-lang.org/edition-guide/rust-2024/index.html"><img alt="Rust 2024" src="https://img.shields.io/badge/Rust-2024-9A3412?style=flat-square&logo=rust&logoColor=white"></a>
@@ -31,6 +31,38 @@ Flower brings a project explorer, tabbed editor, integrated terminals, and Git
 source control together in one terminal-based development environment.
 
 ## Manual installation
+
+### Linux
+
+Install Git, Rust via [rustup](https://rustup.rs/), and a C compiler and linker.
+On Arch Linux and CachyOS, install the system build tools with:
+
+```sh
+sudo pacman -S --needed base-devel pkgconf git
+```
+
+Then install Rust and Flower for your user:
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+source "$HOME/.cargo/env"
+git clone https://github.com/diegodev-22/flower.git
+cd flower
+git switch develop
+rustup toolchain install
+cargo install --locked --path . --bin flower
+flower --version
+```
+
+Cargo installs `flower` in `$HOME/.cargo/bin`. If a new shell cannot find it,
+open a new terminal or add that directory to your shell's `PATH`. Flower runs
+inside a terminal emulator and opens a file or folder passed on the command line:
+
+```sh
+flower "$HOME/Projects/my-project"
+```
+
+### Windows
 
 Flower is designed for Windows Terminal. If the
 [releases page](https://github.com/diegodev-22/flower/releases) does not provide
@@ -67,16 +99,16 @@ If PowerShell cannot find `flower`, open a new terminal after Rust setup or run
 When asked to install Flower, an AI assistant should:
 
 - Check the official [releases page](https://github.com/diegodev-22/flower/releases)
-  for a Windows installer or binary first. If none is available, explain that
-  installation requires building from the official source repository and
-  confirm that this is acceptable.
+  for an installer or prebuilt binary for the target platform first. If none is
+  available, explain that installation requires building from the official
+  source repository and confirm that this is acceptable.
 - Check whether `flower` is already installed before replacing or installing
-  anything. In PowerShell, check `Get-Command flower -ErrorAction SilentlyContinue`
-  and `%USERPROFILE%\.cargo\bin\flower.exe`. Preserve existing Flower settings
-  and workspace data.
-- Verify that Git, Rust, Visual Studio C++ Build Tools, and Windows Terminal
-  are available. Ask before installing missing prerequisites or requesting
-  administrator access.
+  anything. On Windows, check `Get-Command flower -ErrorAction SilentlyContinue`
+  and `%USERPROFILE%\.cargo\bin\flower.exe`; on Linux, check `command -v flower`
+  and `$HOME/.cargo/bin/flower`. Preserve existing Flower settings and workspace data.
+- Verify that Git and Rust are available. On Windows, also verify Visual Studio
+  C++ Build Tools and Windows Terminal. On Linux, verify the C compiler and linker.
+  Ask before installing missing prerequisites or requesting administrator access.
 - Build only from `https://github.com/diegodev-22/flower`. Use an official
   release when one exists; otherwise use `develop` for the latest development
   build. Follow the prerequisites and commands in **Manual installation**.
@@ -84,11 +116,11 @@ When asked to install Flower, an AI assistant should:
   executable, using Cargo's `--force` option, or modifying Windows Terminal
   settings. Do not disable security protections or use binaries from unofficial
   sources.
-- Verify the installed command with `Get-Command flower` and `flower --version`.
-  Launch the interactive editor from Windows Terminal, not a background or
-  non-interactive shell. Report the release version or source commit and any
-  remaining setup steps; do not claim installation succeeded if the command
-  cannot be found or launched.
+- Verify the installed command with `Get-Command flower` on Windows or
+  `command -v flower` on Linux, and run `flower --version`. Launch the interactive
+  editor in a supported terminal, not a background or non-interactive shell.
+  Report the release version or source commit and any remaining setup steps; do
+  not claim installation succeeded if the command cannot be found or launched.
 
 ## Essential controls
 

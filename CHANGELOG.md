@@ -9,10 +9,16 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Added
 
+- Support building and installing Flower on Linux, with Linux checks in CI.
 - Opt in to Discord Rich Presence in General settings on Windows. It shows the
   Flower icon, elapsed time, and a button to open its GitHub repository without
   sharing workspace information by default. A separate setting lets you share
   the active text file's name without its path or contents.
+
+### Fixed
+
+- Keep concurrent Flower instances from replacing the saved workspace session
+  on Unix.
 
 ## [1.4.0] - 2026-12-08
 
