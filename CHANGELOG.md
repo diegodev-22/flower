@@ -27,6 +27,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Keep Explorer folder icons the same size when folders are collapsed or expanded.
 - Use the native clipboard on Linux Wayland compositors with data-control
   support, while retaining the X11 fallback.
 - Keep concurrent Flower instances from replacing the saved workspace session

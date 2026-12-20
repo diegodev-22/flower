@@ -46,7 +46,7 @@ pub(crate) use document_find::{DocumentFind, FindAction};
 pub(crate) use editor_tabs::{EditorSide, Tab};
 use explorer::Explorer;
 pub(crate) use explorer::{
-    Entry, EntryNameAction, ExplorerAction, ExplorerTarget, NewEntryKind, OPEN_FOLDER_ICON,
+    Entry, EntryNameAction, ExplorerAction, ExplorerTarget, FOLDER_ICON, NewEntryKind,
 };
 pub(crate) use general::{Editing, General, GeneralField};
 pub(crate) use images::{ImageState, ImageTab};

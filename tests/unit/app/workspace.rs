@@ -448,7 +448,7 @@ fn decorates_explorer_files_and_collapsed_folders_with_git_changes() -> io::Resu
     let deep_row = entry_row("deep");
     assert_eq!(tree_symbol(deep_row, 1), "│");
     assert_eq!(tree_symbol(deep_row, 3), "├");
-    assert_eq!(tree_symbol(deep_row, 5), "🗀");
+    assert_eq!(tree_symbol(deep_row, 5), "🗁");
     assert_eq!(tree_symbol(deep_row, 7), "d");
 
     key(&mut app, &screen, KeyCode::Down, KeyModifiers::NONE);
