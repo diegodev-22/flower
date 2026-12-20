@@ -26,6 +26,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 
 ### Fixed
 
+- Use the native clipboard on Linux Wayland compositors with data-control
+  support, while retaining the X11 fallback.
 - Keep concurrent Flower instances from replacing the saved workspace session
   on Unix.
 
