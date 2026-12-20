@@ -44,7 +44,9 @@ badges even when the Git / GitHub panel is hidden.
 ## Integrated terminal
 
 Choose **Terminal > New Terminal** to open a shell in the project or active
-file's folder. Split Terminal opens another shell beside the selected one.
+file's folder. The panel starts at about one third of the workbench height.
+Drag its top divider if you want to give the shell more room. Split Terminal
+opens another shell beside the selected one.
 Switch sessions from the terminal list; closing a session stops its processes.
 Hide the panel with **Show or Hide Terminal** or `` Ctrl+` ``; hiding it leaves
 the running shells active. `Ctrl+Shift+V` pastes into the focused shell, while

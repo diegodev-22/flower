@@ -257,9 +257,9 @@ fn aligns_terminal_controls_and_resizes_compact_split_sessions() -> std::io::Res
 
     let mut terminal = Terminal::new(TestBackend::new(100, 40)).expect("test backend initializes");
     let screen = render(&mut terminal, &mut app);
-    assert!(
-        screen.terminal_panel.height > screen.editor.height,
-        "the initial terminal gives interactive apps more vertical space"
+    assert_eq!(
+        screen.terminal_panel.height,
+        (screen.editor.height + screen.terminal_panel.height) / 3
     );
     let button = |action| {
         screen
@@ -379,6 +379,19 @@ fn aligns_terminal_controls_and_resizes_compact_split_sessions() -> std::io::Res
         ),
         "the PTY tracks the resized cell area"
     );
+    Ok(())
+}
+
+#[test]
+fn keeps_a_shell_row_and_more_editor_space_in_a_short_window() -> std::io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut app = App::new(root.path().to_path_buf());
+    app.launch_console(false, None);
+    let mut terminal = Terminal::new(TestBackend::new(80, 13)).expect("test backend initializes");
+    let screen = render(&mut terminal, &mut app);
+    assert_eq!(screen.terminal_panel.height, 4);
+    assert!(screen.editor.height > screen.terminal_panel.height);
+    assert_eq!(screen.console_grids[0].cells.height, 1);
     Ok(())
 }
 

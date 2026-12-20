@@ -15,6 +15,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
   sharing workspace information by default. A separate setting lets you share
   the active text file's name without its path or contents.
 
+### Changed
+
+- Open the integrated terminal at about one third of the workbench height by
+  default, preserving manually resized panels.
+
 ### Fixed
 
 - Keep concurrent Flower instances from replacing the saved workspace session
