@@ -22,6 +22,8 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Make editor, Explorer, and terminal controls easier to see on hover.
 - Keep the end of the current Git branch name visible in narrow sidebars, with
   compact Push, Sync, and Publish buttons and hover labels.
+- Draw Git history with stable, color-coded rails and rounded branch turns.
+  Keep the rails visible when expanding a commit to see its changed files.
 - Link to Linux installation from each README and document terminal and desktop
   integration requirements.
 

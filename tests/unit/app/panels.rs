@@ -877,8 +877,8 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     let initial = button(GitAction::ShowCommit(3));
     assert_eq!(review.y, commit.y + 1);
     assert_eq!(initial.y, review.y + 1);
-    assert!(row_text(review).starts_with(" │ ● Review Test User"));
-    assert!(row_text(initial).starts_with(" ●─╯ Initial commit"));
+    assert!(row_text(review).starts_with(" ├─● Review Test User"));
+    assert!(row_text(initial).starts_with(" ●   Initial commit"));
     let initial_subject = (initial.left()..initial.right())
         .find(|x| buffer[(*x, initial.y)].symbol() == "I")
         .expect("published commit subject is visible");
@@ -889,11 +889,15 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     );
     let main_lane = &buffer[(review.x + 1, review.y)];
     let review_lane = &buffer[(review.x + 3, review.y)];
-    assert_eq!(main_lane.symbol(), "│");
+    assert_eq!(main_lane.symbol(), "├");
     assert_eq!(review_lane.symbol(), "●");
     assert_ne!(
         main_lane.fg, review_lane.fg,
         "the main and review lanes need distinct colors"
+    );
+    assert_eq!(
+        buffer[(commit.x + 3, commit.y)].fg,
+        buffer[(review.x + 2, review.y)].fg
     );
     let author = &buffer[(review.x + 12, review.y)];
     assert_eq!(author.symbol(), "T");
@@ -988,6 +992,7 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
     let unhovered = render(&mut terminal, &mut app);
     app.update_commit_hover(&unhovered, Instant::now());
     assert!(!screen_contains(&terminal, "Commit Details"));
+    let main_color = terminal.backend().buffer()[(review.x + 1, review.y)].fg;
 
     let collapsed_rows = app.git.list_len();
     click(&mut app, &unhovered, latest);
@@ -1002,6 +1007,10 @@ fn shows_branch_history_and_only_keeps_staging_buttons_on_files() -> std::io::Re
         }
     }
     assert_eq!(app.git.list_len(), collapsed_rows + 1);
+    render(&mut terminal, &mut app);
+    let continuation = &terminal.backend().buffer()[(latest.x + 1, latest.y + 1)];
+    assert_eq!(continuation.symbol(), "│");
+    assert_eq!(continuation.fg, main_color);
     app.git.height = Some(10);
     let compact = render(&mut terminal, &mut app);
     let bar = compact.git_scroll;

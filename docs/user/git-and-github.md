@@ -15,6 +15,11 @@ checkout, local branches, fetched remote branches, and tags. Use **Fetch** to
 update remote-tracking branches. A shallow clone can only show the commits it
 has downloaded.
 
+Follow the colored rails to see how commits connect. Filled dots represent
+ordinary commits and rings represent merges. Rails continue beside an expanded
+commit's file list. A narrow panel marks additional lanes with an ellipsis;
+drag the sidebar divider wider to see more of the graph.
+
 When the current branch has an upstream, Flower highlights its unpushed
 commits and displays a **Push** button beside **Sync**. A branch without an
 upstream shows **Publish** instead. A narrow panel shows these actions as

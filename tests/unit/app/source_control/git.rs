@@ -202,7 +202,7 @@ fn stages_literal_paths_and_commits_only_the_index() -> Result<(), Box<dyn std::
     let repo = inspect(root)?.expect("repository exists");
     assert_eq!(repo.files.len(), 1);
     assert_eq!(repo.files[0].path, "a1 file.txt");
-    let commit = repo.history.rows[0].commit.as_ref().expect("first commit");
+    let commit = &repo.history.rows[0].commit;
     assert_eq!(commit.summary, "First commit");
     assert_eq!(commit.author, "Flower Test");
     assert!(!commit.merge);
@@ -324,11 +324,7 @@ fn loads_all_reachable_commits_and_reuses_unchanged_history()
         .history
         .rows
         .iter()
-        .filter_map(|row| {
-            row.commit
-                .as_ref()
-                .map(|commit| (commit.summary.as_str(), commit))
-        })
+        .map(|row| (row.commit.summary.as_str(), &row.commit))
         .collect();
     assert_eq!(commits.len(), 58);
     assert!(commits.contains_key("History 01"));
@@ -345,6 +341,69 @@ fn loads_all_reachable_commits_and_reuses_unchanged_history()
     let changed = read_repository(root.to_path_buf(), Vec::new(), Some(&repo.history))?;
     assert!(!Arc::ptr_eq(&repo.history, &changed.history));
     assert!(changed.branches.iter().any(|branch| branch == "retained"));
+    Ok(())
+}
+
+#[test]
+fn keeps_merge_rails_distinct_when_history_exceeds_the_gutter()
+-> Result<(), Box<dyn std::error::Error>> {
+    let directory = tempdir()?;
+    let root = directory.path();
+    git_text(root, ["init", "--initial-branch=main"])?;
+    git_text(root, ["config", "user.name", "Flower Test"])?;
+    git_text(
+        root,
+        ["config", "user.email", "flower-test@example.invalid"],
+    )?;
+    git_text(root, ["config", "commit.gpgsign", "false"])?;
+    git_text(root, ["commit", "--allow-empty", "-m", "Common base"])?;
+    let base = git_text(root, ["rev-parse", "HEAD"])?;
+    let tree = git_text(root, ["rev-parse", "HEAD^{tree}"])?;
+
+    let parents = (0..7)
+        .map(|index| {
+            let subject = format!("Parent {index}");
+            git_text(root, ["commit-tree", &tree, "-p", &base, "-m", &subject])
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let merge_args = ["commit-tree", tree.as_str(), "-m", "Merge seven parents"]
+        .into_iter()
+        .chain(parents.iter().flat_map(|parent| ["-p", parent.as_str()]));
+    let merge = git_text(root, merge_args)?;
+    git_text(root, ["update-ref", "refs/heads/main", &merge])?;
+
+    let repo = inspect(root)?.expect("repository exists");
+    let history = &repo.history;
+    let merge = &history.rows[0];
+    assert_eq!(merge.graph[0].symbol, '◉');
+    assert_eq!(merge.graph[2].symbol, '┬');
+    assert!(merge.clipped);
+    assert_eq!(merge.graph.len(), usize::from(HISTORY_GRAPH_COLUMNS));
+    let colors: std::collections::HashSet<_> =
+        merge.graph.iter().filter_map(|cell| cell.below).collect();
+    assert_eq!(colors.len(), 6);
+
+    for (lane, parent) in parents.iter().enumerate() {
+        let row = history
+            .rows
+            .iter()
+            .find(|row| row.commit.hash == *parent)
+            .expect("parent commit");
+        assert_eq!(
+            row.node_column,
+            lane * 2,
+            "a parent keeps its original lane"
+        );
+        if let Some(cell) = merge.graph.get(row.node_column) {
+            assert_eq!(cell.below, Some(row.node_color));
+        } else {
+            assert!(row.clipped);
+        }
+    }
+    let base = history.rows.last().expect("common base");
+    assert_eq!(base.node_column, 0);
+    assert_eq!(base.node_color, merge.node_color);
+    assert_eq!(base.graph[0].below, None);
     Ok(())
 }
 
@@ -370,31 +429,13 @@ fn marks_commits_missing_from_the_upstream_until_they_are_pushed()
     let synchronized = inspect(root)?.expect("repository exists");
     assert!(synchronized.upstream);
     assert!(!synchronized.history.has_pending_push());
-    assert!(
-        !synchronized.history.rows[0]
-            .commit
-            .as_ref()
-            .expect("published commit")
-            .pending_push
-    );
+    assert!(!synchronized.history.rows[0].commit.pending_push);
 
     git_text(root, ["commit", "--allow-empty", "-m", "Not published"])?;
     let ahead = inspect(root)?.expect("repository exists");
     assert!(ahead.history.has_pending_push());
-    assert!(
-        ahead.history.rows[0]
-            .commit
-            .as_ref()
-            .expect("local commit")
-            .pending_push
-    );
-    assert!(
-        !ahead.history.rows[1]
-            .commit
-            .as_ref()
-            .expect("published commit")
-            .pending_push
-    );
+    assert!(ahead.history.rows[0].commit.pending_push);
+    assert!(!ahead.history.rows[1].commit.pending_push);
 
     execute(root, Operation::Push)?;
     let pushed = inspect(root)?.expect("repository exists");
@@ -404,8 +445,7 @@ fn marks_commits_missing_from_the_upstream_until_they_are_pushed()
             .history
             .rows
             .iter()
-            .filter_map(|row| row.commit.as_ref())
-            .all(|commit| !commit.pending_push)
+            .all(|row| !row.commit.pending_push)
     );
     Ok(())
 }

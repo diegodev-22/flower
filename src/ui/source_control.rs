@@ -208,7 +208,7 @@ pub(super) fn draw_commit_tooltip(
         .repo
         .as_ref()
         .and_then(|repo| repo.history.rows.get(index))
-        .and_then(|row| row.commit.as_ref())
+        .map(|row| &row.commit)
     else {
         return;
     };
@@ -467,7 +467,7 @@ fn draw_entries(
     let base = palette.canvas();
     let list = screen.git_list;
     let history = repo.history_row();
-    let graph_limit = (list.width / 4).clamp(1, HISTORY_GRAPH_COLUMNS);
+    let graph_limit = (list.width / 3).clamp(1, HISTORY_GRAPH_COLUMNS);
     // The gutter ends on a lane column, leaving room for complete corners.
     let graph_limit = graph_limit - (graph_limit + 1) % 2;
     let graph_width = repo.history.graph_width.min(graph_limit);
@@ -480,10 +480,7 @@ fn draw_entries(
         .enumerate()
         .skip(start)
         .flat_map(|(index, row)| {
-            let children = row
-                .commit
-                .as_ref()
-                .and_then(|commit| git.commit_files(&commit.hash));
+            let children = git.commit_files(&row.commit.hash);
             std::iter::once((index, None)).chain(
                 (0..children.map_or(0, |files| files.len().max(1)))
                     .map(move |file| (index, Some(file))),
@@ -556,17 +553,12 @@ fn draw_entries(
                 let row = &repo.history.rows[history_index];
                 let text_area = area.inner(Margin::new(1, 0));
                 if let Some(file_index) = child {
-                    let Some(files) = row
-                        .commit
-                        .as_ref()
-                        .and_then(|commit| git.commit_files(&commit.hash))
-                    else {
+                    let Some(files) = git.commit_files(&row.commit.hash) else {
                         continue;
                     };
-                    let width = graph_width.min(text_area.width.saturating_sub(2));
-                    let inset = (width + u16::from(width != 0) + 2).min(text_area.width);
-                    let target =
-                        Rect::new(text_area.x + inset, text_area.y, text_area.width - inset, 1);
+                    let details = draw_graph(frame, text_area, row, graph_width, None, true);
+                    let inset = details.width.min(2);
+                    let target = Rect::new(details.x + inset, details.y, details.width - inset, 1);
                     if let Some(file) = files.get(file_index) {
                         draw_commit_file(frame, target, file);
                         screen.git_buttons.push((
@@ -578,24 +570,20 @@ fn draw_entries(
                     }
                     continue;
                 }
-                let pending_color = row
-                    .commit
-                    .as_ref()
-                    .filter(|commit| commit.pending_push)
-                    .map(|_| palette.border(border_color));
-                let title_area = draw_graph(frame, text_area, row, graph_width, pending_color);
-                if let Some(commit) = &row.commit {
-                    draw_commit_summary(
-                        frame,
-                        title_area,
-                        &commit.summary,
-                        &commit.author,
-                        pending_color,
-                    );
-                    screen
-                        .git_buttons
-                        .push((GitAction::ShowCommit(history_index), area));
-                }
+                let commit = &row.commit;
+                let pending_color = commit.pending_push.then(|| palette.border(border_color));
+                let title_area =
+                    draw_graph(frame, text_area, row, graph_width, pending_color, false);
+                draw_commit_summary(
+                    frame,
+                    title_area,
+                    &commit.summary,
+                    &commit.author,
+                    pending_color,
+                );
+                screen
+                    .git_buttons
+                    .push((GitAction::ShowCommit(history_index), area));
             } else if index == history + 1 {
                 draw_empty(frame, area, language, "git-no-commits");
             }
@@ -625,89 +613,52 @@ fn draw_commit_file(frame: &mut UiFrame<'_, '_>, area: Rect, file: &crate::app::
     label(frame, target, &name, base);
 }
 
-/// Renders Git's ASCII graph in a bounded gutter and returns the space for text.
+/// Draws the visible graph and keeps the outgoing rails across expanded files.
 fn draw_graph(
     frame: &mut UiFrame<'_, '_>,
     area: Rect,
     row: &HistoryRow,
     width: u16,
     pending_color: Option<Color>,
+    details: bool,
 ) -> Rect {
     let palette = frame.palette;
     let base = palette.canvas();
     let width = width.min(area.width.saturating_sub(2));
     let visible = usize::from(width);
-    let graph = row.graph.as_bytes();
-    let node = if row.commit.as_ref().is_some_and(|commit| commit.merge) {
-        "◉"
-    } else {
-        "●"
-    };
-    let join = row.join.filter(|&end| end < visible);
-    let fork = row.fork.filter(|&end| end < visible);
-    let hidden_node = graph
-        .get(visible..)
-        .is_some_and(|tail| tail.contains(&b'*'));
-    for column in 0..visible {
-        let line = graph.get(column).copied().unwrap_or(b' ');
-        let (symbol, lane) = match (join == Some(column), fork == Some(column)) {
-            (true, true) => ("┤", column / 2),
-            (true, false) => ("╯", column / 2),
-            (false, true) => ("╮", column / 2),
-            _ if join == Some(column + 1) || fork == Some(column + 1) => ("─", column.div_ceil(2)),
-            _ if line == b'*' => (node, column / 2),
-            _ if column + 1 == visible && hidden_node => (node, column / 2),
-            _ => (
-                graph_symbol(graph, column, line, visible),
-                graph_lane(column, line),
-            ),
+    for (column, cell) in row.graph.iter().take(visible).enumerate() {
+        let (symbol, color) = if details {
+            let Some(color) = cell.below else { continue };
+            ('│', palette.branch(color))
+        } else if column == row.node_column {
+            (
+                cell.symbol,
+                pending_color.unwrap_or_else(|| palette.branch(cell.color)),
+            )
+        } else {
+            (cell.symbol, palette.branch(cell.color))
         };
-        let is_commit_node = line == b'*' || (column + 1 == visible && hidden_node);
-        let color = pending_color
-            .filter(|_| is_commit_node)
-            .unwrap_or_else(|| palette.branch(row.lane_colors[lane]));
         frame.buffer_mut()[(area.x + column as u16, area.y)]
-            .set_symbol(symbol)
+            .set_char(symbol)
+            .set_style(base.fg(color));
+    }
+    if !details && width > 0 && (row.clipped || row.graph.len() > visible) {
+        let (symbol, color) = if row.node_column >= visible {
+            (
+                if row.commit.merge { '◉' } else { '●' },
+                pending_color.unwrap_or_else(|| palette.branch(row.node_color)),
+            )
+        } else {
+            ('…', palette.muted)
+        };
+        // The overflow indicator gets the separator cell, preserving the last
+        // visible rail even when the commit node itself is outside the gutter.
+        frame.buffer_mut()[(area.x + width, area.y)]
+            .set_char(symbol)
             .set_style(base.fg(color));
     }
     let offset = width + u16::from(width != 0);
     Rect::new(area.x + offset, area.y, area.width - offset, area.height)
-}
-
-/// Assigns a diagonal to the lane it continues toward on the next graph row.
-fn graph_lane(column: usize, line: u8) -> usize {
-    if line == b'\\' {
-        column.div_ceil(2)
-    } else {
-        column / 2
-    }
-}
-
-/// Connects an isolated Git diagonal to the neighboring lane with box drawing.
-///
-/// Dense crossings keep Git's diagonal strokes so unrelated lanes stay separate.
-fn graph_symbol(graph: &[u8], column: usize, line: u8, visible: usize) -> &'static str {
-    let turn_at = |middle: usize| {
-        middle > 0
-            && middle + 1 < visible
-            && graph.get(middle - 1) == Some(&b'|')
-            && matches!(graph.get(middle), Some(b'/' | b'\\'))
-            && matches!(graph.get(middle + 1), None | Some(b' '))
-    };
-    match line {
-        b'|' if turn_at(column + 1) => "├",
-        b'|' => "│",
-        b'/' | b'\\' if turn_at(column) => "─",
-        b' ' if column > 0 && turn_at(column - 1) => match graph[column - 1] {
-            b'/' => "╯",
-            _ => "╮",
-        },
-        b'/' => "╱",
-        b'\\' => "╲",
-        b'-' | b'_' => "─",
-        b'.' => "·",
-        _ => " ",
-    }
 }
 
 /// Gives the subject priority and adds muted author text only in spare cells.

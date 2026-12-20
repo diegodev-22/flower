@@ -349,9 +349,8 @@ impl SourceControl {
                         {
                             let mut expanded = std::mem::take(&mut self.expanded_commits);
                             for (row, entry) in new.history.rows.iter().enumerate() {
-                                if let Some(commit) = &entry.commit
-                                    && let Some((hash, mut entry)) =
-                                        expanded.remove_entry(&commit.hash)
+                                if let Some((hash, mut entry)) =
+                                    expanded.remove_entry(&entry.commit.hash)
                                 {
                                     entry.row = row;
                                     self.expanded_commits.insert(hash, entry);
@@ -522,7 +521,7 @@ impl App {
     pub(crate) fn update_commit_hover(&mut self, screen: &Screen, now: Instant) {
         let target = self.hovered_git_commit(screen).and_then(|(index, _)| {
             let repo = self.git.repo.as_ref()?;
-            let commit = repo.history.rows.get(index)?.commit.as_ref()?;
+            let commit = &repo.history.rows.get(index)?.commit;
             Some((repo.root.as_path(), commit.hash.as_str()))
         });
         self.git.hover.update(target, now);
@@ -600,12 +599,10 @@ impl App {
             match operation {
                 Ok(OperationOutput::CommitFiles { hash, files }) => {
                     if let Some(row) = self.git.repo.as_ref().and_then(|repo| {
-                        repo.history.rows.iter().position(|entry| {
-                            entry
-                                .commit
-                                .as_ref()
-                                .is_some_and(|commit| commit.hash == hash)
-                        })
+                        repo.history
+                            .rows
+                            .iter()
+                            .position(|entry| entry.commit.hash == hash)
                     }) {
                         self.git
                             .expanded_commits
@@ -800,11 +797,7 @@ impl App {
                         }
                     }
                     GitAction::ShowCommit(index) | GitAction::CommitDetails(index) => {
-                        let Some(commit) = repo
-                            .history
-                            .rows
-                            .get(index)
-                            .and_then(|row| row.commit.as_ref())
+                        let Some(commit) = repo.history.rows.get(index).map(|row| &row.commit)
                         else {
                             return;
                         };
@@ -817,11 +810,7 @@ impl App {
                         }
                     }
                     GitAction::CompareCommitFile(index, file) => {
-                        let Some(commit) = repo
-                            .history
-                            .rows
-                            .get(index)
-                            .and_then(|row| row.commit.as_ref())
+                        let Some(commit) = repo.history.rows.get(index).map(|row| &row.commit)
                         else {
                             return;
                         };
